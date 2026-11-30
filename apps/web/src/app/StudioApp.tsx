@@ -184,6 +184,16 @@ const requiredPermissions: Partial<Record<Screen, string[]>> = {
   adminReviews: ['catalog.manage.all'],
 };
 
+const activeBranchStorageKey = 'costume-rental.active-branch';
+
+function readStoredActiveBranch() {
+  try {
+    return window.localStorage.getItem(activeBranchStorageKey) ?? 'Chi nhánh Quận 1';
+  } catch {
+    return 'Chi nhánh Quận 1';
+  }
+}
+
 export default function StudioApp() {
   const [route, setRoute] = useState(readRoute);
   const [scenario, setScenario] = useState<DemoScenario>('normal');
@@ -196,7 +206,15 @@ export default function StudioApp() {
   const [apiBranchesReady, setApiBranchesReady] = useState(!apiEnabled || import.meta.env.DEV);
   const [apiBranchesFailed, setApiBranchesFailed] = useState(false);
   const [branchRetryRevision, setBranchRetryRevision] = useState(0);
-  const [branch, setBranch] = useState('Chi nhánh Quận 1');
+  const [branch, setBranch] = useState(readStoredActiveBranch);
+  const changeWorkingBranch = (value: string) => {
+    setBranch(value);
+    try {
+      window.localStorage.setItem(activeBranchStorageKey, value);
+    } catch {
+      // The selected branch remains available for this session when storage is disabled.
+    }
+  };
   const [customerCode, setCustomerCode] = useState('KH-001');
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileStaffNav, setMobileStaffNav] = useState(
@@ -311,15 +329,6 @@ export default function StudioApp() {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-  useEffect(() => {
-    sectionNavRef.current
-      ?.querySelector<HTMLElement>('a.active')
-      ?.scrollIntoView({ block: 'nearest' });
-  }, [route.screen, role, branch, apiIdentity, apiBranchIds]);
-  useEffect(() => {
-    if (!menuOpen || !isStaff(route.screen)) return;
-    sectionNavRef.current?.querySelector<HTMLElement>('.staff-nav-heading')?.focus();
-  }, [menuOpen, route.screen]);
   const go: Navigate = (screen, params) => {
     window.history.pushState(null, '', pathFor(screen, params));
     syncRoute(readRoute());
@@ -409,6 +418,17 @@ export default function StudioApp() {
   const staffSessionMissing = staffSessionUnverified && apiSessionReady && !apiSessionError;
   const mobileDrawerOpen = staff && menuOpen && mobileStaffNav;
   useEffect(() => {
+    if (mobileStaffNav && !mobileDrawerOpen) return;
+    const navigation = sectionNavRef.current;
+    const scroller = mobileStaffNav ? navigation : navigation?.querySelector('nav');
+    const active = scroller?.querySelector('a.active');
+    if (!scroller || !active) return;
+    const viewport = scroller.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.top < viewport.top) scroller.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) scroller.scrollTop += item.bottom - viewport.bottom;
+  }, [route.screen, apiIdentity, apiBranchIds, branch, mobileStaffNav, mobileDrawerOpen]);
+  useEffect(() => {
     if (staff || !menuOpen) return;
     const navigation = customerNavRef.current;
     if (!navigation) return;
@@ -466,6 +486,7 @@ export default function StudioApp() {
     if (!mobileDrawerOpen) return;
     const navigation = sectionNavRef.current;
     if (!navigation) return;
+    navigation.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeStaffMenu(true);
@@ -480,7 +501,10 @@ export default function StudioApp() {
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (document.activeElement === navigation) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -712,12 +736,18 @@ export default function StudioApp() {
     ...(p.get('next') ? { next: p.get('next')! } : {}),
     ...(p.get('portal') ? { portal: p.get('portal')! } : {}),
   };
+  const publicAuthParams: Record<string, string> = {};
+  if (!authScreen && !staff) {
+    publicAuthParams.next =
+      window.location.pathname + window.location.search + window.location.hash;
+  }
   return (
     <div
       className={[
         'app',
         staff ? 'app-staff work-portal-theme' : 'app-customer',
         staff && menuOpen ? 'nav-open' : '',
+        staffSessionUnverified ? 'staff-session-guard' : '',
         portalClass,
       ]
         .filter(Boolean)
@@ -812,20 +842,20 @@ export default function StudioApp() {
                 <>
                   <a
                     className="mobile-auth-entry"
-                    href={pathFor('login')}
+                    href={pathFor('login', publicAuthParams)}
                     onClick={(event) => {
                       event.preventDefault();
-                      go('login');
+                      go('login', publicAuthParams);
                     }}
                   >
                     Đăng nhập
                   </a>
                   <a
                     className="mobile-auth-entry mobile-auth-entry-primary"
-                    href={pathFor('register')}
+                    href={pathFor('register', publicAuthParams)}
                     onClick={(event) => {
                       event.preventDefault();
-                      go('register');
+                      go('register', publicAuthParams);
                     }}
                   >
                     Tạo tài khoản
@@ -885,20 +915,20 @@ export default function StudioApp() {
               <div className="auth-header-actions">
                 <a
                   className="auth-header-link"
-                  href="/dang-nhap"
+                  href={pathFor('login', publicAuthParams)}
                   onClick={(event) => {
                     event.preventDefault();
-                    go('login');
+                    go('login', publicAuthParams);
                   }}
                 >
                   Đăng nhập
                 </a>
                 <a
                   className="button button-primary auth-header-register"
-                  href="/dang-ky"
+                  href={pathFor('register', publicAuthParams)}
                   onClick={(event) => {
                     event.preventDefault();
-                    go('register');
+                    go('register', publicAuthParams);
                   }}
                 >
                   Tạo tài khoản
@@ -920,7 +950,7 @@ export default function StudioApp() {
           </div>
         </div>
       </header>
-      {staff && (
+      {staff && !staffSessionUnverified && (
         <>
           <aside
             ref={sectionNavRef}
@@ -929,6 +959,7 @@ export default function StudioApp() {
             role={mobileDrawerOpen ? 'dialog' : undefined}
             aria-modal={mobileDrawerOpen ? true : undefined}
             aria-label="Điều hướng khu vận hành"
+            tabIndex={mobileDrawerOpen ? -1 : undefined}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.stopPropagation();
@@ -936,6 +967,21 @@ export default function StudioApp() {
               }
             }}
           >
+            <a
+              href={pathFor(brandHomeScreen)}
+              className="section-nav-brand"
+              onClick={(event) => {
+                event.preventDefault();
+                go(brandHomeScreen);
+              }}
+              aria-label="Studio Trang Phục, về trang tổng quan"
+            >
+              <BrandLogoMark className="section-nav-brand-mark" />
+              <span>
+                <strong>STUDIO.</strong>
+                <small>TRANG PHỤC</small>
+              </span>
+            </a>
             <nav
               aria-label={
                 staffNavigationPending
@@ -1044,7 +1090,7 @@ export default function StudioApp() {
                       id="sidebar-branch-select"
                       aria-label="Chi nhánh làm việc"
                       value={activeBranch}
-                      onChange={(event) => setBranch(event.target.value)}
+                      onChange={(event) => changeWorkingBranch(event.target.value)}
                       disabled={
                         !apiBranchesReady || apiBranchesFailed || apiBranchOptions.length === 0
                       }
@@ -1166,7 +1212,7 @@ export default function StudioApp() {
                   <select
                     id="demo-branch"
                     value={branch}
-                    onChange={(e) => setBranch(e.target.value)}
+                    onChange={(e) => changeWorkingBranch(e.target.value)}
                   >
                     <option>Chi nhánh Quận 1</option>
                     <option>Chi nhánh Thủ Đức</option>

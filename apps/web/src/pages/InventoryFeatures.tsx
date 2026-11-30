@@ -42,6 +42,7 @@ import {
 } from '../fixtures/studio';
 import type { DemoScenario } from '../fixtures/types';
 import { newTransferHistory } from '../utils/transfer-history';
+import { normalizeSearchText } from '../utils/search';
 import {
   apiEnabled,
   cancelUnitBlock,
@@ -553,9 +554,9 @@ export function InventoryPage({
           const modelMatch = units.some(
             (unit) =>
               unit.branch === branch &&
-              `${unit.model} ${unit.variant}`
-                .toLocaleLowerCase('vi')
-                .includes(search.trim().toLocaleLowerCase('vi')),
+              normalizeSearchText(`${unit.model} ${unit.variant}`).includes(
+                normalizeSearchText(search),
+              ),
           );
           const barcodeLike =
             /^[A-Z0-9][A-Z0-9._/-]{2,49}$/i.test(code) && /[0-9_-]/.test(code);
@@ -586,7 +587,9 @@ export function InventoryPage({
           (u) =>
             u.branch === branch &&
             (filter === 'Tất cả' || u.status === filter) &&
-            `${u.barcode} ${u.model} ${u.variant}`.toLowerCase().includes(search.toLowerCase()),
+            normalizeSearchText(`${u.barcode} ${u.model} ${u.variant}`).includes(
+              normalizeSearchText(search),
+            ),
         );
         return (
           <div className="page">
@@ -672,9 +675,11 @@ export function InventoryPage({
                             <small>{unit.variant}</small>
                           </div>
                           <StatusLabel
-                            text={unitStatusLabels[unit.status]}
+                            text={unit.activeRentalOrderCode ? 'Đang thuê' : unitStatusLabels[unit.status]}
                             tone={
-                              unit.status === 'READY'
+                              unit.activeRentalOrderCode
+                                ? 'info'
+                                : unit.status === 'READY'
                                 ? 'success'
                                 : unit.status === 'REPAIR'
                                   ? 'danger'
@@ -689,7 +694,13 @@ export function InventoryPage({
                           </div>
                           <div>
                             <dt>Khả dụng</dt>
-                            <dd>{unit.available ? 'Có sẵn' : 'Không khả dụng'}</dd>
+                            <dd>
+                              {unit.activeRentalOrderCode
+                                ? `Đang thuê · ${unit.activeRentalOrderCode}`
+                                : unit.available
+                                  ? 'Có sẵn'
+                                  : 'Không khả dụng'}
+                            </dd>
                           </div>
                           <div>
                             <dt>Lịch chặn</dt>
@@ -755,9 +766,11 @@ export function InventoryPage({
                             <td>{conditionLabels[u.condition] ?? u.condition}</td>
                             <td>
                               <StatusLabel
-                                text={unitStatusLabels[u.status]}
+                                text={u.activeRentalOrderCode ? 'Đang thuê' : unitStatusLabels[u.status]}
                                 tone={
-                                  u.status === 'READY'
+                                  u.activeRentalOrderCode
+                                    ? 'info'
+                                    : u.status === 'READY'
                                     ? 'success'
                                     : u.status === 'REPAIR'
                                       ? 'danger'
@@ -765,7 +778,13 @@ export function InventoryPage({
                                 }
                               />
                             </td>
-                            <td>{u.available ? 'Có sẵn' : 'Không khả dụng'}</td>
+                            <td>
+                              {u.activeRentalOrderCode
+                                ? `Đang thuê · ${u.activeRentalOrderCode}`
+                                : u.available
+                                  ? 'Có sẵn'
+                                  : 'Không khả dụng'}
+                            </td>
                             <td>
                               {
                                 u.blocks.filter(

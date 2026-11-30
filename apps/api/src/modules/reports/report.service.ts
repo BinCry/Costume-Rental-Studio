@@ -248,23 +248,46 @@ export async function getInventory(actor: AuthenticatedActor, query: ReportQuery
   const scope = readScope(actor, query.branchId);
   const units = await prisma.costumeUnit.findMany({
     where: scope.branchIds ? { currentBranchId: { in: scope.branchIds } } : {},
-    select: { operationalStatus: true, conditionGrade: true },
+    select: {
+      operationalStatus: true,
+      conditionGrade: true,
+      orderItems: {
+        where: {
+          allocationStatus: 'ACTIVE',
+          order: { is: { status: 'ACTIVE' } },
+        },
+        select: { id: true },
+        take: 1,
+      },
+    },
   });
-  const count = (property: 'operationalStatus' | 'conditionGrade') => {
+  const byOperationalStatus = new Map<string, number>();
+  for (const unit of units) {
+    // READY describes the garment's physical condition. During an active rental it is not
+    // available stock, so expose a derived RENTED bucket in the report without mutating state.
+    const status =
+      unit.operationalStatus === 'READY' && unit.orderItems.length > 0
+        ? 'RENTED'
+        : unit.operationalStatus;
+    byOperationalStatus.set(status, (byOperationalStatus.get(status) ?? 0) + 1);
+  }
+  const countConditions = () => {
     const totals = new Map<string, number>();
     for (const unit of units) {
-      const value = unit[property];
+      const value = unit.conditionGrade;
       totals.set(value, (totals.get(value) ?? 0) + 1);
     }
     return [...totals.entries()]
       .sort(([left], [right]) => left.localeCompare(right))
-      .map(([value, total]) => ({ [property]: value, count: total }));
+      .map(([conditionGrade, count]) => ({ conditionGrade, count }));
   };
   return {
     ...range(query),
     totalUnits: units.length,
-    byOperationalStatus: count('operationalStatus'),
-    byConditionGrade: count('conditionGrade'),
+    byOperationalStatus: [...byOperationalStatus.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([operationalStatus, count]) => ({ operationalStatus, count })),
+    byConditionGrade: countConditions(),
   };
 }
 

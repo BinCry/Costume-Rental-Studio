@@ -1,5 +1,6 @@
 import type { Customer } from '../fixtures/studio';
 import { normalizePhone } from './phone';
+import { normalizeSearchText } from './search';
 
 function phoneSearchForms(value: string) {
   const digits = normalizePhone(value).replace(/\D/g, '');
@@ -10,11 +11,12 @@ function phoneSearchForms(value: string) {
 }
 
 export function matchesCustomerSearch(customer: Customer, query: string) {
-  const normalizedQuery = query.trim().toLocaleLowerCase('vi');
+  const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) return true;
 
-  const searchableText = `${customer.name} ${customer.email} ${customer.code} ${customer.preferredBranch}`
-    .toLocaleLowerCase('vi');
+  const searchableText = normalizeSearchText(
+    `${customer.name} ${customer.email} ${customer.code} ${customer.preferredBranch}`,
+  );
   if (searchableText.includes(normalizedQuery)) return true;
 
   const queryPhoneForms = phoneSearchForms(query).filter((form) => form.length >= 3);

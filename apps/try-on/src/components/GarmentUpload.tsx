@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnchorEditor, type AnchorMap } from './AnchorEditor';
 import { TryOnPreview } from './TryOnPreview';
 import { useMatting } from '../hooks/useMatting';
@@ -239,6 +239,19 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
   const [sleeves, setSleeves] = useState<SleeveLength>('half');
   const [length, setLength] = useState<HemLength>('hip');
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const dialogOpen = step.kind !== 'closed';
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialogOpen || !dialog) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [dialogOpen]);
 
   // Close the panel if advanced mode itself gets turned off elsewhere —
   // this whole feature depends on the same opt-in ML infrastructure.
@@ -465,8 +478,15 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
   }
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Tải lên trang phục của bạn">
-      <div className="modal-content garment-upload">
+    <dialog
+      ref={dialogRef}
+      className="modal-content garment-upload"
+      aria-label="Tải lên trang phục của bạn"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+    >
       <div className="controls">
         <span className="hint">Tải lên trang phục của bạn</span>
         <button onClick={close}>Đóng</button>
@@ -625,8 +645,7 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
       )}
 
       {step.kind === 'saving' && <p className="hint">Đang lưu…</p>}
-      </div>
-    </div>
+    </dialog>
   );
 }
 

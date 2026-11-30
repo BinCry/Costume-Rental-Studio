@@ -37,15 +37,14 @@ beforeEach(() => {
     lateFeeFormulaVersion: 2,
   });
   mocks.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => data);
-  mocks.transaction.mockImplementation(
-    (callback: (tx: unknown) => Promise<unknown>) =>
-      callback({
-        rentalPolicyVersion: {
-          findFirst: mocks.findFirst,
-          update: mocks.update,
-          create: mocks.create,
-        },
-      }),
+  mocks.transaction.mockImplementation((callback: (tx: unknown) => Promise<unknown>) =>
+    callback({
+      rentalPolicyVersion: {
+        findFirst: mocks.findFirst,
+        update: mocks.update,
+        create: mocks.create,
+      },
+    }),
   );
 });
 
@@ -72,5 +71,22 @@ describe('policy fee formula version', () => {
     const parsed = policySchema.parse({ ...policyInput, lateFeeFormulaVersion: 1 });
     await createPolicy(actor, parsed);
     expect(createdPolicyData().lateFeeFormulaVersion).toBe(1);
+  });
+
+  it('closes the current version at a future version’s scheduled start', async () => {
+    const scheduledStart = new Date('2099-12-31T00:00:00.000Z');
+    const parsed = policySchema.parse({
+      ...policyInput,
+      versionCode: 'POLICY-FUTURE-TEST',
+      effectiveFrom: scheduledStart,
+    });
+
+    await createPolicy(actor, parsed);
+
+    expect(mocks.update).toHaveBeenCalledWith({
+      where: { id: '10000000-0000-4000-8000-000000000002' },
+      data: { effectiveTo: scheduledStart },
+    });
+    expect(createdPolicyData().effectiveFrom).toEqual(scheduledStart);
   });
 });

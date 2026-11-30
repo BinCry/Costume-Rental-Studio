@@ -1,4 +1,5 @@
 import { formatCalendarDate, formatPolicyDate } from '../utils/date-format';
+import { policyEffectiveState } from '../utils/policy-status';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Button,
@@ -30,6 +31,7 @@ import {
   permissions,
   studioAdapter,
   type Branch,
+  type CatalogStatus,
   type CostumeDetail,
   type Employee,
   type Policy,
@@ -47,7 +49,9 @@ import {
   listModelAccessories,
   listCatalogMedia,
   createModelAccessory,
+  setCatalogModelStatus,
   setModelAccessoryActive,
+  setCatalogVariantStatus,
   updateModelAccessory,
   type CatalogMediaRecord,
   type CatalogAccessory,
@@ -69,6 +73,12 @@ const employmentLabels: Record<Employee['employmentStatus'], string> = {
   TERMINATED: 'Đã nghỉ',
 };
 const uuidIdentifierPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+interface PendingCatalogStatusChange {
+  entity: 'model' | 'variant';
+  id: string;
+  status: CatalogStatus;
+  label: string;
+}
 const employeeDisplayCode = (employee: Employee) => {
   const explicitCode = employee.employeeCode?.trim();
   if (explicitCode && !uuidIdentifierPattern.test(explicitCode)) return explicitCode;
@@ -374,6 +384,8 @@ export function CatalogAdminPage({
   const [variant, setVariant] = useState<Variant>();
   const [pendingCatalogTarget, setPendingCatalogTarget] = useState('');
   const [pendingVariantTarget, setPendingVariantTarget] = useState('');
+  const [pendingCatalogStatus, setPendingCatalogStatus] =
+    useState<PendingCatalogStatusChange | null>(null);
   const [savedModelSnapshot, setSavedModelSnapshot] = useState<{ id: string; value: string }>();
   const [savedVariantSnapshot, setSavedVariantSnapshot] = useState<{
     code: string;
@@ -709,6 +721,43 @@ export function CatalogAdminPage({
       setBusy(false);
     }
   };
+  const applyCatalogStatusChange = async () => {
+    if (!pendingCatalogStatus) return;
+    const target = pendingCatalogStatus;
+    setBusy(true);
+    setIssue('');
+    setNotice('');
+    try {
+      const status =
+        target.entity === 'model'
+          ? await setCatalogModelStatus(target.id, target.status)
+          : await setCatalogVariantStatus(target.id, target.status);
+      if (target.entity === 'model' && model?.id === target.id) {
+        const updatedModel = { ...model, status };
+        setModel(updatedModel);
+        setSavedModelSnapshot({ id: updatedModel.id, value: JSON.stringify(updatedModel) });
+      }
+      if (target.entity === 'variant' && variant?.apiId === target.id) {
+        const updatedVariant = { ...variant, status };
+        setVariant(updatedVariant);
+        setSavedVariantSnapshot({
+          code: updatedVariant.code,
+          value: JSON.stringify(updatedVariant),
+        });
+      }
+      setPendingCatalogStatus(null);
+      setNotice(
+        target.status === 'INACTIVE'
+          ? `${target.label} đã được ẩn khỏi trang đặt thuê.`
+          : `${target.label} đã được mở lại cho khách đặt thuê.`,
+      );
+      retry();
+    } catch (error) {
+      setIssue(issueText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <StateGate
       loading={loading || categoriesResource.loading}
@@ -822,6 +871,7 @@ export function CatalogAdminPage({
                           <th scope="col">Biến thể</th>
                           <th scope="col">Giá thuê từ</th>
                           <th scope="col">Cọc từ</th>
+                          <th scope="col">Trạng thái</th>
                           <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
@@ -846,6 +896,12 @@ export function CatalogAdminPage({
                               {item.variants.length
                                 ? money(Math.min(...item.variants.map((entry) => entry.deposit)))
                                 : '—'}
+                            </td>
+                            <td data-label="Trạng thái">
+                              <StatusLabel
+                                text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang bán'}
+                                tone={item.status === 'INACTIVE' ? 'neutral' : 'success'}
+                              />
                             </td>
                             <td data-label="Chi tiết">
                               <Button
@@ -998,6 +1054,43 @@ export function CatalogAdminPage({
                                 setModel({ ...editing, description: e.target.value })
                               }
                             />
+                            {realApiMode && isEditingModelPersisted && (
+                              <div className="catalog-status-control">
+                                <StatusLabel
+                                  text={
+                                    editing.status === 'INACTIVE'
+                                      ? 'Đã ẩn khỏi đặt thuê'
+                                      : 'Đang bán'
+                                  }
+                                  tone={editing.status === 'INACTIVE' ? 'neutral' : 'success'}
+                                />
+                                {editing.status !== 'INACTIVE' &&
+                                editing.variants.some((entry) => entry.status !== 'INACTIVE') ? (
+                                  <p className="muted small-note">
+                                    Ngừng bán các biến thể trước khi ẩn toàn bộ mẫu.
+                                  </p>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={!canManage || busy || mediaBusy}
+                                    onClick={() =>
+                                      setPendingCatalogStatus({
+                                        entity: 'model',
+                                        id: editing.id,
+                                        status:
+                                          editing.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE',
+                                        label: `Mẫu “${editing.name}”`,
+                                      })
+                                    }
+                                  >
+                                    {editing.status === 'INACTIVE'
+                                      ? 'Mở lại mẫu cho khách'
+                                      : 'Ẩn mẫu khỏi trang đặt thuê'}
+                                  </Button>
+                                )}
+                              </div>
+                            )}
                             {realApiMode ? (
                               editing.modelCode && mediaOwnerId === editing.id ? (
                                 <ModelAccessoriesPanel
@@ -1311,6 +1404,7 @@ export function CatalogAdminPage({
                               }}
                             >
                               {v.size} · {v.color}
+                              {v.status === 'INACTIVE' ? ' · Đã ẩn' : ''}
                             </button>
                           ))}
                         </div>
@@ -1320,8 +1414,38 @@ export function CatalogAdminPage({
                             disabled={!canManage}
                           >
                             <p className="muted">
-                              {variant.code} · biến thể {variant.modelId}
+                              {variant.size} / {variant.color}
+                              {variant.edition ? ` · ${variant.edition}` : ''}
                             </p>
+                            {realApiMode && variant.apiId && (
+                              <div className="catalog-status-control">
+                                <StatusLabel
+                                  text={
+                                    variant.status === 'INACTIVE'
+                                      ? 'Đã ẩn khỏi đặt thuê'
+                                      : 'Đang bán'
+                                  }
+                                  tone={variant.status === 'INACTIVE' ? 'neutral' : 'success'}
+                                />
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  disabled={!canManage || busy || mediaBusy}
+                                  onClick={() =>
+                                    setPendingCatalogStatus({
+                                      entity: 'variant',
+                                      id: variant.apiId!,
+                                      status: variant.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE',
+                                      label: `Biến thể ${variant.size} / ${variant.color}`,
+                                    })
+                                  }
+                                >
+                                  {variant.status === 'INACTIVE'
+                                    ? 'Mở lại biến thể'
+                                    : 'Ngừng bán biến thể'}
+                                </Button>
+                              </div>
+                            )}
                             <div className="feature-filters">
                               <Field
                                 label="Size"
@@ -1449,6 +1573,27 @@ export function CatalogAdminPage({
                         </p>
                       </ConfirmDialog>
                     )}
+                    {pendingCatalogStatus && (
+                      <ConfirmDialog
+                        title={
+                          pendingCatalogStatus.status === 'INACTIVE'
+                            ? `Ẩn ${pendingCatalogStatus.entity === 'model' ? 'mẫu' : 'biến thể'} khỏi khách?`
+                            : `Mở lại ${pendingCatalogStatus.entity === 'model' ? 'mẫu' : 'biến thể'}?`
+                        }
+                        confirmText={
+                          pendingCatalogStatus.status === 'INACTIVE' ? 'Ẩn khỏi đặt thuê' : 'Mở lại'
+                        }
+                        loading={busy}
+                        onClose={() => setPendingCatalogStatus(null)}
+                        onConfirm={() => void applyCatalogStatusChange()}
+                      >
+                        <p>
+                          {pendingCatalogStatus.status === 'INACTIVE'
+                            ? `${pendingCatalogStatus.label} sẽ không xuất hiện cho khách và không dùng để tạo đơn mới. Đơn thuê và lịch sử cũ được giữ nguyên.`
+                            : `${pendingCatalogStatus.label} sẽ được bật lại. Mẫu chỉ xuất hiện khi có ít nhất một biến thể đang bán.`}
+                        </p>
+                      </ConfirmDialog>
+                    )}
                   </div>
                 </DetailDialog>
               )}
@@ -1560,6 +1705,17 @@ export function EmployeesPage({
       {(items) => {
         const current = items.find((x) => x.code === selected) ?? items[0];
         const person = editing?.code === selected ? editing : current;
+        const originalPerson = items.find((x) => x.code === selected);
+        const employeeHasUnsavedChanges =
+          !!editing &&
+          !!person &&
+          (creatingEmployee
+            ? !!person.name.trim() ||
+              !!person.email.trim() ||
+              person.assignments.length > 0 ||
+              person.accountStatus !== 'PENDING' ||
+              person.employmentStatus !== 'ACTIVE'
+            : JSON.stringify(person) !== JSON.stringify(originalPerson));
         const visibleEmployees = items.filter((employee) => {
           const query = search.trim().toLocaleLowerCase('vi');
           const searchable =
@@ -1969,7 +2125,7 @@ export function EmployeesPage({
                             </Button>
                           )}
                         </div>
-                        {editing && (
+                        {employeeHasUnsavedChanges && (
                           <p className="field-hint" role="status">
                             Có thay đổi chưa lưu trong hồ sơ này.
                           </p>
@@ -2054,6 +2210,14 @@ export function BranchesPage({
   const [pendingBranch, setPendingBranch] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
+  const revealBranchEditor = () => {
+    if (!window.matchMedia('(max-width: 1199px), (max-height: 559px)').matches) return;
+    window.requestAnimationFrame(() => {
+      const editor = document.getElementById('branch-editor');
+      editor?.focus({ preventScroll: true });
+      editor?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  };
   return (
     <StateGate
       loading={loading}
@@ -2072,17 +2236,31 @@ export function BranchesPage({
             : { orders: 0, units: 0, transfers: 0 };
         const hasObligations = obligations.orders + obligations.units + obligations.transfers > 0;
         const closingExisting = existingBranch?.status === 'ACTIVE' && branch.status === 'INACTIVE';
+        const branchHasUnsavedChanges =
+          !!editing &&
+          !!branch &&
+          (existingBranch
+            ? JSON.stringify(branch) !== JSON.stringify(existingBranch)
+            : !!branch.name.trim() ||
+              !!branch.address.trim() ||
+              branch.timezone !== 'Asia/Ho_Chi_Minh' ||
+              branch.status !== 'ACTIVE');
         const startNewBranch = () => {
-          const code = `CN-DEMO-${items.length + 1}`;
-          setSelected(code);
-          setEditing({
+          const suffix =
+            globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 8).toUpperCase() ??
+            Date.now().toString(36).toUpperCase();
+          const code = realApiMode ? `CN-${suffix}` : `CN-DEMO-${items.length + 1}`;
+          const draft: Branch = {
             code,
             name: '',
             address: '',
             timezone: 'Asia/Ho_Chi_Minh',
             status: 'ACTIVE',
-          });
+          };
+          setSelected(code);
+          setEditing(draft);
           setIssue('');
+          revealBranchEditor();
         };
         return (
           <div className="page">
@@ -2117,12 +2295,13 @@ export function BranchesPage({
                         setSelected(x.code);
                         setEditing(undefined);
                         setIssue('');
+                        revealBranchEditor();
                       }}
                     >
                       <strong>{x.name}</strong>
                       <span>{x.address}</span>
                       <small>
-                        {x.code} · {x.status}
+                        {x.code} · {x.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngừng hoạt động'}
                       </small>
                     </button>
                   ))}
@@ -2130,6 +2309,7 @@ export function BranchesPage({
               </Panel>
               <Panel
                 key={branch.code}
+                id="branch-editor"
                 title={`Thông tin ${branch.code}`}
                 scrollRegionLabel="Cuộn thông tin chi nhánh"
               >
@@ -2146,7 +2326,7 @@ export function BranchesPage({
                       onChange={(e) => setEditing({ ...branch, address: e.target.value })}
                     />
                     <Field
-                      label="Timezone"
+                      label="Múi giờ"
                       value={branch.timezone}
                       onChange={(e) => setEditing({ ...branch, timezone: e.target.value })}
                     />
@@ -2206,7 +2386,7 @@ export function BranchesPage({
                         Lưu chi nhánh
                       </Button>
                       <InlineIssue text={issue} />
-                      {editing && (
+                      {branchHasUnsavedChanges && (
                         <p className="field-hint" role="status">
                           Chi nhánh có thay đổi chưa lưu.
                         </p>
@@ -2227,6 +2407,7 @@ export function BranchesPage({
                     setSelected(pendingBranch);
                     setEditing(undefined);
                     setIssue('');
+                    revealBranchEditor();
                   }
                   setPendingBranch('');
                 }}
@@ -2563,7 +2744,9 @@ export function PoliciesPage({
           setDraft({
             ...policy,
             lateFeeFormulaVersion: policy.lateFeeFormulaVersion ?? 1,
-            code: `POLICY-DEMO-${items.length + 1}`,
+            code: realApiMode
+              ? `POLICY-${globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 10).toUpperCase() ?? Date.now().toString(36).toUpperCase()}`
+              : `POLICY-DEMO-${items.length + 1}`,
             from: '',
             to: undefined,
             reason: '',
@@ -2629,8 +2812,20 @@ export function PoliciesPage({
                           <td data-label="Lý do thay đổi">{item.reason || '—'}</td>
                           <td data-label="Trạng thái">
                             <StatusLabel
-                              text={item.to ? 'Lịch sử' : 'Hiện hành'}
-                              tone={item.to ? 'neutral' : 'success'}
+                              text={
+                                policyEffectiveState(item) === 'upcoming'
+                                  ? 'Sắp hiệu lực'
+                                  : policyEffectiveState(item) === 'current'
+                                    ? 'Hiện hành'
+                                    : 'Lịch sử'
+                              }
+                              tone={
+                                policyEffectiveState(item) === 'current'
+                                  ? 'success'
+                                  : policyEffectiveState(item) === 'upcoming'
+                                    ? 'info'
+                                    : 'neutral'
+                              }
                             />
                           </td>
                           <td data-label="Chi tiết">
@@ -2674,13 +2869,21 @@ export function PoliciesPage({
                     <Panel title={policy.code}>
                       <StatusLabel
                         text={
-                          policy.to
-                            ? 'Lịch sử'
-                            : realApiMode
-                              ? 'Đang hiệu lực trên máy chủ'
-                              : 'Đang hiệu lực theo fixture'
+                          policyEffectiveState(policy) === 'upcoming'
+                            ? 'Sắp hiệu lực'
+                            : policyEffectiveState(policy) === 'history'
+                              ? 'Lịch sử'
+                              : realApiMode
+                                ? 'Đang hiệu lực trên máy chủ'
+                                : 'Đang hiệu lực theo dữ liệu mẫu'
                         }
-                        tone={policy.to ? 'neutral' : 'success'}
+                        tone={
+                          policyEffectiveState(policy) === 'current'
+                            ? 'success'
+                            : policyEffectiveState(policy) === 'upcoming'
+                              ? 'info'
+                              : 'neutral'
+                        }
                       />
                       <KeyFacts
                         rows={[
@@ -2759,7 +2962,7 @@ export function PoliciesPage({
                         title={realApiMode ? 'Tạo phiên bản trên máy chủ' : 'Tạo phiên bản fixture'}
                       >
                         <fieldset className="permission-fieldset" disabled={!canManage}>
-                          <div className="feature-filters">
+                          <div className="feature-filters policy-fields">
                             <Field
                               label="Mã phiên bản"
                               value={draft.code}
@@ -2930,9 +3133,9 @@ export function PoliciesPage({
                             ((draft.lateReturnBufferMinutes ?? 0) > 0 ||
                               (draft.defaultCleaningBufferMinutes ?? 0) > 0) && (
                               <Feedback tone="warning" title="Rà soát các đơn đã xác nhận">
-                                Mọi đơn tương lai cần được kiểm tra theo buffer mới; nếu hai khoảng
-                                chiếm dụng chồng nhau, hãy xử lý phân công trước khi phiên bản
-                                policy có hiệu lực.
+                                Mọi đơn tương lai cần được kiểm tra theo thời gian đệm mới; nếu hai
+                                khoảng chiếm dụng chồng nhau, hãy xử lý phân công trước khi chính
+                                sách có hiệu lực.
                               </Feedback>
                             )}
                           <TextAreaField
@@ -3241,7 +3444,8 @@ const refundStatusLabel = (status: string) =>
 const inventoryStatusLabel = (status: string) =>
   ({
     INBOUND: 'Chờ kiểm tra',
-    READY: 'Sẵn sàng',
+    READY: 'Đạt chuẩn vận hành',
+    RENTED: 'Đang thuê',
     CLEANING: 'Đang vệ sinh',
     REPAIR: 'Đang sửa',
     IN_TRANSFER: 'Đang điều chuyển',
@@ -3349,6 +3553,7 @@ export function ReportsPage({
   const [draftFromValid, setDraftFromValid] = useState(true);
   const [draftToValid, setDraftToValid] = useState(true);
   const [groupBy, setGroupBy] = useState<ReportRange['groupBy']>('day');
+  const [csvStatus, setCsvStatus] = useState('');
   const today = dateKeyInStudio();
   const draftRangeValid =
     draftFromValid &&
@@ -3407,12 +3612,27 @@ export function ReportsPage({
               title={audience === 'staff' ? 'Báo cáo vận hành' : 'Báo cáo quản trị'}
               action={
                 report && !loading && !error ? (
-                  <Button variant="secondary" onClick={() => downloadReportCsv(report, range)}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      try {
+                        downloadReportCsv(report, range);
+                        setCsvStatus('Đã tải báo cáo xuống dưới dạng tệp CSV.');
+                      } catch {
+                        setCsvStatus('Chưa tải được báo cáo. Hãy thử lại.');
+                      }
+                    }}
+                  >
                     Tải CSV
                   </Button>
                 ) : undefined
               }
             />
+            {csvStatus && (
+              <p className="report-export-status" role="status">
+                {csvStatus}
+              </p>
+            )}
             <section className="report-control-panel" aria-label="Bộ lọc báo cáo">
               <div className="report-control-heading">
                 <div>
@@ -3507,14 +3727,14 @@ export function ReportsPage({
                     <strong className="report-number">{money(report.completedRefund ?? 0)}</strong>
                     <p className="report-card-note">Hoàn tất trong kỳ báo cáo</p>
                   </Panel>
-                  <Panel title="Cọc đang giữ (số dư hiện tại)">
+                  <Panel title="Cọc đang giữ">
                     <strong className="report-number">{money(report.depositsHeld)}</strong>
-                    <p className="report-card-note">Tính theo số dư hiện tại của chi nhánh.</p>
+                    <p className="report-card-note">Số dư tại chi nhánh</p>
                   </Panel>
                 </div>
                 {realApiMode && (
                   <div className="feature-two-column report-detail-grid">
-                    <Panel title={`Tồn kho · ${report.inventoryTotalUnits ?? 0} bộ`}>
+                    <Panel title={`Tình trạng vận hành · ${report.inventoryTotalUnits ?? 0} bộ`}>
                       {(report.inventoryByStatus ?? []).length ? (
                         <KeyFacts
                           rows={(report.inventoryByStatus ?? []).map((item) => ({

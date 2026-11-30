@@ -39,16 +39,19 @@ export function Panel({
   children,
   action,
   className = '',
+  id,
   scrollRegionLabel,
 }: {
   title?: string;
   children: ReactNode;
   action?: ReactNode;
   className?: string;
+  id?: string;
   scrollRegionLabel?: string;
 }) {
   return (
     <section
+      id={id}
       className={`feature-panel ${className}`}
       role={scrollRegionLabel ? 'region' : undefined}
       aria-label={scrollRegionLabel}
@@ -275,7 +278,7 @@ export function BarcodeLookup({
           label="Quét hoặc nhập barcode"
           value={code}
           onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="Ví dụ: BC-031"
+          placeholder="Quét mã trên nhãn hoặc nhập barcode"
           autoComplete="off"
           autoFocus={autoFocus}
         />
@@ -299,8 +302,12 @@ export function UnitDetailPanel({ unit, action }: { unit: Unit; action?: ReactNo
           { label: 'Chi nhánh', value: unit.branch },
           { label: 'Vận hành', value: unitStatusLabels[unit.status] },
           {
-            label: 'Khả dụng trong kỳ mẫu',
-            value: unit.available ? 'Có thể kiểm tra tiếp' : 'Không khả dụng',
+            label: 'Khả dụng theo kỳ thuê',
+            value: unit.activeRentalOrderCode
+              ? `Đang thuê · ${unit.activeRentalOrderCode}`
+              : unit.available
+                ? 'Có thể kiểm tra tiếp'
+                : 'Không khả dụng',
           },
           { label: 'Tình trạng', value: conditionLabels[unit.condition] ?? unit.condition },
         ]}

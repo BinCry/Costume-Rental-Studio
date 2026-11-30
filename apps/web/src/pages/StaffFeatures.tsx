@@ -311,14 +311,14 @@ export function CounterRentalPage({
     const variantOptions = counterVariantOptions(item);
     const selectedVariantOption =
       variantOptions.find((option) => option.value === line.variant) ??
-      variantOptions.find((option) => option.label === line.variant) ??
-      variantOptions[0];
+      variantOptions.find((option) => option.label === line.variant);
     return {
       ...line,
       costumeId: selectedCostume,
       item,
       variantOptions,
       selectedVariantValue: selectedVariantOption?.value ?? '',
+      selectedVariantLabel: selectedVariantOption?.label ?? '',
       selectedVariant: selectedVariantOption?.apiId ?? selectedVariantOption?.label ?? '',
       selectedApiVariantId: selectedVariantOption?.apiId,
     };
@@ -379,7 +379,7 @@ export function CounterRentalPage({
       {
         id: ++rentalLineSequenceRef.current,
         costumeId: firstItem?.id ?? '',
-        variant: counterVariantOptions(firstItem)[0]?.value ?? '',
+        variant: '',
       },
     ]);
     clearQuote();
@@ -424,12 +424,16 @@ export function CounterRentalPage({
       setIssue('Chọn đúng hồ sơ khách trước khi tải báo giá.');
       return;
     }
-    if (
-      !selectedLines.length ||
-      selectedLines.some((line) => !line.item || !line.selectedVariant) ||
-      catalogLoading
-    ) {
-      setIssue('Đợi danh mục trang phục tải xong rồi thử lại.');
+    if (catalogLoading) {
+      setIssue('Danh mục trang phục đang tải. Hãy đợi hoàn tất rồi thử lại.');
+      return;
+    }
+    if (selectedLines.some((line) => !line.item)) {
+      setIssue('Chọn mẫu trang phục cho từng bộ trước khi tải báo giá.');
+      return;
+    }
+    if (selectedLines.some((line) => !line.selectedVariant)) {
+      setIssue('Chọn size / màu cho từng bộ trước khi tải báo giá.');
       return;
     }
     const requestId = ++quoteRequestRef.current;
@@ -776,15 +780,12 @@ export function CounterRentalPage({
                               label="Mẫu trang phục"
                               value={line.costumeId}
                               disabled={catalogLoading || !catalog.length}
-                              onChange={(event) => {
-                                const next = catalog.find(
-                                  (entry) => entry.id === event.target.value,
-                                );
+                              onChange={(event) =>
                                 updateRentalLine(index, {
                                   costumeId: event.target.value,
-                                  variant: counterVariantOptions(next)[0]?.value ?? '',
-                                });
-                              }}
+                                  variant: '',
+                                })
+                              }
                             >
                               {!catalog.length && <option value="">Chưa có mẫu trang phục</option>}
                               {catalog.map((entry) => (
@@ -801,6 +802,7 @@ export function CounterRentalPage({
                                 updateRentalLine(index, { variant: event.target.value })
                               }
                             >
+                              <option value="">Chọn size / màu</option>
                               {line.variantOptions.map((option) => (
                                 <option key={option.value} value={option.value}>
                                   {option.label}
@@ -955,7 +957,7 @@ export function CounterRentalPage({
                             return (
                               <SelectField
                                 key={line.id}
-                                label={`Barcode cho bộ ${index + 1} · ${line.selectedVariant}`}
+                                label={`Chọn mã bộ ${index + 1} · ${line.item?.name ?? ''} · ${line.selectedVariantLabel}`}
                                 value={selectedUnits[index] ?? ''}
                                 disabled={!!created || busy}
                                 onChange={(event) =>

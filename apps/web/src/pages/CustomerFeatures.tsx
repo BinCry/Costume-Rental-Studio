@@ -32,6 +32,7 @@ import {
   ApiClientError,
   apiEnabled,
   checkPublicAvailability,
+  checkPublicAvailabilityBatch,
   createPaymentCheckout,
   getCustomerOrderEndReason,
   getOrderSettlement,
@@ -163,12 +164,32 @@ export function CostumeDetailPage({
   }, []);
   const { pickup, due } = period;
   const [photo, setPhoto] = useState(0);
+  const detailItem = data?.find((value) => value.id === id);
+  const autoVariantKey = JSON.stringify([id, branch, pickup, due]);
+  const requestedVariantCode = initialContext.get('variantCode') ?? '';
+  const hasRequestedVariant =
+    !!requestedVariantCode &&
+    !!detailItem?.variants.some((value) => value.code === requestedVariantCode);
+  const variantManuallyChosen = useRef(false);
+  const [autoVariantResolvedKey, setAutoVariantResolvedKey] = useState('');
   const selectedVariant =
-    data?.find((value) => value.id === id)?.variants.find((value) => value.code === variantCode) ??
-    data?.find((value) => value.id === id)?.variants[0];
+    detailItem?.variants.find((value) => value.code === variantCode) ?? detailItem?.variants[0];
   const selectedVariantCode = selectedVariant?.code;
+  const { pickupIssue, returnIssue } = rentalPeriodIssues(pickup, due);
+  const dateRangeIssue = pickupIssue ?? returnIssue;
+  const hasVariantsWithApiIds = !!detailItem?.variants.some((value) => value.apiId);
+  const autoVariantResolutionPending =
+    usePublicApi &&
+    !hasRequestedVariant &&
+    !!branch &&
+    !!pickup &&
+    !!due &&
+    !dateRangeIssue &&
+    hasVariantsWithApiIds &&
+    autoVariantResolvedKey !== autoVariantKey;
   useEffect(() => {
     if (!selectedVariantCode) return;
+    if (autoVariantResolutionPending) return;
     const url = new URL(window.location.href);
     const detailPath = '/trang-phuc/' + encodeURIComponent(id);
     if (url.pathname.replace(/\/$/, '') !== detailPath) return;
@@ -178,10 +199,62 @@ export function CostumeDetailPage({
     url.searchParams.set('pickup', pickup);
     url.searchParams.set('returnAt', due);
     if (url.href !== before) window.history.replaceState(window.history.state, '', url);
-  }, [branch, due, id, pickup, selectedVariantCode]);
+  }, [
+    autoVariantKey,
+    autoVariantResolutionPending,
+    branch,
+    due,
+    hasRequestedVariant,
+    id,
+    pickup,
+    selectedVariantCode,
+    usePublicApi,
+  ]);
 
-  const { pickupIssue, returnIssue } = rentalPeriodIssues(pickup, due);
-  const dateRangeIssue = pickupIssue ?? returnIssue;
+  useEffect(() => {
+    if (!detailItem || hasRequestedVariant || variantManuallyChosen.current) return;
+    const firstVariant = detailItem.variants[0];
+    if (!firstVariant) return;
+    if (!usePublicApi || !branch || !pickup || !due || dateRangeIssue) return;
+
+    const variantsWithIds = detailItem.variants.filter((value) => value.apiId);
+    if (!variantsWithIds.length) return;
+
+    let active = true;
+    void checkPublicAvailabilityBatch(
+      variantsWithIds.map((value) => value.apiId!),
+      branch,
+      pickup,
+      due,
+    )
+      .then((results) => {
+        if (!active || variantManuallyChosen.current) return;
+        const availableVariantIds = new Set(
+          results.filter((result) => result.available).map((result) => result.variantId),
+        );
+        const preferred =
+          variantsWithIds.find((value) => availableVariantIds.has(value.apiId!)) ?? firstVariant;
+        setVariantCode(preferred.code);
+      })
+      .catch(() => {
+        if (active && !variantManuallyChosen.current) setVariantCode(firstVariant.code);
+      })
+      .finally(() => {
+        if (active) setAutoVariantResolvedKey(autoVariantKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    autoVariantKey,
+    branch,
+    dateRangeIssue,
+    detailItem,
+    due,
+    hasRequestedVariant,
+    pickup,
+    usePublicApi,
+  ]);
   const apiVariantId = selectedVariant?.apiId;
   const [availabilityResult, setAvailabilityResult] = useState<{
     key: string;
@@ -308,13 +381,14 @@ export function CostumeDetailPage({
                         key={value.code}
                         className={variant.code === value.code ? 'active' : ''}
                         onClick={() => {
+                          variantManuallyChosen.current = true;
+                          setAutoVariantResolvedKey(autoVariantKey);
                           setVariantCode(value.code);
                           setPhoto(0);
                         }}
                         aria-pressed={variant.code === value.code}
                       >
                         {value.size} · {value.color}
-                        {value.edition ? ` · ${value.edition}` : ''}
                       </button>
                     ))}
                   </div>
@@ -387,7 +461,7 @@ export function CostumeDetailPage({
                             : known
                               ? available
                                 ? 'Biến thể này đang có bộ khả dụng theo kỳ đã chọn'
-                                : 'Không có bộ phù hợp theo kỳ mẫu'
+                                : 'Không có bộ phù hợp theo kỳ đã chọn'
                               : 'Chưa có dữ liệu khả dụng cho kỳ này'
                     }
                   >
@@ -1441,7 +1515,11 @@ export function AccountPage({
                           inputMode="tel"
                           placeholder="09xx xxx xxx"
                           value={accountPhone}
-                          onChange={(event) => setAccountPhone(event.target.value)}
+                          onChange={(event) => {
+                            setAccountPhone(event.target.value);
+                            if (profileIssue.includes('Số điện thoại')) setProfileIssue('');
+                          }}
+                          error={profileIssue.includes('Số điện thoại') ? profileIssue : undefined}
                           disabled={profileSaving}
                         />
                         <div className="feature-actions">

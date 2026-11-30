@@ -40,6 +40,7 @@ export const createBranchSchema = z.object({
   address: z.string().trim().min(1),
   phone: z.string().trim().max(30).optional(),
   timezone,
+  status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
 });
 export const updateBranchSchema = createBranchSchema.partial().omit({ branchCode: true });
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;

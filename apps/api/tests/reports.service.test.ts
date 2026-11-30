@@ -150,4 +150,36 @@ describe('report service', () => {
     expect(result.completedRefundVnd).toBe(20n);
     expect(result.revenueVnd).toBe(0n);
   });
+
+  it('reports actively rented READY units separately from available stock', async () => {
+    mocks.unitFindMany.mockResolvedValue([
+      {
+        operationalStatus: 'READY',
+        conditionGrade: 'GOOD',
+        orderItems: [{ id: 'active-rental-item' }],
+      },
+      { operationalStatus: 'READY', conditionGrade: 'NEW', orderItems: [] },
+      { operationalStatus: 'CLEANING', conditionGrade: 'FAIR', orderItems: [] },
+    ]);
+
+    const result = await service.getInventory(actor, query);
+
+    expect(mocks.unitFindMany.mock.calls.at(-1)?.[0]).toMatchObject({
+      select: {
+        orderItems: {
+          where: {
+            allocationStatus: 'ACTIVE',
+            order: { is: { status: 'ACTIVE' } },
+          },
+          take: 1,
+        },
+      },
+    });
+    expect(result.byOperationalStatus).toEqual([
+      { operationalStatus: 'CLEANING', count: 1 },
+      { operationalStatus: 'READY', count: 1 },
+      { operationalStatus: 'RENTED', count: 1 },
+    ]);
+    expect(result.totalUnits).toBe(3);
+  });
 });

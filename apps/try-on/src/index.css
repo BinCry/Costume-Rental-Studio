@@ -349,11 +349,6 @@ body {
   background: #1f2430;
 }
 
-/* Garment upload flow (see components/GarmentUpload.tsx) — a centered
-   dialog over a dimmed backdrop, rather than an inline panel in the
-   sidebar. Closes only on skip/save completing or the close button
-   (handled in GarmentUpload.tsx), not on a backdrop click — the anchor
-   drag-adjust step makes an accidental stray-click dismissal costly. */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -381,7 +376,15 @@ body {
 /* The upload dialog is wider than the generic modal: the anchor editor and
    the live try-on preview sit side by side (see .anchor-edit-row). */
 .modal-content.garment-upload {
+  width: calc(100% - 24px);
   max-width: 780px;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  overscroll-behavior-y: contain;
+}
+
+.garment-upload::backdrop {
+  background: rgba(53, 31, 42, 0.5);
 }
 
 .modal-content::-webkit-scrollbar {
@@ -1932,6 +1935,7 @@ main {
   height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
   padding-right: 4px;
   scrollbar-width: thin;
   scrollbar-color: #d9c8d0 transparent;

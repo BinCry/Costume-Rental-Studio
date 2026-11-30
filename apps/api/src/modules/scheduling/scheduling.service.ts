@@ -251,6 +251,12 @@ export async function startUnitBlock(actor: AuthenticatedActor, id: string) {
         'INVALID_UNIT_BLOCK_TRANSITION',
         'Only planned blocks can be started',
       );
+    if (block.blockedFrom > new Date())
+      throw new AppError(
+        409,
+        'UNIT_BLOCK_NOT_STARTED',
+        'A scheduled unit block cannot be started before its start time',
+      );
     const operationalStatus = block.blockType === 'REPAIR' ? 'REPAIR' : 'CLEANING';
     await tx.costumeUnit.update({ where: { id: block.unitId }, data: { operationalStatus } });
     const result = await tx.unitBlock.update({

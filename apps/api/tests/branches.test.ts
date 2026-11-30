@@ -232,6 +232,17 @@ describe('Branch API', () => {
     expect((response.body as ErrorResponse).error.code).toBe('BRANCH_CODE_CONFLICT');
   });
 
+  it('preserves an inactive status when creating a branch', async () => {
+    await request(createApp())
+      .post('/api/v1/branches')
+      .auth(await token(), { type: 'bearer' })
+      .send({ ...input, status: 'INACTIVE' })
+      .expect(201);
+    expect(mocks.create.mock.calls.at(-1)?.[0] as unknown).toMatchObject({
+      data: { branchCode: 'HCM-Q1', status: 'INACTIVE' },
+    });
+  });
+
   it('updates branches and returns 404 when absent', async () => {
     await request(createApp())
       .patch(`/api/v1/branches/${branchId}`)

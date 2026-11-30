@@ -114,6 +114,7 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
   const [form, setForm] = useState<PromotionFormState>(newPromotionForm);
   const [formBaseline, setFormBaseline] = useState(() => JSON.stringify(form));
   const [pendingPromotion, setPendingPromotion] = useState<PromotionRecord>();
+  const [pendingStatusPromotion, setPendingStatusPromotion] = useState<PromotionRecord>();
   const [showForm, setShowForm] = useState(false);
   const [now, setNow] = useState(0);
 
@@ -408,6 +409,13 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                     max={form.discountType === 'PERCENT' ? 100 : undefined}
                     step="1"
                     value={form.discountValue}
+                    error={
+                      form.discountType === 'PERCENT' &&
+                      form.discountValue !== '' &&
+                      Number(form.discountValue) > 100
+                        ? 'Mức giảm phần trăm không được vượt quá 100%.'
+                        : undefined
+                    }
                     onChange={(event) =>
                       setForm((current) => ({ ...current, discountValue: event.target.value }))
                     }
@@ -605,7 +613,10 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                               variant={item.isActive ? 'danger' : 'secondary'}
                               loading={busyId === item.id}
                               disabled={!canManage || !realApiMode || (!item.isActive && expired)}
-                              onClick={() => void changeStatus(item)}
+                              onClick={() => {
+                                if (item.isActive) setPendingStatusPromotion(item);
+                                else void changeStatus(item);
+                              }}
                             >
                               {item.isActive ? 'Tắt mã' : expired ? 'Đã hết hạn' : 'Bật mã'}
                             </Button>
@@ -631,6 +642,20 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
           }}
         >
           <p>Thay đổi trong biểu mẫu hiện tại sẽ mất. Bạn có thể quay lại để lưu trước.</p>
+        </ConfirmDialog>
+      )}
+      {pendingStatusPromotion && (
+        <ConfirmDialog
+          title="Tắt mã ưu đãi?"
+          confirmText="Tắt mã"
+          onClose={() => setPendingStatusPromotion(undefined)}
+          onConfirm={() => {
+            const target = pendingStatusPromotion;
+            setPendingStatusPromotion(undefined);
+            void changeStatus(target);
+          }}
+        >
+          <p>Mã sẽ ngừng áp dụng cho các đơn mới. Các đơn đã dùng mã vẫn giữ nguyên mức giảm.</p>
         </ConfirmDialog>
       )}
     </div>

@@ -116,7 +116,7 @@ export function OrdersPage({
   const canHandoverAction = canHandover ?? canManage;
   const canReturnAction = canReturn ?? canManage;
   const [branch, setBranch] = useState(initialBranch);
-  const [selectedId, setSelectedId] = useState(initialOrderId ?? 'RT-1024');
+  const [selectedId, setSelectedId] = useState(initialOrderId ?? '');
   const [group, setGroup] = useState(initialFilter ?? 'Tất cả');
   const [search, setSearch] = useState(
     () => new URLSearchParams(window.location.search).get('q') ?? '',
@@ -556,7 +556,7 @@ export function OrdersPage({
         )}
         <Field
           label="Tìm mã đơn, khách hoặc barcode"
-          placeholder="RT-1024, Nguyễn An, BC-..."
+          placeholder="Nhập mã đơn, tên khách hoặc barcode"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
@@ -695,12 +695,8 @@ export function OrdersPage({
                       <div className="order-mobile-card__head">
                         <strong>{entry.id}</strong>
                         <StatusLabel
-                          text={
-                            isOverdueRental(entry) ? 'Quá hạn' : orderStatus[entry.status].text
-                          }
-                          tone={
-                            isOverdueRental(entry) ? 'warning' : orderStatus[entry.status].tone
-                          }
+                          text={isOverdueRental(entry) ? 'Quá hạn' : orderStatus[entry.status].text}
+                          tone={isOverdueRental(entry) ? 'warning' : orderStatus[entry.status].tone}
                         />
                       </div>
                       <div className="order-mobile-card__customer">

@@ -707,12 +707,12 @@ export function AuthPage({
                   disabled={disabled || busy}
                 />
                 <Field
-                  label="Số điện thoại (có thể bổ sung sau)"
+                  label="Số điện thoại (không bắt buộc)"
                   type="tel"
                   autoComplete="tel"
                   inputMode="tel"
                   placeholder="09xx xxx xxx"
-                  hint="Studio dùng số này để liên hệ xác nhận đơn thuê."
+                  hint="Bạn có thể bổ sung số điện thoại khi cập nhật tài khoản hoặc gửi yêu cầu thuê."
                   value={phone}
                   error={registrationErrors.phone}
                   onChange={(event) => {

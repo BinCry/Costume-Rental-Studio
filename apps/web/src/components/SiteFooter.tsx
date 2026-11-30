@@ -86,6 +86,11 @@ function SocialIcon({ network }: { network: SocialNetwork }) {
 }
 
 export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps) {
+  const activeSocialNetworks = socialNetworks.flatMap(({ name, url }) => {
+    const safeUrl = safeSocialUrl(name, url);
+    return safeUrl ? [{ name, url: safeUrl }] : [];
+  });
+
   if (compact) {
     return (
       <footer className="site-footer site-footer-compact">
@@ -130,42 +135,28 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
           )}
         </section>
 
-        <section className="site-footer-social" aria-labelledby="site-footer-social-title">
-          <h2 id="site-footer-social-title">Kết nối với Studio</h2>
-          <ul>
-            {socialNetworks.map(({ name, url }) => {
-              const safeUrl = safeSocialUrl(name, url);
-              return (
+        {activeSocialNetworks.length > 0 && (
+          <section className="site-footer-social" aria-labelledby="site-footer-social-title">
+            <h2 id="site-footer-social-title">Kết nối với Studio</h2>
+            <ul>
+              {activeSocialNetworks.map(({ name, url }) => (
                 <li key={name}>
-                  {safeUrl ? (
-                    <a
-                      className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
-                      href={safeUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <span className="site-footer-social-icon" aria-hidden="true">
-                        <SocialIcon network={name} />
-                      </span>
-                      {name}
-                    </a>
-                  ) : (
-                    <a
-                      className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()} site-footer-social-pending`}
-                      aria-disabled="true"
-                      tabIndex={-1}
-                    >
-                      <span className="site-footer-social-icon" aria-hidden="true">
-                        <SocialIcon network={name} />
-                      </span>
-                      {name}
-                    </a>
-                  )}
+                  <a
+                    className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span className="site-footer-social-icon" aria-hidden="true">
+                      <SocialIcon network={name} />
+                    </span>
+                    {name}
+                  </a>
                 </li>
-              );
-            })}
-          </ul>
-        </section>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="site-footer-bottom">
         <span>© {new Date().getFullYear()} Studio Trang Phục</span>

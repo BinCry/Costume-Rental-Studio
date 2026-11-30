@@ -147,7 +147,7 @@ export function DashboardPage({
         )}
         <Field
           label="Tìm mã đơn, barcode hoặc số điện thoại"
-          placeholder="Ví dụ: RT-1024, BC-028..."
+          placeholder="Nhập mã đơn, barcode hoặc số điện thoại"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -207,7 +207,9 @@ export function DashboardPage({
               'queue-counter',
               `queue-counter-${entry.kind}`,
               effectiveKind === entry.kind ? 'selected' : '',
-            ].filter(Boolean).join(' ')}
+            ]
+              .filter(Boolean)
+              .join(' ')}
             onClick={() => setKind(entry.kind)}
           >
             <span>{entry.label}</span>

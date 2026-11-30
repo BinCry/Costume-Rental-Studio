@@ -152,6 +152,9 @@ export function BookingPage({
   const [draftState, setDraft] = useState<BookingDraft>(() =>
     initialDraft(costumeId, initialContext, resumed),
   );
+  const [mobilePicker, setMobilePicker] = useState<'closed' | 'preview' | 'all'>(() =>
+    costumeId || resumed?.draft.items?.length ? 'closed' : 'preview',
+  );
   const [quote, setQuote] = useState<QuoteSnapshot>();
   const [promotionCode, setPromotionCode] = useState('');
   const [appliedPromotionCode, setAppliedPromotionCode] = useState('');
@@ -168,10 +171,17 @@ export function BookingPage({
   const quoteRequestRef = useRef(0);
   const submittingRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
+  const costumeListRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const issueRef = useRef<HTMLDivElement>(null);
   const previousStepRef = useRef(step);
+  const focusRentalSelection = () => {
+    const field = panelRef.current?.querySelector<HTMLElement>('[data-stock-shortage] select');
+    const target = field ?? stepHeadingRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
     const initialTimer = window.setTimeout(updateTime, 0);
@@ -221,7 +231,7 @@ export function BookingPage({
     return costume?.apiVariants?.length
       ? costume.apiVariants.map((variant) => ({
           value: variant.code,
-          label: `${variant.size} / ${variant.color}${variant.edition ? ` · ${variant.edition}` : ''}`,
+          label: `${variant.size} / ${variant.color}`,
         }))
       : costume
         ? costume.sizes.map((size) => ({
@@ -721,6 +731,19 @@ export function BookingPage({
             <div className="booking-selection-card">
               <div className="booking-selection-heading">
                 <h2>Trang phục thuê</h2>
+                {Boolean(data?.length) && (
+                  <button
+                    type="button"
+                    className="text-button booking-picker-mobile-toggle"
+                    aria-controls="booking-costume-list"
+                    aria-expanded={mobilePicker !== 'closed'}
+                    onClick={() =>
+                      setMobilePicker(mobilePicker === 'closed' ? 'preview' : 'closed')
+                    }
+                  >
+                    {mobilePicker === 'closed' ? 'Thêm trang phục' : 'Thu gọn'}
+                  </button>
+                )}
               </div>
               {loading ? (
                 <p className="booking-selection-status">Đang tải bộ sưu tập…</p>
@@ -729,7 +752,15 @@ export function BookingPage({
                   Chưa tải được danh sách. Hãy thử lại ở phần thông tin thuê.
                 </p>
               ) : data?.length ? (
-                <div className="booking-costumes">
+                <div
+                  ref={costumeListRef}
+                  id="booking-costume-list"
+                  className="booking-costumes"
+                  data-mobile-picker={mobilePicker}
+                  role="region"
+                  aria-label="Danh sách trang phục thuê"
+                  tabIndex={0}
+                >
                   {data.map((entry) => {
                     const isSelected = lines.some((line) => line.costumeId === entry.id);
                     return (
@@ -787,6 +818,33 @@ export function BookingPage({
                 </div>
               ) : (
                 <p className="booking-selection-status">Chưa có mẫu trang phục để chọn.</p>
+              )}
+              {data && mobilePicker !== 'closed' && (
+                <div className="booking-picker-mobile-actions">
+                  {mobilePicker === 'preview' && data.length > 2 && (
+                    <Button
+                      variant="secondary"
+                      aria-controls="booking-costume-list"
+                      onClick={() => {
+                        setMobilePicker('all');
+                        requestAnimationFrame(() => {
+                          const list = costumeListRef.current;
+                          const nextCostume = list?.querySelector<HTMLButtonElement>(
+                            ':scope > button:nth-child(n + 3):enabled',
+                          );
+                          (nextCostume ?? list)?.focus();
+                        });
+                      }}
+                    >
+                      Xem tất cả {data.length} mẫu
+                    </Button>
+                  )}
+                  {lines.length > 0 && (
+                    <Button variant="quiet" onClick={focusRentalSelection}>
+                      Xem lịch và báo giá
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
           </aside>
@@ -913,8 +971,16 @@ export function BookingPage({
                                     variant.code === line.variant && variant.id === entry.variantId,
                                 ),
                             );
+                            const isShortage =
+                              quote?.available === false &&
+                              quotedLine &&
+                              quotedLine.availableUnits < quotedLine.quantity;
                             return (
-                              <div className="booking-line" key={`${line.costumeId}-${index}`}>
+                              <div
+                                className="booking-line"
+                                key={`${line.costumeId}-${index}`}
+                                data-stock-shortage={isShortage ? '' : undefined}
+                              >
                                 <div className="booking-line-title">
                                   <strong>{costume?.name ?? 'Mẫu chưa tải'}</strong>
                                   <button
@@ -971,14 +1037,12 @@ export function BookingPage({
                                     }
                                   />
                                 </div>
-                                {quote?.available === false &&
-                                  quotedLine &&
-                                  quotedLine.availableUnits < quotedLine.quantity && (
-                                    <p className="field-error" role="status">
-                                      Cần {quotedLine.quantity} bộ, hiện còn{' '}
-                                      {quotedLine.availableUnits} bộ cho kỳ thuê này.
-                                    </p>
-                                  )}
+                                {isShortage && (
+                                  <p className="field-error" role="status">
+                                    Cần {quotedLine.quantity} bộ, hiện còn{' '}
+                                    {quotedLine.availableUnits} bộ cho kỳ thuê này.
+                                  </p>
+                                )}
                               </div>
                             );
                           })}
@@ -1133,7 +1197,7 @@ export function BookingPage({
                           className="booking-availability-feedback"
                           title="Không đủ bộ trong kỳ thuê này"
                           action={
-                            <Button variant="secondary" onClick={() => setStep(0)}>
+                            <Button variant="secondary" onClick={focusRentalSelection}>
                               Đổi lựa chọn
                             </Button>
                           }

@@ -45,6 +45,7 @@ export type TransferStatus =
   'REQUESTED' | 'APPROVED' | 'IN_TRANSIT' | 'RECEIVED' | 'REJECTED' | 'CANCELLED';
 export type CaseStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED';
 export type UserStatus = 'PENDING' | 'ACTIVE' | 'LOCKED' | 'INACTIVE';
+export type CatalogStatus = 'ACTIVE' | 'INACTIVE';
 export interface Variant {
   /** Server variant ID used by quote and availability APIs. */
   apiId?: string;
@@ -57,12 +58,14 @@ export interface Variant {
   price: number;
   deposit: number;
   replacement?: number;
+  status?: CatalogStatus;
   images?: { url: string; alt?: string }[];
 }
 export interface CostumeDetail {
   id: string;
   name: string;
   modelCode?: string;
+  status?: CatalogStatus;
   categoryId?: string;
   category: string;
   description: string;
@@ -86,6 +89,7 @@ export interface UnitBlock {
 }
 export interface Unit {
   apiId?: string;
+  activeRentalOrderCode?: string;
   barcode: string;
   variantCode: string;
   model: string;
@@ -263,6 +267,7 @@ export interface CustomerOrder {
 
 const details: CostumeDetail[] = fixtureCatalog.map((item, index) => ({
   id: item.id,
+  modelCode: item.id,
   name: item.name,
   category: item.category,
   description: item.description,

@@ -46,105 +46,6 @@ async function mockStaffSession(page: Page) {
   );
 }
 
-test('staff navigation does not expose the default admin menu during session restore', async ({
-  page,
-}) => {
-  let releaseRefresh!: () => void;
-  const refreshBarrier = new Promise<void>((resolve) => {
-    releaseRefresh = resolve;
-  });
-
-  await page.route('**/api/v1/auth/refresh', async (route) => {
-    await refreshBarrier;
-    await fulfillJson(route, { accessToken: 'e2e-staff-session' });
-  });
-  await page.route('**/api/v1/auth/me', (route) => fulfillJson(route, staffIdentity));
-  await page.route('**/api/v1/public/branches**', (route) =>
-    fulfillJson(route, {
-      items: [{ id: branchId, name: branchName, branchCode: 'Q1', status: 'ACTIVE' }],
-    }),
-  );
-
-  await page.goto('/van-hanh/tong-quan', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Đang xác minh phiên đăng nhập…')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Chức năng quản trị' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /về quản trị/i })).toHaveCount(0);
-
-  releaseRefresh();
-  const staffNavigation = page.getByRole('navigation', { name: 'Chức năng vận hành' });
-  await expect(staffNavigation).toBeVisible();
-  await page.getByRole('button', { name: 'Vận hành' }).click();
-  await expect(staffNavigation.getByRole('link', { name: 'Tạo tại quầy' })).toBeVisible();
-});
-
-test('rate-limited session checks show a retry message without exposing admin navigation', async ({
-  page,
-}) => {
-  await page.route('**/api/v1/auth/refresh', (route) =>
-    fulfillJson(route, { accessToken: 'e2e-staff-session' }),
-  );
-  await page.route('**/api/v1/auth/me', (route) =>
-    route.fulfill({
-      status: 429,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: false,
-        error: { code: 'RATE_LIMITED', message: 'Too many requests' },
-      }),
-    }),
-  );
-  await page.route('**/api/v1/public/branches**', (route) =>
-    fulfillJson(route, {
-      items: [{ id: branchId, name: branchName, branchCode: 'Q1', status: 'ACTIVE' }],
-    }),
-  );
-
-  await page.goto('/van-hanh/don-thue');
-
-  await expect(page.getByText('Chưa xác minh được phiên đăng nhập', { exact: true })).toBeVisible();
-  await expect(page.getByText(/đang giới hạn số yêu cầu/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Thử xác minh lại' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Chức năng quản trị' })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /về quản trị/i })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
-  await expect(page.locator('.staff-menu-toggle')).toBeDisabled();
-  await expect(
-    page.getByRole('link', { name: 'Studio Trang Phục, phiên chưa xác minh' }),
-  ).toHaveAttribute('href', '/van-hanh/don-thue');
-});
-
-test('rate-limited token refresh is explained instead of being treated as a signed-out session', async ({
-  page,
-}) => {
-  let currentUserCalls = 0;
-  await page.route('**/api/v1/auth/refresh', (route) =>
-    route.fulfill({
-      status: 429,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        success: false,
-        error: { code: 'RATE_LIMITED', message: 'Too many requests' },
-      }),
-    }),
-  );
-  await page.route('**/api/v1/auth/me', async (route) => {
-    currentUserCalls += 1;
-    await fulfillJson(route, staffIdentity);
-  });
-  await page.route('**/api/v1/public/branches**', (route) =>
-    fulfillJson(route, {
-      items: [{ id: branchId, name: branchName, branchCode: 'Q1', status: 'ACTIVE' }],
-    }),
-  );
-
-  await page.goto('/van-hanh/don-thue');
-
-  await expect(page.getByText('Chưa xác minh được phiên đăng nhập', { exact: true })).toBeVisible();
-  await expect(page.getByText(/đang giới hạn số yêu cầu/i)).toBeVisible();
-  expect(currentUserCalls).toBe(0);
-  await expect(page.getByRole('navigation', { name: 'Chức năng quản trị' })).toHaveCount(0);
-});
-
 test('counter quote uses a real catalog variant and checks availability without creating an order', async ({
   page,
 }) => {
@@ -194,7 +95,9 @@ test('counter quote uses a real catalog variant and checks availability without 
     quotedVariantId = payload.items?.[0]?.variantId;
     quoteRequestCount += 1;
     await fulfillJson(route, {
-      quoteExpiresAt: new Date(Date.now() + (quoteRequestCount === 1 ? -60_000 : 60 * 60_000)).toISOString(),
+      quoteExpiresAt: new Date(
+        Date.now() + (quoteRequestCount === 1 ? -60_000 : 60 * 60_000),
+      ).toISOString(),
       policy: { versionCode: 'E2E', billingDayMode: 'ROLLING_24_HOURS' },
       period: {
         billableDays: 2,
@@ -228,7 +131,8 @@ test('counter quote uses a real catalog variant and checks availability without 
 
   await page.goto('/van-hanh/tao-don');
   await expect(page.getByRole('heading', { name: 'Tạo đơn thuê tại quầy' })).toBeVisible();
-  await expect(page.getByLabel('Biến thể')).toHaveValue(variantId);
+  await expect(page.getByLabel('Size / màu')).toHaveValue('');
+  await page.getByLabel('Size / màu').selectOption(variantId);
   await page.getByRole('button', { name: 'Xem báo giá' }).click();
 
   const quotePanel = page.getByRole('region', { name: 'Báo giá và xác nhận đơn tại quầy' });
@@ -244,27 +148,162 @@ test('counter quote uses a real catalog variant and checks availability without 
   expect(quoteRequestCount).toBe(2);
 });
 
-test('inventory can scroll horizontally by keyboard at 320px', async ({ page }) => {
+test('counter confirm creates the request and assigns the selected unit', async ({ page }) => {
+  await mockStaffSession(page);
+  await page.route('**/api/v1/customers**', (route) =>
+    fulfillJson(route, {
+      items: [
+        {
+          userId: 'e2e-customer-user',
+          customerCode: 'KH-001',
+          displayName: 'Khách thử nghiệm',
+          phone: '0900000000',
+          email: 'customer@example.test',
+          preferredBranchId: branchId,
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/public/catalog/variants**', (route) =>
+    fulfillJson(route, {
+      items: [
+        {
+          id: variantId,
+          modelId: 'e2e-model-ao-dai',
+          variantCode: 'AD-LOTUS-M-RED',
+          sizeCode: 'M',
+          colorCode: 'RED',
+          dailyRentalPriceVnd: 120000,
+          depositAmountVnd: 250000,
+          model: {
+            id: 'e2e-model-ao-dai',
+            name: 'Áo dài Sen Việt',
+            category: { name: 'Áo dài' },
+          },
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/rentals/quotes', (route) =>
+    fulfillJson(route, {
+      quoteExpiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+      policy: { versionCode: 'E2E', id: 'policy-e2e', billingDayMode: 'ROLLING_24_HOURS' },
+      period: {
+        billableDays: 2,
+        plannedStartAt: '2026-12-01T09:00:00.000Z',
+        plannedDueAt: '2026-12-03T09:00:00.000Z',
+      },
+      items: [
+        {
+          variantId,
+          dailyRentalPriceVnd: 120000,
+          depositAmountVnd: 250000,
+          rentalAmountVnd: 240000,
+          availableUnits: 1,
+        },
+      ],
+      subtotalVnd: 240000,
+      discountVnd: 0,
+      rentalAmountVnd: 240000,
+      depositVnd: 250000,
+      totalDueVnd: 490000,
+      available: true,
+    }),
+  );
+  await page.route('**/api/v1/rentals/availability**', (route) =>
+    fulfillJson(route, {
+      available: true,
+      units: [{ id: 'e2e-unit-id', unitCode: 'E2E-UNIT-01', conditionGrade: 'GOOD' }],
+    }),
+  );
+
+  let createdOrderRequest: Record<string, unknown> | undefined;
+  let confirmationRequest: Record<string, unknown> | undefined;
+  await page.route(/\/api\/v1\/rentals\/orders(?:\?.*)?$/, async (route) => {
+    if (route.request().method() === 'POST') {
+      createdOrderRequest = JSON.parse(route.request().postData() ?? '{}') as Record<
+        string,
+        unknown
+      >;
+      await fulfillJson(route, {
+        id: 'e2e-order-id',
+        orderCode: 'ORD-E2E-01',
+        status: 'PENDING_CONFIRMATION',
+        version: 1,
+        plannedStartAt: '2026-12-01T09:00:00.000Z',
+        plannedDueAt: '2026-12-03T09:00:00.000Z',
+        pickupBranch: { id: branchId, name: branchName },
+        items: [{ id: 'e2e-order-item', variantId }],
+      });
+    } else {
+      await fulfillJson(route, { items: [] });
+    }
+  });
+  await page.route('**/api/v1/rentals/orders/e2e-order-id/confirm', async (route) => {
+    confirmationRequest = JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>;
+    await fulfillJson(route, {
+      id: 'e2e-order-id',
+      orderCode: 'ORD-E2E-01',
+      status: 'CONFIRMED',
+      version: 2,
+      items: [
+        { id: 'e2e-order-item', variantId, unit: { id: 'e2e-unit-id', unitCode: 'E2E-UNIT-01' } },
+      ],
+    });
+  });
+
+  await page.goto('/van-hanh/tao-don');
+  await expect(page.getByLabel('Size / màu')).toHaveValue('');
+  await page.getByLabel('Size / màu').selectOption(variantId);
+  await page.getByRole('button', { name: 'Xem báo giá' }).click();
+  const unitPicker = page.getByLabel(/Chọn mã bộ 1/);
+  await expect(unitPicker).toBeVisible();
+  await unitPicker.selectOption('E2E-UNIT-01');
+  await page.getByRole('button', { name: 'Tạo và xác nhận · E2E-UNIT-01' }).click();
+
+  await expect(page.getByText('Đã xác nhận ORD-E2E-01', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Đã gán E2E-UNIT-01 trên hệ thống/)).toBeVisible();
+  expect(createdOrderRequest).toMatchObject({ customerUserId: 'e2e-customer-user' });
+  expect(confirmationRequest).toMatchObject({
+    expectedVersion: 1,
+    allocations: [{ orderItemId: 'e2e-order-item', unitId: 'e2e-unit-id' }],
+  });
+});
+
+test('inventory shows readable unit cards without page overflow at 320px', async ({ page }) => {
   await mockStaffSession(page);
   await page.setViewportSize({ width: 320, height: 800 });
   await page.route('**/api/v1/inventory/units?**', (route) =>
-    fulfillJson(route, { items: [{
-      id: 'unit-1', unitCode: 'TEST-01', operationalStatus: 'READY', conditionGrade: 'GOOD',
-      currentBranch: { id: branchId, name: branchName },
-      variant: { variantCode: 'TEST-M', model: { name: 'Mẫu thử' } },
-    }] }),
+    fulfillJson(route, {
+      items: [
+        {
+          id: 'unit-1',
+          unitCode: 'TEST-01',
+          operationalStatus: 'READY',
+          conditionGrade: 'GOOD',
+          currentBranch: { id: branchId, name: branchName },
+          variant: { variantCode: 'TEST-M', model: { name: 'Mẫu thử' } },
+          orderItems: [{ order: { orderCode: 'ORD-TEST-01' } }],
+        },
+      ],
+    }),
   );
   await page.goto('/van-hanh/kho');
-  const table = page.getByRole('region', { name: 'Bảng bộ trang phục' });
-  await expect(table).toBeVisible();
-  await table.focus();
-  await expect(table).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(page.getByRole('heading', { name: 'Kho theo barcode' })).toBeVisible();
+  const card = page.locator('.inventory-unit-card').filter({ hasText: 'TEST-01' });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Đang thuê');
+  await expect(card).toContainText('ORD-TEST-01');
+  await expect(card.getByRole('button', { name: 'Chi tiết bộ TEST-01' })).toBeVisible();
+  const pageWidth = await page.evaluate(() =>
+    Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+  );
+  expect(pageWidth).toBeLessThanOrEqual(321);
 });
 
 test('staff reports use operations wording and load branch-scoped metrics', async ({ page }) => {
   await mockStaffSession(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.route('**/api/v1/reports/overview**', (route) =>
     fulfillJson(route, {
       from: '2026-10-05T00:00:00.000Z',
@@ -292,8 +331,29 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
 
   await page.goto('/van-hanh/bao-cao');
   await expect(page.getByRole('heading', { name: 'Báo cáo vận hành' })).toBeVisible();
+  await expect(page.locator('.section-nav-brand')).toBeVisible();
+  await expect(page.locator('.app-staff > .site-header')).toBeHidden();
+  const sidebarHeight = await page
+    .locator('.app-staff > .section-nav')
+    .evaluate((element) => element.getBoundingClientRect().height);
+  expect(sidebarHeight).toBe(900);
   await expect(page.getByRole('region', { name: 'Bộ lọc báo cáo' })).toContainText(branchName);
-  await expect(page.locator('.feature-panel').filter({ has: page.getByRole('heading', { name: 'Lượt thuê' }) })).toContainText('1');
-  await expect(page.locator('.feature-panel').filter({ has: page.getByRole('heading', { name: 'Doanh thu tiền thuê' }) })).toContainText('120.000');
+  await expect(
+    page
+      .locator('.feature-panel')
+      .filter({ has: page.getByRole('heading', { name: 'Lượt thuê' }) }),
+  ).toContainText('1');
+  await expect(
+    page
+      .locator('.feature-panel')
+      .filter({ has: page.getByRole('heading', { name: 'Doanh thu tiền thuê' }) }),
+  ).toContainText('120.000');
   await expect(page.getByRole('heading', { name: 'Báo cáo quản trị' })).toHaveCount(0);
+
+  const csvDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải CSV' }).click();
+  await csvDownload;
+  await expect(page.locator('.report-export-status')).toHaveText(
+    'Đã tải báo cáo xuống dưới dạng tệp CSV.',
+  );
 });

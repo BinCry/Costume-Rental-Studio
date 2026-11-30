@@ -559,6 +559,149 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
   );
 }
 
+const dialogStack: HTMLDivElement[] = [];
+let overflowBeforeDialog = '';
+
+function DialogFrame({
+  title,
+  closeLabel,
+  onClose,
+  children,
+  actions,
+  className = '',
+  detail = false,
+  closeDisabled = false,
+}: {
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  children: ReactNode;
+  actions?: ReactNode;
+  className?: string;
+  detail?: boolean;
+  closeDisabled?: boolean;
+}) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const content = contentRef.current;
+    if (!dialog || !content) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (dialogStack.length === 0) {
+      overflowBeforeDialog = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    dialogStack.push(dialog);
+    (content.scrollHeight > content.clientHeight + 1 ? content : dialog).focus({
+      preventScroll: true,
+    });
+
+    return () => {
+      const wasTop = dialogStack.at(-1) === dialog;
+      dialogStack.splice(dialogStack.indexOf(dialog), 1);
+      const remainingDialog = dialogStack.at(-1);
+      if (!remainingDialog) document.body.style.overflow = overflowBeforeDialog;
+      if (!wasTop) return;
+      if (opener?.isConnected && (!remainingDialog || remainingDialog.contains(opener))) {
+        opener.focus({ preventScroll: true });
+      } else {
+        remainingDialog?.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const dialog = dialogRef.current;
+      if (!dialog || dialogStack.at(-1) !== dialog || event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!closeDisabled) onClose();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button, input, textarea, select, a[href], summary, [tabindex], [contenteditable="true"]',
+        ),
+      ).filter(
+        (element) =>
+          (element.tabIndex >= 0 ||
+            (element.matches('summary:not([tabindex])') &&
+              element.parentElement?.firstElementChild === element)) &&
+          !element.matches(':disabled') &&
+          !element.closest('[inert], [aria-hidden="true"]') &&
+          element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === 'visible',
+      );
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      const active = document.activeElement;
+      if (
+        !active ||
+        !focusable.some((item) => item === active) ||
+        (event.shiftKey ? active === first : active === last)
+      ) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closeDisabled, onClose]);
+
+  return (
+    <div
+      className={detail ? 'dialog-backdrop detail-dialog-backdrop' : 'dialog-backdrop'}
+      role="presentation"
+      onMouseDown={(event) => {
+        if (
+          event.target === event.currentTarget &&
+          !closeDisabled &&
+          dialogStack.at(-1) === dialogRef.current
+        ) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className={['dialog', detail && 'detail-dialog', className].filter(Boolean).join(' ')}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div className="dialog-top">
+          <h2 id={titleId}>{title}</h2>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            disabled={closeDisabled}
+            aria-label={closeLabel}
+          >
+            <Icon name="close" />
+          </button>
+        </div>
+        <div
+          ref={contentRef}
+          className={detail ? 'dialog-body detail-dialog-body' : 'dialog-body'}
+          tabIndex={detail ? 0 : -1}
+          role={detail ? 'region' : undefined}
+          aria-label={detail ? 'Nội dung chi tiết' : undefined}
+        >
+          {children}
+        </div>
+        {actions && <div className="dialog-actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
 export function DetailDialog({
   title,
   children,
@@ -572,79 +715,16 @@ export function DetailDialog({
   closeLabel?: string;
   className?: string;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.focus();
-    return () => previous?.focus();
-  }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && document.querySelectorAll('.dialog-backdrop').length === 1) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div
-      className="dialog-backdrop detail-dialog-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <DialogFrame
+      detail
+      title={title}
+      closeLabel={closeLabel}
+      onClose={onClose}
+      className={className}
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className={`dialog detail-dialog ${className}`.trim()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key !== 'Tab') return;
-          const focusable = Array.from(
-            dialogRef.current?.querySelectorAll<HTMLElement>(
-              'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href]',
-            ) ?? [],
-          );
-          if (focusable.length === 0) return;
-          const first = focusable[0];
-          const last = focusable[focusable.length - 1];
-          if (document.activeElement === dialogRef.current) {
-            event.preventDefault();
-            (event.shiftKey ? last : first).focus();
-          } else if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-          }
-        }}
-      >
-        <div className="dialog-top">
-          <h2 id={titleId}>{title}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label={closeLabel}>
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="dialog-body detail-dialog-body">{children}</div>
-      </div>
-    </div>
+      {children}
+    </DialogFrame>
   );
 }
 
@@ -667,80 +747,14 @@ export function ConfirmDialog({
   danger?: boolean;
   confirmDisabled?: boolean;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, []);
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    dialogRef.current?.focus();
-    return () => previous?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !loading) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [loading, onClose]);
   return (
-    <div
-      className="dialog-backdrop"
-      role="presentation"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !loading) onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key !== 'Tab') return;
-          const focusable = Array.from(
-            dialogRef.current?.querySelectorAll<HTMLElement>(
-              'button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),a[href]',
-            ) ?? [],
-          );
-          if (focusable.length === 0) return;
-          const first = focusable[0];
-          const last = focusable[focusable.length - 1];
-          if (document.activeElement === dialogRef.current) {
-            event.preventDefault();
-            (event.shiftKey ? last : first).focus();
-            return;
-          }
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first.focus();
-          }
-        }}
-      >
-        <div className="dialog-top">
-          <h2 id={titleId}>{title}</h2>
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            disabled={loading}
-            aria-label="Đóng hộp thoại"
-          >
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="dialog-body">{children}</div>
-        <div className="dialog-actions">
+    <DialogFrame
+      title={title}
+      onClose={onClose}
+      closeLabel="Đóng hộp thoại"
+      closeDisabled={loading}
+      actions={
+        <>
           <Button variant="secondary" onClick={onClose} disabled={loading}>
             Quay lại
           </Button>
@@ -752,8 +766,10 @@ export function ConfirmDialog({
           >
             {confirmText}
           </Button>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {children}
+    </DialogFrame>
   );
 }

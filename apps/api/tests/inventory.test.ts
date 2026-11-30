@@ -193,6 +193,15 @@ describe('Inventory unit API', () => {
       .expect(200);
     expect(mocks.unitFindMany.mock.calls[0]?.[0]).toMatchObject({
       where: { currentBranchId: { in: [branchId] }, operationalStatus: 'READY' },
+      include: {
+        orderItems: {
+          where: {
+            allocationStatus: 'ACTIVE',
+            order: { is: { status: 'ACTIVE' } },
+          },
+          take: 1,
+        },
+      },
       orderBy: [{ unitCode: 'asc' }, { id: 'asc' }],
       skip: 5,
       take: 5,

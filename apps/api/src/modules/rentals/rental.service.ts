@@ -1704,7 +1704,7 @@ export async function returnOrder(actor: AuthenticatedActor, id: string, input: 
             blockType,
             blockedFrom: returnedAt,
             blockedUntil,
-            reason: `Automatic ${blockType.toLowerCase()} after return ${order.orderCode}`,
+            reason: `${blockType === 'REPAIR' ? 'Sửa chữa' : 'Vệ sinh'} sau khi nhận trả đơn ${order.orderCode}`,
             createdBy: actor.id,
           },
         });

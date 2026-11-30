@@ -396,17 +396,15 @@ export function CatalogPage({
       window.clearInterval(interval);
     };
   }, []);
-  const context = {
-    branch,
-    pickup,
-    returnAt,
-    category,
-    size,
-    color,
-    search,
-    sort,
-    available: availabilityOnly ? '1' : '',
-  };
+  const context: Record<string, string> = { branch };
+  if (pickup) context.pickup = pickup;
+  if (returnAt) context.returnAt = returnAt;
+  if (category !== 'Tất cả') context.category = category;
+  if (size !== 'Tất cả') context.size = size;
+  if (color !== 'Tất cả') context.color = color;
+  if (search.trim()) context.search = search.trim();
+  if (sort !== 'default') context.sort = sort;
+  if (availabilityOnly) context.available = '1';
   useEffect(() => {
     if (window.location.pathname !== '/') return;
     const params = new URLSearchParams();
@@ -710,7 +708,8 @@ export function CatalogPage({
           !apiMode &&
           !fixtureAvailabilityKnown && (
             <Feedback tone="info" title="Chưa có dữ liệu tồn kho cho lịch này">
-              Bản xem thử chỉ có dữ liệu cho một kỳ mẫu. Có thể xem toàn bộ mẫu hoặc thử kỳ mẫu.
+              Bản xem thử chỉ có dữ liệu tồn kho cho một số lịch. Bạn vẫn có thể xem toàn bộ mẫu
+              hoặc đổi thời gian thuê.
             </Feedback>
           )}
         {dateRangeIssue && (

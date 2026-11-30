@@ -58,6 +58,11 @@ function unitInclude() {
   return {
     variant: { include: { model: { include: { category: true } } } },
     currentBranch: true,
+    orderItems: {
+      where: { allocationStatus: 'ACTIVE', order: { is: { status: 'ACTIVE' } } },
+      select: { order: { select: { orderCode: true } } },
+      take: 1,
+    },
   } satisfies Prisma.CostumeUnitInclude;
 }
 

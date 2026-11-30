@@ -14,7 +14,7 @@ test('shows Vietnamese registration errors at their fields before requesting an 
   await page.goto('/dang-ky');
   await page.getByLabel('Họ và tên').fill('Nguyễn Minh Anh');
   const email = page.getByLabel('Email', { exact: true });
-  const phone = page.getByLabel('Số điện thoại (có thể bổ sung sau)');
+  const phone = page.getByLabel('Số điện thoại (không bắt buộc)');
   const password = page.getByLabel('Mật khẩu', { exact: true });
   const confirmation = page.getByLabel('Nhập lại mật khẩu');
   await email.fill('khong-hop-le');

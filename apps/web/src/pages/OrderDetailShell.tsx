@@ -470,11 +470,11 @@ function ReturnSettlementWorkflow({
                   <legend>{mappedItem?.costume ?? `Bộ ${index + 1}`} · {mappedItem?.variant ?? item.id}</legend>
                   <p className="section-help">
                     {mappedItem?.unitCode ? `Mã bộ ${mappedItem.unitCode} · ` : ''}
-                    Tình trạng trả: {item.returnConditionGrade ?? 'Chưa có dữ liệu'} · {item.isMissing === true ? 'Ghi nhận thiếu' : item.isMissing === false ? 'Không ghi nhận thiếu' : 'Chưa có dữ liệu'}
+                    Tình trạng trả: {returnConditionLabel(item.returnConditionGrade)} · {item.isMissing === true ? 'Ghi nhận thiếu' : item.isMissing === false ? 'Không ghi nhận thiếu' : 'Chưa có dữ liệu'}
                   </p>
                   <div className="two-fields">
                     <Field
-                      label="Phí hư hỏng theo policy hiện hành (VND)"
+                      label="Phí hư hỏng theo chính sách hiện hành (VND)"
                       type="text"
                       inputMode="numeric"
                       value={draft.damage}
@@ -483,7 +483,7 @@ function ReturnSettlementWorkflow({
                       onChange={(event) => setFee(item.id, 'damage', event.target.value)}
                     />
                     <Field
-                      label="Phí thiếu theo policy hiện hành (VND)"
+                      label="Phí thiếu theo chính sách hiện hành (VND)"
                       type="text"
                       inputMode="numeric"
                       value={draft.missing}
@@ -557,7 +557,7 @@ function ReturnSettlementWorkflow({
           ) : (
             <div className="return-settlement-form">
               <h3>Chuẩn bị quyết toán</h3>
-              <p className="section-help">Các khoản phí theo policy hiện hành; máy chủ kiểm tra giới hạn và số dư. Không tự tính tổng tại giao diện.</p>
+              <p className="section-help">Các khoản phí theo chính sách hiện hành; máy chủ kiểm tra giới hạn và số dư. Không tự tính tổng tại giao diện.</p>
               <div className="two-fields">
                 <Field
                   label="Cấn trừ từ tiền cọc (VND)"
@@ -886,7 +886,9 @@ export function OrderDetailShell({
     | { orderId: string; status: 'success'; snapshot: SettlementSnapshot }
     | { orderId: string; status: 'error'; message: string }
   >();
-  const [result, setResult] = useState<{ text: string; signature: string } | null>(null);
+  const [result, setResult] = useState<
+    { text: string; signature: string; completed?: boolean } | null
+  >(null);
   const { loading, data, error, retry } = useFixtureResource(scenario, loadOrders);
   const eligible = (data ?? []).filter(
     (entry) =>
@@ -925,6 +927,7 @@ export function OrderDetailShell({
   const allReturnItemsScanned = !!order && (
     order.status === 'RETURN_INSPECTION' || selectedReturnItems.length === returnableItems.length
   );
+  const backendReturnReady = realApiMode && mode === 'return' && order?.status === 'RETURN_INSPECTION';
   const requiresChecks = order
     ? (mode === 'return' ? selectedReturnItems : order.items).flatMap((item) =>
         mode === 'return'
@@ -960,12 +963,13 @@ export function OrderDetailShell({
     selectedReturnItems.every((item) =>
       !missingItems[item.id] || (!!missingConfirmed[item.id] && !!missingNotes[item.id]?.trim()),
     );
-  const allChecked =
+  const allChecked = backendReturnReady || (
     requiresChecks.length > 0 &&
     requiresChecks.every((key) => checks[key]) &&
     (mode === 'handover' ||
       selectedReturnItems.every((item) => !!missingItems[item.id] || !!returnConditions[item.id])) &&
-    accessoryReviewComplete && repairScheduleComplete && missingReportsComplete;
+    accessoryReviewComplete && repairScheduleComplete && missingReportsComplete
+  );
   const needsAssessment =
     mode === 'return' &&
     (accessoryNeedsAssessment ||
@@ -991,7 +995,6 @@ export function OrderDetailShell({
   const evidenceItems = mode === 'handover' ? order?.items ?? [] : selectedReturnItems;
   const allEvidenceSelected =
     !realApiMode || evidenceItems.every((item) => (evidenceFiles[item.id]?.length ?? 0) > 0);
-  const backendReturnReady = realApiMode && mode === 'return' && order?.status === 'RETURN_INSPECTION';
   const settlementReady = realApiMode ? !!backendSettlement : !!settlement;
   const settlementAmountsValid =
     !!backendSettlement &&
@@ -1284,6 +1287,7 @@ export function OrderDetailShell({
       setResult({
         text: 'Đã ghi nhận bằng chứng, thanh toán và giao trang phục. Đơn đã được chuyển sang trạng thái đang thuê.',
         signature: previewSignature,
+        completed: true,
       });
       retry();
       await refreshSettlement();
@@ -1462,7 +1466,7 @@ export function OrderDetailShell({
         <nav className="task-jump-nav" aria-label="Các bước xử lý đơn">
           {(backendReturnReady ? [{ label: 'Quyết toán', step: 2 }] : [
             { label: `Quét mã · ${matchedCodes.length}/${operationItems.length}`, step: 0 },
-            { label: 'Kiểm tình trạng', step: 1 },
+            { label: 'Kiểm tra tình trạng', step: 1 },
             { label: mode === 'handover' ? 'Thu tiền & giao' : 'Quyết toán', step: 2 },
           ]).map(({ label, step: targetStep }) => (
             <button
@@ -1522,7 +1526,7 @@ export function OrderDetailShell({
           <div className="shimmer" />
         </div>
       )}
-      {!loading && !error && !order && (
+      {!loading && !error && !order && !(mode === 'handover' && result?.completed) && (
         <EmptyState
           title={
             orderId
@@ -1537,6 +1541,19 @@ export function OrderDetailShell({
             </Button>
           }
         />
+      )}
+      {!loading && !error && !order && mode === 'handover' && result?.completed && (
+        <Feedback
+          tone="success"
+          title="Đã giao trang phục"
+          action={
+            <Button variant="secondary" onClick={() => go('orders', { order: orderId })}>
+              Mở đơn thuê
+            </Button>
+          }
+        >
+          {result.text}
+        </Feedback>
       )}
       {!loading && !error && order && (
         <div className="task-layout">
@@ -1578,7 +1595,7 @@ export function OrderDetailShell({
               <div className="scan-form">
                 <Field
                   label="Barcode bộ trang phục"
-                  placeholder={mode === 'handover' ? 'Ví dụ: BC-028' : 'Ví dụ: BC-031'}
+                  placeholder="Quét tem hoặc nhập mã trên bộ trang phục"
                   value={barcode}
                   onChange={(event) => {
                     setBarcode(event.target.value);
@@ -2093,7 +2110,7 @@ export function OrderDetailShell({
                         </div>
                         <div className="settlement-total">
                           <span>Trạng thái máy chủ</span>
-                          <strong>{backendSettlement.status}</strong>
+                          <strong>{orderStatus[backendSettlement.status as Order['status']]?.text ?? 'Đang xử lý'}</strong>
                         </div>
                       </div>
                       <Feedback

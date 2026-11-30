@@ -211,6 +211,7 @@ interface ApiInventoryUnit {
     model?: { name?: string };
   } | null;
   currentBranch?: { name?: string } | null;
+  orderItems?: { order?: { orderCode?: string } | null }[];
 }
 interface ApiUnitBlock {
   id: string;
@@ -304,8 +305,18 @@ interface ApiTransfer {
   requestNote?: string | null;
   endReason?: string | null;
   createdAt?: string;
+  approvedAt?: string | null;
+  shippedAt?: string | null;
+  receivedAt?: string | null;
+  endedAt?: string | null;
   fromBranch: { id: string; name: string };
   toBranch: { id: string; name: string };
+  unitEvents?: {
+    occurredAt: string;
+    eventType: string;
+    unit?: { unitCode?: string } | null;
+    recorder?: { user?: { displayName?: string } | null } | null;
+  }[];
   items: {
     unitId: string;
     conditionOut?: string | null;
@@ -601,8 +612,28 @@ function apiErrorMessage(status: number, code: string) {
   const known: Record<string, string> = {
     ORDER_VERSION_CONFLICT:
       'Đơn vừa được cập nhật. Hãy tải lại dữ liệu và kiểm tra trước khi tiếp tục.',
+    UNIT_NOT_FOUND: 'Không tìm thấy bộ trang phục này. Hãy kiểm tra lại barcode.',
+    UNIT_CODE_CONFLICT: 'Barcode này đã được dùng cho một bộ khác. Hãy nhập mã khác.',
+    UNIT_SCHEDULE_CONFLICT:
+      'Bộ đã có lịch xử lý trùng khoảng thời gian. Hãy chọn khung giờ khác hoặc kiểm tra lịch hiện có.',
+    UNIT_UNAVAILABLE:
+      'Bộ không còn sẵn sàng cho thao tác này. Hãy tải lại tồn kho và chọn bộ khác.',
+    UNIT_BLOCK_VERSION_CONFLICT:
+      'Lịch xử lý của bộ vừa được thay đổi. Hãy tải lại lịch trước khi chỉnh sửa.',
+    TRANSFER_VERSION_CONFLICT:
+      'Phiếu điều chuyển vừa được cập nhật. Hãy tải lại phiếu và kiểm tra trạng thái mới.',
+    INVALID_UNIT_TRANSITION:
+      'Không thể thực hiện bước này với trạng thái hiện tại của bộ. Hãy tải lại thông tin bộ.',
+    UNIT_IN_USE:
+      'Bộ đang được dùng trong đơn thuê, phiếu điều chuyển hoặc lịch xử lý nên chưa thể thay đổi.',
+    CAPACITY_WINDOW_CONFLICT:
+      'Khung giờ này bị trùng với lịch xử lý khác. Hãy chọn thời gian khác.',
+    CAPACITY_WINDOW_VERSION_CONFLICT:
+      'Khung giờ vừa được người khác cập nhật. Hãy tải lại danh sách trước khi sửa.',
     UNIT_STILL_WITH_CUSTOMER: 'Bộ trang phục chưa được trả tại chi nhánh nhận.',
     UNIT_NOT_READY: 'Bộ được chọn chưa sẵn sàng để giao.',
+    UNIT_BLOCK_NOT_STARTED:
+      'Lịch xử lý chưa đến giờ bắt đầu. Bộ vẫn đang ở trạng thái chờ; thử lại khi đến giờ đã hẹn.',
     PAYMENT_AMOUNT_EXCEEDS_BALANCE: 'Số tiền vượt quá khoản còn phải thu. Hãy tải lại quyết toán.',
     PAYMENT_NOT_ALLOWED:
       'Đơn chưa ở trạng thái có thể thanh toán. Hãy tải lại đơn hoặc chờ Studio xác nhận.',
@@ -699,7 +730,8 @@ function apiErrorMessage(status: number, code: string) {
   if (status === 401) return 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.';
   if (status === 403) return 'Tài khoản hiện không có quyền thực hiện thao tác này.';
   if (status === 404) return 'Dữ liệu không còn tồn tại. Hãy tải lại danh sách.';
-  if (status === 409) return 'Dữ liệu vừa thay đổi. Hãy tải lại rồi kiểm tra trước khi thử lại.';
+  if (status === 409)
+    return 'Thao tác chưa được thực hiện vì dữ liệu không còn ở trạng thái phù hợp. Hãy tải lại và kiểm tra trạng thái hiện tại trước khi thử lại.';
   if (status === 422) return 'Thông tin chưa hợp lệ. Hãy kiểm tra các trường đã nhập.';
   if (status >= 500) return 'Máy chủ đang gặp sự cố. Thử lại sau ít phút.';
   return 'Không thể hoàn thành thao tác. Hãy thử lại hoặc liên hệ quản trị viên.';
@@ -1002,6 +1034,7 @@ export async function saveBranch(branch: Branch): Promise<Branch> {
         name: branch.name,
         address: branch.address,
         timezone: branch.timezone,
+        status: branch.status,
       }),
     });
   }
@@ -1091,6 +1124,7 @@ function variantFromAdminApi(variant: ApiVariant): Variant {
     modelId: variant.modelId,
     size: variant.sizeCode,
     color: variant.colorCode,
+    status: variant.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     edition: variant.editionLabel ?? undefined,
     fit: variant.fitNotes ?? '',
     price: numberValue(variant.dailyRentalPriceVnd),
@@ -1127,6 +1161,7 @@ export async function listCatalogDetails(): Promise<CostumeDetail[]> {
       id: model.id,
       name: model.name,
       modelCode: model.modelCode,
+      status: model.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
       categoryId: model.categoryId,
       category: model.category?.name ?? 'Trang phục',
       description: model.description ?? model.shortDescription ?? '',
@@ -1215,12 +1250,24 @@ export async function saveCatalogModel(model: CostumeDetail): Promise<CostumeDet
     ...model,
     id: updated.id,
     modelCode: updated.modelCode,
+    status: updated.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     categoryId: updated.categoryId,
     category: updated.category?.name ?? model.category,
     name: updated.name,
     description: updated.description ?? '',
     material: updated.material ?? '',
   };
+}
+export async function setCatalogModelStatus(
+  modelId: string,
+  status: 'ACTIVE' | 'INACTIVE',
+): Promise<'ACTIVE' | 'INACTIVE'> {
+  const action = status === 'ACTIVE' ? 'activate' : 'deactivate';
+  const updated = await request<ApiAdminModel>(
+    `/api/v1/catalog/models/${encodeURIComponent(modelId)}/${action}`,
+    { method: 'POST' },
+  );
+  return updated.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
 }
 export async function saveCatalogVariant(variant: Variant): Promise<Variant> {
   const reference = variantRefs.get(variant.code);
@@ -1248,6 +1295,17 @@ export async function saveCatalogVariant(variant: Variant): Promise<Variant> {
         body: JSON.stringify(payload),
       });
   return variantFromAdminApi(saved);
+}
+export async function setCatalogVariantStatus(
+  variantId: string,
+  status: 'ACTIVE' | 'INACTIVE',
+): Promise<'ACTIVE' | 'INACTIVE'> {
+  const action = status === 'ACTIVE' ? 'activate' : 'deactivate';
+  const updated = await request<ApiVariant>(
+    `/api/v1/catalog/variants/${encodeURIComponent(variantId)}/${action}`,
+    { method: 'POST' },
+  );
+  return updated.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
 }
 export async function getPublicVariant(id: string): Promise<ApiVariant> {
   const variant = await request<ApiVariant>(
@@ -1326,7 +1384,10 @@ function mapOrder(order: ApiOrder): Order {
     apiReturnConditionGrade: item.returnConditionGrade ?? undefined,
     apiIsMissing: item.isMissing,
     unitCode: item.unit?.unitCode,
-    unitStatus: item.unit?.operationalStatus,
+    unitStatus:
+      order.status === 'ACTIVE' && item.allocationStatus === 'ACTIVE' && item.unit?.id
+        ? 'Đang ở khách'
+        : item.unit?.operationalStatus,
     apiUnitId: item.unit?.id,
     accessories: item.accessories?.map((accessory) => ({
       // Return endpoints validate the RentalItemAccessory row id, not its catalog model id.
@@ -2795,8 +2856,34 @@ function transferFromApi(transfer: ApiTransfer): Transfer {
     unitIds: unitRefsForTransfer,
   });
   const history = transfer.createdAt ? [`${formatDate(transfer.createdAt)} · Tạo yêu cầu`] : [];
-  if (transfer.endReason)
-    history.unshift(`${formatDate(transfer.createdAt)} · ${transfer.endReason}`);
+  if (transfer.approvedAt) history.push(`${formatDate(transfer.approvedAt)} · Đã duyệt`);
+  const events = transfer.unitEvents ?? [];
+  if (events.length) {
+    for (const event of events) {
+      const action =
+        event.eventType === 'TRANSFER_SHIPPED'
+          ? 'Đã xuất kho'
+          : event.eventType === 'TRANSFER_RECEIVED'
+            ? 'Đã nhận hàng'
+            : event.eventType === 'TRANSFER_PARTIAL_RECEIVED'
+              ? 'Đã nhận một phần'
+              : 'Đã cập nhật điều chuyển';
+      const unit = event.unit?.unitCode ? ` · ${event.unit.unitCode}` : '';
+      const recorder = event.recorder?.user?.displayName
+        ? ` · ${event.recorder.user.displayName}`
+        : '';
+      history.push(`${formatDate(event.occurredAt)} · ${action}${unit}${recorder}`);
+    }
+  } else {
+    if (transfer.shippedAt) history.push(`${formatDate(transfer.shippedAt)} · Đã xuất kho`);
+    if (transfer.receivedAt) history.push(`${formatDate(transfer.receivedAt)} · Đã nhận đủ hàng`);
+  }
+  if (transfer.endedAt) {
+    const endedLabel = transfer.status === 'REJECTED' ? 'Đã từ chối' : 'Đã hủy';
+    history.push(
+      `${formatDate(transfer.endedAt)} · ${endedLabel}${transfer.endReason ? ` · ${transfer.endReason}` : ''}`,
+    );
+  }
   return {
     code: transfer.transferCode,
     from: transfer.fromBranch.name,
@@ -3107,8 +3194,10 @@ export async function listReports(
   ];
 }
 function inventoryUnitFromApi(unit: ApiInventoryUnit): Unit {
+  const activeRentalOrderCode = unit.orderItems?.[0]?.order?.orderCode;
   return {
     apiId: unit.id,
+    activeRentalOrderCode,
     barcode: unit.unitCode,
     variantCode: unit.variant?.variantCode ?? '',
     model: unit.variant?.model?.name ?? 'Trang phục',
@@ -3119,7 +3208,7 @@ function inventoryUnitFromApi(unit: ApiInventoryUnit): Unit {
     conditionNotes: unit.conditionNotes ?? undefined,
     acquiredAt: unit.acquiredAt ?? undefined,
     acquisitionCostVnd: numberValue(unit.acquisitionCostVnd),
-    available: unit.operationalStatus === 'READY',
+    available: unit.operationalStatus === 'READY' && !activeRentalOrderCode,
     blocks: [],
     history: [],
   };

@@ -53,6 +53,15 @@ function transferInclude() {
         },
       },
     },
+    unitEvents: {
+      orderBy: { occurredAt: 'asc' },
+      select: {
+        occurredAt: true,
+        eventType: true,
+        unit: { select: { unitCode: true } },
+        recorder: { select: { user: { select: { displayName: true } } } },
+      },
+    },
   } satisfies Prisma.StockTransferInclude;
 }
 

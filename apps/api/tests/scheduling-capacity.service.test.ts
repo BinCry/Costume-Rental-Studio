@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   queryRaw: vi.fn(),
   unitFindUniqueOrThrow: vi.fn(),
+  blockFindUniqueOrThrow: vi.fn(),
+  blockUpdate: vi.fn(),
+  unitUpdate: vi.fn(),
+  unitEventCreate: vi.fn(),
   windowFindUnique: vi.fn(),
 }));
 
@@ -21,7 +25,8 @@ vi.mock('../src/database/prisma.js', () => ({
   prisma: { $transaction: mocks.transaction },
 }));
 
-const { createUnitBlock } = await import('../src/modules/scheduling/scheduling.service.js');
+const { createUnitBlock, startUnitBlock } =
+  await import('../src/modules/scheduling/scheduling.service.js');
 
 const branchId = '40000000-0000-4000-8000-000000000001';
 const otherBranchId = '40000000-0000-4000-8000-000000000002';
@@ -58,10 +63,30 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.queryRaw.mockResolvedValue([{ id: unitId }]);
   mocks.unitFindUniqueOrThrow.mockResolvedValue({ id: unitId, currentBranchId: branchId });
+  mocks.blockFindUniqueOrThrow.mockResolvedValue({
+    id: '40000000-0000-4000-8000-000000000006',
+    status: 'PLANNED',
+    blockType: 'CLEANING',
+    blockedFrom: new Date(Date.now() + 60_000),
+    estimatedEffortMinutes: 45,
+    reason: 'Scheduled cleaning',
+    unit: { id: unitId, currentBranchId: branchId },
+  });
+  mocks.blockUpdate.mockResolvedValue({ id: '40000000-0000-4000-8000-000000000006' });
+  mocks.unitUpdate.mockResolvedValue({ id: unitId });
+  mocks.unitEventCreate.mockResolvedValue({ id: 'unit-event' });
   mocks.transaction.mockImplementation((work: (tx: unknown) => Promise<unknown>) =>
     work({
       $queryRaw: mocks.queryRaw,
-      costumeUnit: { findUniqueOrThrow: mocks.unitFindUniqueOrThrow },
+      costumeUnit: {
+        findUniqueOrThrow: mocks.unitFindUniqueOrThrow,
+        update: mocks.unitUpdate,
+      },
+      unitBlock: {
+        findUniqueOrThrow: mocks.blockFindUniqueOrThrow,
+        update: mocks.blockUpdate,
+      },
+      unitEvent: { create: mocks.unitEventCreate },
       branchCapacityWindow: { findUnique: mocks.windowFindUnique },
     }),
   );
@@ -82,5 +107,13 @@ describe('unit-block capacity assignment', () => {
         reason: 'Repair damaged seam',
       }),
     ).rejects.toMatchObject({ statusCode: 409, code: 'CAPACITY_WINDOW_BRANCH_MISMATCH' });
+  });
+
+  it('does not start a planned unit block before its scheduled start', async () => {
+    await expect(
+      startUnitBlock(actor, '40000000-0000-4000-8000-000000000006'),
+    ).rejects.toMatchObject({ statusCode: 409, code: 'UNIT_BLOCK_NOT_STARTED' });
+    expect(mocks.unitUpdate).not.toHaveBeenCalled();
+    expect(mocks.blockUpdate).not.toHaveBeenCalled();
   });
 });

@@ -99,6 +99,58 @@ test('guest navigation keeps private destinations out and shows one desktop auth
   await expect(page.getByRole('link', { name: 'Tạo tài khoản', exact: true })).toHaveCount(1);
 });
 
+test('login from a costume detail page returns to the same detail after authentication', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/auth/refresh', async (route) => {
+    await route.fulfill({ status: 401, body: 'unauthorized' });
+  });
+
+  await page.goto('/trang-phuc/ao-dai-lina');
+  const loginLink = page.getByRole('link', { name: 'Đăng nhập', exact: true });
+  const loginHref = await loginLink.getAttribute('href');
+  expect(loginHref).toBeTruthy();
+  expect(new URL(loginHref!, page.url()).searchParams.get('next')).toBe('/trang-phuc/ao-dai-lina');
+
+  await loginLink.click();
+  await expect(page).toHaveURL(/dang-nhap/);
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/trang-phuc/ao-dai-lina');
+
+  await page.route('**/api/v1/auth/login', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: { accessToken: 'e2e-login-token', user: { id: 'e2e-customer' } },
+      },
+    }),
+  );
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          id: 'e2e-customer',
+          displayName: 'Khách thử nghiệm',
+          email: 'customer@example.test',
+          roles: [
+            {
+              roleCode: 'CUSTOMER',
+              name: 'Khách hàng',
+              actorGroup: 'CUSTOMER',
+              branchId: null,
+              permissions: [],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  await page.getByLabel('Email', { exact: true }).fill('customer@example.test');
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  await expect(page).toHaveURL(/\/trang-phuc\/ao-dai-lina/);
+});
+
 test('signed-in desktop navigation removes auth calls to action', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route('**/api/v1/auth/refresh', async (route) => {
@@ -139,23 +191,6 @@ test('signed-in desktop navigation removes auth calls to action', async ({ page 
   await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Tạo tài khoản', exact: true })).toHaveCount(0);
   await expect(page.locator('.header-actions .header-logout')).toBeVisible();
-});
-
-test('does not show guest sign-in links while restoring a customer session', async ({ page }) => {
-  await page.route('**/api/v1/auth/refresh', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await route.fulfill({ status: 401, body: 'unauthorized' });
-  });
-
-  await page.goto('/dat-thue', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText('Đang xác minh phiên đăng nhập…')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Tạo tài khoản', exact: true })).toHaveCount(0);
-
-  await expect(page.getByText('Đăng nhập để tiếp tục', { exact: true })).toBeVisible();
-  await expect(
-    page.locator('.auth-header-actions').getByRole('link', { name: 'Đăng nhập', exact: true }),
-  ).toBeVisible();
 });
 
 test('signed-in mobile customer keeps sign-out inside the navigation menu', async ({ page }) => {

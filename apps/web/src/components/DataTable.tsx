@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Button, Field, Icon, SelectField } from './ui';
+import { normalizeSearchText } from '../utils/search';
 
 export interface TableColumn<T> {
   key: string;
@@ -40,13 +41,12 @@ export function DataTable<T extends { id: string }>({
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
+  const normalizedSearch = normalizeSearchText(search);
   const filterValues = filterKey ? [...new Set(rows.map(filterKey))] : [];
   const filtered = rows.filter(
     (row) =>
       (!filterKey || filter === 'all' || filterKey(row) === filter) &&
-      searchKey(row)
-        .toLocaleLowerCase('vi')
-        .includes(search.toLocaleLowerCase('vi')),
+      normalizeSearchText(searchKey(row)).includes(normalizedSearch),
   );
   const column = columns.find((entry) => entry.key === sort?.key);
   const sorted = column?.sortValue
@@ -96,12 +96,20 @@ export function DataTable<T extends { id: string }>({
       </div>
       {(search || filter !== 'all') && (
         <div className="table-filter-summary">
-          <span>{sorted.length} / {rows.length} kết quả</span>
-          <button type="button" className="text-button" onClick={() => {
-            setSearch('');
-            setFilter('all');
-            setPage(1);
-          }}>Xóa bộ lọc</button>
+          <span>
+            {sorted.length} / {rows.length} kết quả
+          </span>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              setSearch('');
+              setFilter('all');
+              setPage(1);
+            }}
+          >
+            Xóa bộ lọc
+          </button>
         </div>
       )}
       <div className="data-table-scroll">
@@ -179,7 +187,10 @@ export function DataTable<T extends { id: string }>({
       {pageCount > 1 && (
         <div className="table-pagination">
           <span>
-            {sorted.length ? `${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, sorted.length)} / ${sorted.length}` : '0 kết quả'} · Trang {currentPage} / {pageCount}
+            {sorted.length
+              ? `${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, sorted.length)} / ${sorted.length}`
+              : '0 kết quả'}{' '}
+            · Trang {currentPage} / {pageCount}
           </span>
           <div>
             <Button
