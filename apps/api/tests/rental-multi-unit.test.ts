@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ transaction: vi.fn() }));
 
@@ -103,7 +103,14 @@ function input(variantIds: string[]) {
   };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T08:00:00.000Z'));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('renting several units of the same variant', () => {
   it('quotes two units of one variant at twice the rental and deposit', async () => {
@@ -223,13 +230,8 @@ describe('renting several units of the same variant', () => {
     };
     tx.rentalOrder.findUnique.mockResolvedValue(original);
 
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-05T00:00:00Z').getTime());
-    let retried: unknown;
-    try {
-      retried = await service.createOrder(actor, request);
-    } finally {
-      clock.mockRestore();
-    }
+    vi.mocked(Date.now).mockReturnValue(Date.parse('2026-12-05T00:00:00Z'));
+    const retried = await service.createOrder(actor, request);
     expect(retried).toBe(original);
     expect(tx.rentalOrder.create).toHaveBeenCalledOnce();
     expect(tx.customer.findUnique).toHaveBeenCalledOnce();
