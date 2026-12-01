@@ -793,9 +793,13 @@ export function CatalogAdminPage({
           !!mediaFile ||
           !!editingMediaAltId ||
           !!replaceTargetId;
-        const createVariant = () =>
+        const createVariant = () => {
+          const prefix = (current.modelCode ?? 'VAR').toUpperCase().slice(0, 24);
+          const suffix = Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) =>
+            byte.toString(16).padStart(2, '0'),
+          ).join('');
           setVariant({
-            code: `${current.id.toUpperCase()}-NEW`,
+            code: `${prefix}-${suffix.toUpperCase()}`,
             modelId: current.id,
             size: '',
             color: '',
@@ -804,6 +808,7 @@ export function CatalogAdminPage({
             deposit: 0,
             replacement: 0,
           });
+        };
         const startNewModel = () => {
           resetMediaDraft();
           setCatalogSection('info');
