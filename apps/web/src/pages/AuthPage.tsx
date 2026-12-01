@@ -259,7 +259,6 @@ export function AuthPage({
     setNotice('');
     try {
       await login(email.trim(), password);
-      window.dispatchEvent(new Event('api-session-changed'));
       await onAuthenticated(params.get('next') ?? undefined);
     } catch (error) {
       setIssue(
@@ -411,7 +410,6 @@ export function AuthPage({
         password,
       });
       clearPendingRegistration();
-      window.dispatchEvent(new Event('api-session-changed'));
       await onAuthenticated(params.get('next') ?? undefined);
     } catch (error) {
       setIssue(authErrorMessage(error));
@@ -518,23 +516,15 @@ export function AuthPage({
           <div className="auth-visual-copy">
             <span className="auth-kicker">STUDIO TRANG PHỤC</span>
             <h2>Thuê trang phục theo lịch của bạn.</h2>
-            <p>Chọn mẫu, thời gian và gửi yêu cầu thuê.</p>
           </div>
         </aside>
 
         <div className="auth-content">
           <div className="auth-heading">
-            <p className="eyebrow">{restrictedPortal ? portalLabel : 'TÀI KHOẢN STUDIO'}</p>
+            {restrictedPortal && <p className="eyebrow">{portalLabel}</p>}
             <h1 id="auth-title">{pageTitle}</h1>
-            <p>
-              {mode === 'login'
-                ? restrictedPortal
-                  ? 'Dùng tài khoản được quản lý studio cấp để truy cập đúng khu vực theo vai trò.'
-                  : 'Đăng nhập để xem đơn thuê và thông tin tài khoản.'
-                : registerMode
-                  ? 'Tạo tài khoản để quản lý thông tin và các đơn thuê của bạn.'
-                  : 'Xác minh email để đặt lại mật khẩu tài khoản.'}
-            </p>
+            {mode === 'login' && restrictedPortal && <p>Dùng tài khoản do studio cấp.</p>}
+            {recoveryMode && <p>Nhập email để nhận mã đặt lại mật khẩu.</p>}
           </div>
 
           {!apiEnabled && (
@@ -712,7 +702,6 @@ export function AuthPage({
                   autoComplete="tel"
                   inputMode="tel"
                   placeholder="09xx xxx xxx"
-                  hint="Bạn có thể bổ sung số điện thoại khi cập nhật tài khoản hoặc gửi yêu cầu thuê."
                   value={phone}
                   error={registrationErrors.phone}
                   onChange={(event) => {
@@ -752,10 +741,7 @@ export function AuthPage({
                   required
                   disabled={disabled || busy}
                 />
-                <p className="auth-help-copy">
-                  Nhập thông tin trước. Studio sẽ gửi mã 6 số để xác minh email và hoàn tất tài
-                  khoản.
-                </p>
+                <p className="auth-help-copy">Studio sẽ gửi mã xác minh gồm 6 số qua email.</p>
                 <Button type="submit" loading={busy} disabled={disabled} className="auth-submit">
                   {registrationChallenge &&
                   registrationChallengeEmail === email.trim().toLowerCase()
@@ -1004,9 +990,6 @@ export function AuthPage({
           )}
         </div>
       </div>
-      <p className="auth-footer-note">
-        Thông tin tài khoản được bảo vệ và xác minh bởi Studio Trang Phục.
-      </p>
     </section>
   );
 }

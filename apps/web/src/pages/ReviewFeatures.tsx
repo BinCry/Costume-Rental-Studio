@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Button, DetailDialog, EmptyState, Feedback, StatusLabel } from '../components/ui';
+import { PageHeading } from '../components/studio';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
   ApiClientError,
@@ -297,6 +298,8 @@ export function CustomerOrderReviews({
                       <ImageWithFallback
                         src={media.mediaUrl ?? ''}
                         alt="Ảnh đã gửi trong đánh giá"
+                        compact
+                        failedText="Lỗi tải ảnh"
                       />
                       <button
                         type="button"
@@ -328,7 +331,9 @@ export function CustomerOrderReviews({
               </div>
             ) : null}
             {photos.length ? (
-              <p className="field-hint">Đã chọn {photos.length} ảnh mới. Mỗi ảnh tối đa 10 MB.</p>
+              <p className="field-hint" role="status">
+                Đã chọn {photos.length} ảnh mới.
+              </p>
             ) : null}
             <label className="review-anonymous-control">
               <input
@@ -685,12 +690,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
 
   return (
     <div className="page admin-reviews-page">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">PHẢN HỒI KHÁCH THUÊ</p>
-          <h1>Đánh giá trang phục</h1>
-        </div>
-      </div>
+      <PageHeading title="Đánh giá trang phục" />
       <section className="panel admin-reviews-panel">
         <div className="review-admin-filters">
           <label>

@@ -13,6 +13,19 @@ const customerRoutes = [
 
 const viewportWidths = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440];
 
+test('public footer shows all social channels while links are pending', async ({ page }) => {
+  await page.goto('/');
+  const footer = page.getByRole('contentinfo', { name: 'Thông tin Studio' });
+  const social = footer.getByRole('region', { name: 'Kết nối với Studio' });
+  await expect(social.getByRole('listitem')).toHaveText([
+    'Facebook',
+    'Instagram',
+    'TikTok',
+    'Zalo',
+  ]);
+  await expect(footer.getByRole('link', { name: /về trang chủ/i })).toHaveAttribute('href', '/');
+});
+
 test('customer pages do not clip content or overflow at common viewport widths', async ({
   page,
 }) => {
@@ -81,6 +94,39 @@ test('customer navigation menu supports keyboard dismissal and closes on outside
   await expect(navigation).toBeHidden();
 });
 
+test('auth screens offer a home link on desktop and through the mobile menu', async ({ page }) => {
+  const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
+  const home = navigation.getByRole('link', { name: 'Trang chủ', exact: true });
+  const menu = page.locator('button.mobile-menu');
+
+  for (const route of ['/dang-nhap', '/dang-ky', '/quen-mat-khau', '/dang-nhap?portal=STAFF']) {
+    await page.setViewportSize({ width: 1080, height: 800 });
+    await page.goto(route);
+    await expect(menu).toBeHidden();
+    await expect(home).toHaveAttribute('href', '/');
+    await home.click();
+    await expect(page).toHaveURL((url) => url.pathname === '/');
+    await expect(home).toHaveAttribute('aria-current', 'page');
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(route);
+    await expect(menu).toBeInViewport();
+    await expect(navigation).toBeHidden();
+    await menu.press('Enter');
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await expect(home).toBeFocused();
+    await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(navigation).toBeHidden();
+    await expect(menu).toBeFocused();
+
+    await menu.click();
+    await home.click();
+    await expect(page).toHaveURL((url) => url.pathname === '/');
+    await expect(navigation).toBeHidden();
+  }
+});
+
 test('guest navigation keeps private destinations out and shows one desktop auth pair', async ({
   page,
 }) => {
@@ -91,7 +137,7 @@ test('guest navigation keeps private destinations out and shows one desktop auth
 
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(navigation.getByRole('link', { name: 'Khám phá', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đơn của tôi', exact: true })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);

@@ -757,9 +757,6 @@ export function CounterRentalPage({
                     )}
                   </Panel>
                   <Panel title="2. Trang phục và thời gian">
-                    <p className="field-hint">
-                      Mỗi dòng là một bộ; chọn size riêng nếu khách thuê nhiều bộ.
-                    </p>
                     <div className="counter-rental-lines">
                       {selectedLines.map((line, index) => (
                         <div className="counter-rental-line" key={line.id}>
@@ -779,6 +776,7 @@ export function CounterRentalPage({
                             <SelectField
                               label="Mẫu trang phục"
                               value={line.costumeId}
+                              selectedText={line.item?.name}
                               disabled={catalogLoading || !catalog.length}
                               onChange={(event) =>
                                 updateRentalLine(index, {
@@ -1007,7 +1005,15 @@ export function CounterRentalPage({
                       )}
                     </>
                   ) : (
-                    <p className="muted">Chọn khách, trang phục và thời gian rồi tải báo giá.</p>
+                    <p className="muted">
+                      {!customer
+                        ? 'Chọn khách để tiếp tục.'
+                        : !selectedLines.every((line) => line.item && line.selectedVariant)
+                          ? 'Chọn mẫu và size cho từng bộ.'
+                          : pickupIssue || returnIssue
+                            ? 'Kiểm tra lịch nhận và trả đồ.'
+                            : 'Xem báo giá cho lựa chọn hiện tại.'}
+                    </p>
                   )}
                   {created ? (
                     <div ref={createdRef} tabIndex={-1}>

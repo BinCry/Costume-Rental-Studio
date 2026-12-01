@@ -830,13 +830,14 @@ export function OrdersPage({
               <section className="order-detail" aria-label={`Chi tiết đơn ${order.id}`}>
                 <div className="detail-head">
                   <div>
-                    <p className="eyebrow">CHI TIẾT ĐƠN · PHIÊN BẢN {order.version}</p>
-                    <h2>{order.id}</h2>
-                    {canConfirmAction && order.status === 'PENDING_CONFIRMATION' && (
-                      <a className="text-link" href="#unit-selection">
-                        Đến phần chọn bộ và xác nhận ↓
-                      </a>
-                    )}
+                    <p className="muted small-note">Phiên bản {order.version}</p>
+                    {canConfirmAction &&
+                      order.status === 'PENDING_CONFIRMATION' &&
+                      !order.pickupExpired && (
+                        <a className="text-link" href="#unit-selection">
+                          Chọn bộ và xác nhận ↓
+                        </a>
+                      )}
                   </div>
                   <StatusLabel
                     text={orderStatus[order.status].text}
@@ -958,7 +959,7 @@ export function OrdersPage({
                   footer={
                     <p className="money-note">
                       {realApiMode
-                        ? 'Số liệu theo đơn trên máy chủ; thao tác thu/hoàn thực hiện ở luồng giao/trả.'
+                        ? 'Thu và hoàn tiền ở màn giao/trả.'
                         : 'Số tiền theo dữ liệu demo; thao tác thu/hoàn không ghi lên máy chủ.'}
                     </p>
                   }
@@ -970,122 +971,131 @@ export function OrdersPage({
                     ref={unitSelectionRef}
                     tabIndex={-1}
                   >
-                    <div className="section-row">
-                      <div>
-                        <h3>Chọn bộ khả dụng</h3>
-                        <p>
-                          {realApiMode
-                            ? 'Chọn đúng số bộ theo từng biến thể. Chỉ các bộ READY còn trống theo lịch máy chủ mới được gán.'
-                            : `Chọn đúng ${order.items.length} mã khác nhau. Chỉ bộ READY và không vướng lịch trong dữ liệu demo mới chọn được.`}
-                        </p>
-                        {realApiMode && <p className="small-note">Cần: {apiVariantSummary}</p>}
-                      </div>
-                      <span className="selection-count">
-                        {selectedUnits.length}/{order.items.length}
-                      </span>
-                    </div>
-                    {order.availabilityError && (
-                      <Feedback
-                        tone="danger"
-                        title="Không tải được bộ khả dụng"
-                        action={
-                          <Button variant="secondary" onClick={retry}>
-                            Thử lại
+                    {order.pickupExpired ? (
+                      <Feedback tone="warning" title="Đã qua giờ nhận đồ">
+                        Cần lịch nhận mới để xác nhận đơn.
+                      </Feedback>
+                    ) : (
+                      <>
+                        <div className="section-row">
+                          <div>
+                            <h3>Chọn bộ khả dụng</h3>
+                            <p>
+                              {realApiMode
+                                ? 'Chọn đủ số bộ theo từng size và màu.'
+                                : `Chọn đúng ${order.items.length} mã khác nhau. Chỉ bộ READY và không vướng lịch trong dữ liệu demo mới chọn được.`}
+                            </p>
+                            {realApiMode && <p className="small-note">Cần: {apiVariantSummary}</p>}
+                          </div>
+                          <span className="selection-count">
+                            {selectedUnits.length}/{order.items.length}
+                          </span>
+                        </div>
+                        {order.availabilityError && (
+                          <Feedback
+                            tone="danger"
+                            title="Không tải được bộ khả dụng"
+                            action={
+                              <Button variant="secondary" onClick={retry}>
+                                Thử lại
+                              </Button>
+                            }
+                          >
+                            {order.availabilityError}
+                          </Feedback>
+                        )}
+                        <DataTable
+                          filterDisplay={(value) =>
+                            value === 'READY'
+                              ? 'Sẵn sàng'
+                              : value === 'CLEANING'
+                                ? 'Đang vệ sinh'
+                                : 'Đang sửa chữa'
+                          }
+                          filterKey={(unit) => unit.status}
+                          filterLabel="Trạng thái bộ"
+                          searchKey={(unit) => `${unit.code} ${unit.variant}`}
+                          searchLabel="Tìm barcode hoặc biến thể"
+                          searchPlaceholder="Nhập barcode hoặc size/màu"
+                          rows={order.eligibleUnits.map((unit) => ({ ...unit, id: unit.code }))}
+                          columns={[
+                            {
+                              key: 'choose',
+                              title: 'Chọn',
+                              render: (unit) => (
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Chọn bộ ${unit.code}`}
+                                  checked={selectedUnits.includes(unit.code)}
+                                  disabled={
+                                    !canConfirmAction ||
+                                    unit.status !== 'READY' ||
+                                    !unit.availableAtFixturePeriod ||
+                                    unavailableUnits.includes(unit.code) ||
+                                    (!selectedUnits.includes(unit.code) &&
+                                      !canSelectForRequiredVariant(unit)) ||
+                                    (selectedUnits.length >= order.items.length &&
+                                      !selectedUnits.includes(unit.code))
+                                  }
+                                  onChange={() => toggleUnit(unit.code)}
+                                  onClick={(event) => event.stopPropagation()}
+                                />
+                              ),
+                            },
+                            {
+                              key: 'code',
+                              title: 'Barcode',
+                              render: (unit) => <strong>{unit.code}</strong>,
+                              sortValue: (unit) => unit.code,
+                            },
+                            { key: 'variant', title: 'Biến thể', render: (unit) => unit.variant },
+                            {
+                              key: 'status',
+                              title: 'Trạng thái / khả dụng',
+                              render: (unit) => (
+                                <StatusLabel
+                                  text={
+                                    unavailableUnits.includes(unit.code)
+                                      ? 'Vừa hết khả dụng'
+                                      : unit.status === 'READY' && unit.availableAtFixturePeriod
+                                        ? 'READY · Còn theo kỳ'
+                                        : unit.status === 'CLEANING'
+                                          ? 'Đang vệ sinh'
+                                          : 'Đang sửa chữa'
+                                  }
+                                  tone={
+                                    unit.status === 'READY' &&
+                                    unit.availableAtFixturePeriod &&
+                                    !unavailableUnits.includes(unit.code)
+                                      ? 'success'
+                                      : 'warning'
+                                  }
+                                />
+                              ),
+                            },
+                          ]}
+                          emptyText={
+                            order.availabilityError
+                              ? 'Chưa tải được bộ để xác nhận đơn.'
+                              : 'Không có bộ phù hợp trong kỳ thuê này.'
+                          }
+                        />
+                        {unavailableUnits.length > 0 && (
+                          <Button variant="secondary" className="refresh-units" onClick={retry}>
+                            <Icon name="refresh" size={17} /> Tải lại bộ còn trống
                           </Button>
-                        }
-                      >
-                        {order.availabilityError}
-                      </Feedback>
-                    )}
-                    <DataTable
-                      filterDisplay={(value) =>
-                        value === 'READY'
-                          ? 'Sẵn sàng'
-                          : value === 'CLEANING'
-                            ? 'Đang vệ sinh'
-                            : 'Đang sửa chữa'
-                      }
-                      filterKey={(unit) => unit.status}
-                      filterLabel="Trạng thái bộ"
-                      searchKey={(unit) => `${unit.code} ${unit.variant}`}
-                      searchLabel="Tìm barcode hoặc biến thể"
-                      searchPlaceholder="Nhập barcode hoặc size/màu"
-                      rows={order.eligibleUnits.map((unit) => ({ ...unit, id: unit.code }))}
-                      columns={[
-                        {
-                          key: 'choose',
-                          title: 'Chọn',
-                          render: (unit) => (
-                            <input
-                              type="checkbox"
-                              aria-label={`Chọn bộ ${unit.code}`}
-                              checked={selectedUnits.includes(unit.code)}
-                              disabled={
-                                !canConfirmAction ||
-                                unit.status !== 'READY' ||
-                                !unit.availableAtFixturePeriod ||
-                                unavailableUnits.includes(unit.code) ||
-                                (!selectedUnits.includes(unit.code) &&
-                                  !canSelectForRequiredVariant(unit)) ||
-                                (selectedUnits.length >= order.items.length &&
-                                  !selectedUnits.includes(unit.code))
-                              }
-                              onChange={() => toggleUnit(unit.code)}
-                              onClick={(event) => event.stopPropagation()}
-                            />
-                          ),
-                        },
-                        {
-                          key: 'code',
-                          title: 'Barcode',
-                          render: (unit) => <strong>{unit.code}</strong>,
-                          sortValue: (unit) => unit.code,
-                        },
-                        { key: 'variant', title: 'Biến thể', render: (unit) => unit.variant },
-                        {
-                          key: 'status',
-                          title: 'Trạng thái / khả dụng',
-                          render: (unit) => (
-                            <StatusLabel
-                              text={
-                                unavailableUnits.includes(unit.code)
-                                  ? 'Vừa hết khả dụng'
-                                  : unit.status === 'READY' && unit.availableAtFixturePeriod
-                                    ? 'READY · Còn theo kỳ'
-                                    : unit.status === 'CLEANING'
-                                      ? 'Đang vệ sinh'
-                                      : 'Đang sửa chữa'
-                              }
-                              tone={
-                                unit.status === 'READY' &&
-                                unit.availableAtFixturePeriod &&
-                                !unavailableUnits.includes(unit.code)
-                                  ? 'success'
-                                  : 'warning'
-                              }
-                            />
-                          ),
-                        },
-                      ]}
-                      emptyText={
-                        order.availabilityError
-                          ? 'Chưa tải được bộ để xác nhận đơn.'
-                          : 'Không có bộ phù hợp trong kỳ thuê này.'
-                      }
-                    />
-                    {unavailableUnits.length > 0 && (
-                      <Button variant="secondary" className="refresh-units" onClick={retry}>
-                        <Icon name="refresh" size={17} /> Tải lại bộ còn trống
-                      </Button>
-                    )}
-                    {scenario === 'unitBlocked' && (
-                      <Feedback tone="warning" title="Bộ đang vệ sinh hoặc sửa chữa">
-                        BC-018 và BC-019 không thể gán. Chọn bộ READY khác hoặc một kỳ thuê khác.
-                      </Feedback>
+                        )}
+                        {scenario === 'unitBlocked' && (
+                          <Feedback tone="warning" title="Bộ đang vệ sinh hoặc sửa chữa">
+                            BC-018 và BC-019 không thể gán. Chọn bộ READY khác hoặc một kỳ thuê
+                            khác.
+                          </Feedback>
+                        )}
+                      </>
                     )}
                     {(canManage || canConfirmAction) && (
                       <div className="detail-actions">
-                        {canConfirmAction && (
+                        {canConfirmAction && !order.pickupExpired && (
                           <Button
                             onClick={() => setDialog('confirm')}
                             disabled={

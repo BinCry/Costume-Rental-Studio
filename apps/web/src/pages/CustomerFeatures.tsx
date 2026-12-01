@@ -56,7 +56,8 @@ const loadCostumeDetails =
   async (scenario: DemoScenario): Promise<CostumeDetail[]> => {
     if (!apiEnabled || (!hasAccessToken() && import.meta.env.DEV))
       return studioAdapter.details(scenario);
-    // The public endpoint exposes only published model and variant data.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))
+      return [];
     const variants = await getPublicModelVariants(id);
     const first = variants[0];
     if (!first) return [];
@@ -298,19 +299,13 @@ export function CostumeDetailPage({
     [...initialContext.entries()].filter(([key]) => key !== 'id' && key !== 'variantCode'),
   );
   return (
-    <StateGate
-      loading={loading}
-      error={error}
-      data={data}
-      retry={retry}
-      emptyTitle="Chưa có trang phục để xem"
-    >
+    <StateGate loading={loading} error={error} data={data} retry={retry} allowEmpty>
       {(items) => {
         const item = items.find((value) => value.id === id);
         if (!item)
           return (
             <div className="page">
-              <EmptyState title="Không tìm thấy mẫu trang phục">
+              <EmptyState title="Không tìm thấy trang phục">
                 <Button onClick={() => go('catalog', catalogContext)}>Về bộ sưu tập</Button>
               </EmptyState>
             </div>
@@ -400,28 +395,32 @@ export function CostumeDetailPage({
                   />
                 </Panel>
                 <Panel title="Kiểm tra khoảng thuê">
-                  <div className="feature-filters">
-                    <BranchSelector
-                      value={branch}
-                      options={branchOptions}
-                      disabled={!branchOptionsReady || branchOptions.length === 0}
-                      onChange={setBranchSelection}
-                    />
-                    <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
-                    <DateTimeField
-                      label="Nhận"
-                      value={pickup}
-                      min={minimumRentalDateTime(currentTime)}
-                      error={pickupIssue}
-                      onChange={(next) => setPeriod((current) => ({ ...current, pickup: next }))}
-                    />
-                    <DateTimeField
-                      label="Trả"
-                      value={due}
-                      min={minimumRentalReturnDateTime(pickup, currentTime)}
-                      error={returnIssue}
-                      onChange={(next) => setPeriod((current) => ({ ...current, due: next }))}
-                    />
+                  <div className="stack-form">
+                    <div className="branch-picker-field">
+                      <BranchSelector
+                        value={branch}
+                        options={branchOptions}
+                        disabled={!branchOptionsReady || branchOptions.length === 0}
+                        onChange={setBranchSelection}
+                      />
+                      <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
+                    </div>
+                    <div className="two-fields">
+                      <DateTimeField
+                        label="Nhận"
+                        value={pickup}
+                        min={minimumRentalDateTime(currentTime)}
+                        error={pickupIssue}
+                        onChange={(next) => setPeriod((current) => ({ ...current, pickup: next }))}
+                      />
+                      <DateTimeField
+                        label="Trả"
+                        value={due}
+                        min={minimumRentalReturnDateTime(pickup, currentTime)}
+                        error={returnIssue}
+                        onChange={(next) => setPeriod((current) => ({ ...current, due: next }))}
+                      />
+                    </div>
                   </div>
                   {branchOptionsError && (
                     <Feedback tone="danger" title="Chưa tải được danh sách chi nhánh">
@@ -460,15 +459,19 @@ export function CostumeDetailPage({
                             ? 'Chưa kiểm tra được khả dụng'
                             : known
                               ? available
-                                ? 'Biến thể này đang có bộ khả dụng theo kỳ đã chọn'
+                                ? 'Có sẵn theo lịch đã chọn'
                                 : 'Không có bộ phù hợp theo kỳ đã chọn'
                               : 'Chưa có dữ liệu khả dụng cho kỳ này'
                     }
                   >
                     {dateRangeIssue ??
                       (availability === 'error'
-                        ? 'Hãy thử lại hoặc tiếp tục gửi yêu cầu để nhân viên kiểm tra trong bước duyệt.'
-                        : 'Việc xem khả dụng không giữ bộ. Nhân viên sẽ duyệt và gán từng bộ sau khi bạn gửi yêu cầu.')}
+                        ? 'Thử tải lại hoặc gửi yêu cầu để studio kiểm tra.'
+                        : available
+                          ? 'Studio giữ bộ sau khi xác nhận yêu cầu.'
+                          : known
+                            ? 'Thử đổi size, màu hoặc lịch thuê.'
+                            : null)}
                   </Feedback>
                 </Panel>
                 <div className="feature-actions">
@@ -489,8 +492,8 @@ export function CostumeDetailPage({
                   </Button>
                 </div>
                 <p className="muted small-note">
-                  Thanh toán qua payOS hoặc tại chi nhánh sau khi xác nhận; cọc quyết toán khi trả
-                  đồ.
+                  Thanh toán online hoặc tại chi nhánh sau khi studio xác nhận. Cọc quyết toán khi
+                  trả đồ.
                 </p>
                 <details className="costume-detail-extra">
                   <summary>Chi tiết trang phục</summary>
@@ -545,7 +548,7 @@ function customerOrderNextStep(order: CustomerOrder) {
     case 'CANCELLED':
       if (order.refundStatus === 'Đang xử lý') return 'Theo dõi khoản hoàn tiền.';
       if (order.refundStatus === 'Cần kiểm tra') return 'Liên hệ Studio để đối chiếu khoản hoàn.';
-      return 'Không cần thao tác.';
+      return undefined;
     case 'REJECTED':
       if (order.refundStatus === 'Đang xử lý') return 'Xem lý do và theo dõi khoản hoàn tiền.';
       if (order.refundStatus === 'Cần kiểm tra')
@@ -624,6 +627,7 @@ export function MyRentalsPage({
             ? local
             : ownOrders.find((order) => order.id === id)
           : undefined;
+        const nextStep = selected ? customerOrderNextStep(selected) : undefined;
         const confirm = async () => {
           if (!selected || !reason.trim()) {
             setIssue('Nhập lý do hủy trước khi xác nhận.');
@@ -666,9 +670,11 @@ export function MyRentalsPage({
               <>
                 <div className="feature-two-column">
                   <div>
-                    <p className="customer-next-step">
-                      <strong>Tiếp theo:</strong> {customerOrderNextStep(selected)}
-                    </p>
+                    {nextStep && (
+                      <p className="customer-next-step">
+                        <strong>Tiếp theo:</strong> {nextStep}
+                      </p>
+                    )}
                     <CustomerPaymentPanel
                       orderId={selected.id}
                       orderStatus={selected.status}
@@ -1339,6 +1345,10 @@ export function AccountPage({
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileIssue, setProfileIssue] = useState('');
+  const [profileFieldIssue, setProfileFieldIssue] = useState<{
+    name: 'displayName' | 'phone';
+    message: string;
+  }>();
   const [profileNotice, setProfileNotice] = useState('');
   const [profileAvailable, setProfileAvailable] = useState(false);
   const isApiCustomer = Boolean(
@@ -1346,6 +1356,7 @@ export function AccountPage({
     apiIdentity?.roles.some((assignedRole) => assignedRole.actorGroup === 'CUSTOMER'),
   );
   const profileRef = useRef<HTMLDivElement>(null);
+  const accountFormRef = useRef<HTMLFormElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (state === 'profile') profileRef.current?.querySelector('input')?.focus();
@@ -1354,6 +1365,11 @@ export function AccountPage({
   useEffect(() => {
     if (attempted) profileRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [attempted]);
+  useEffect(() => {
+    if (!profileFieldIssue || profileSaving) return;
+    const input = accountFormRef.current?.elements.namedItem(profileFieldIssue.name);
+    if (input instanceof HTMLInputElement) input.focus();
+  }, [profileFieldIssue, profileSaving]);
   useEffect(() => {
     if (!isApiCustomer) return;
     let active = true;
@@ -1380,14 +1396,15 @@ export function AccountPage({
   const saveAccountProfile = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setProfileIssue('');
+    setProfileFieldIssue(undefined);
     setProfileNotice('');
     const phoneIsValid = !accountPhone.trim() || isValidPhone(accountPhone);
     if (!accountName.trim()) {
-      setProfileIssue('Hãy nhập họ và tên.');
+      setProfileFieldIssue({ name: 'displayName', message: 'Nhập họ và tên.' });
       return;
     }
     if (!phoneIsValid) {
-      setProfileIssue('Số điện thoại chưa đúng định dạng.');
+      setProfileFieldIssue({ name: 'phone', message: 'Số điện thoại chưa đúng định dạng.' });
       return;
     }
     setProfileSaving(true);
@@ -1405,7 +1422,10 @@ export function AccountPage({
       window.dispatchEvent(new Event('api-session-changed'));
     } catch (error) {
       if (error instanceof ApiClientError && error.code === 'CONTACT_CONFLICT') {
-        setProfileIssue('Số điện thoại này đã được dùng cho tài khoản khác.');
+        setProfileFieldIssue({
+          name: 'phone',
+          message: 'Số điện thoại này đã được dùng cho tài khoản khác.',
+        });
       } else {
         setProfileIssue('Chưa lưu được thông tin. Hãy kiểm tra kết nối rồi thử lại.');
       }
@@ -1478,11 +1498,7 @@ export function AccountPage({
                         {profileIssue}
                       </Feedback>
                     )}
-                    {profileNotice && (
-                      <Feedback tone="success" title="Đã lưu hồ sơ">
-                        {profileNotice}
-                      </Feedback>
-                    )}
+                    {profileNotice && <Feedback tone="success" title={profileNotice} />}
                     {profileAvailable && !accountEditing && (
                       <Button
                         variant="secondary"
@@ -1496,20 +1512,32 @@ export function AccountPage({
                     )}
                     {profileAvailable && accountEditing && (
                       <form
+                        ref={accountFormRef}
                         className="stack-form"
                         onSubmit={(event) => void saveAccountProfile(event)}
                       >
                         <Field
                           label="Họ và tên"
+                          name="displayName"
                           autoComplete="name"
                           maxLength={255}
                           value={accountName}
-                          onChange={(event) => setAccountName(event.target.value)}
+                          onChange={(event) => {
+                            setAccountName(event.target.value);
+                            if (profileFieldIssue?.name === 'displayName')
+                              setProfileFieldIssue(undefined);
+                          }}
+                          error={
+                            profileFieldIssue?.name === 'displayName'
+                              ? profileFieldIssue.message
+                              : undefined
+                          }
                           required
                           disabled={profileSaving}
                         />
                         <Field
                           label="Số điện thoại liên hệ (không bắt buộc)"
+                          name="phone"
                           type="tel"
                           autoComplete="tel"
                           inputMode="tel"
@@ -1517,9 +1545,14 @@ export function AccountPage({
                           value={accountPhone}
                           onChange={(event) => {
                             setAccountPhone(event.target.value);
-                            if (profileIssue.includes('Số điện thoại')) setProfileIssue('');
+                            if (profileFieldIssue?.name === 'phone')
+                              setProfileFieldIssue(undefined);
                           }}
-                          error={profileIssue.includes('Số điện thoại') ? profileIssue : undefined}
+                          error={
+                            profileFieldIssue?.name === 'phone'
+                              ? profileFieldIssue.message
+                              : undefined
+                          }
                           disabled={profileSaving}
                         />
                         <div className="feature-actions">
@@ -1534,6 +1567,7 @@ export function AccountPage({
                               setAccountName(savedAccountProfile.name);
                               setAccountPhone(savedAccountProfile.phone);
                               setProfileIssue('');
+                              setProfileFieldIssue(undefined);
                               setAccountEditing(false);
                             }}
                           >

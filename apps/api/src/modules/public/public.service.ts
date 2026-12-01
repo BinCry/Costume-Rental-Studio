@@ -2,7 +2,7 @@ import { AppError } from '../../common/errors/app-error.js';
 import { pageResult, pagination } from '../../common/http/query.js';
 import { publicObjectUrl } from '../../common/storage/s3.js';
 import { prisma } from '../../database/prisma.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type {
   PublicAvailabilityBatchInput,
   PublicAvailabilityInput,
@@ -117,12 +117,27 @@ export async function listPublicVariants(query: PublicCatalogListInput) {
     prisma.costumeVariant.count({ where }),
   ]);
   const modelIds = [...new Set(items.map((item) => item.model.id))];
-  const modelVariantIds = modelIds.length
-    ? await prisma.costumeVariant.findMany({
-        where: { modelId: { in: modelIds } },
-        select: { id: true, modelId: true },
-      })
-    : [];
+  const [modelVariantIds, rentalTotals] = modelIds.length
+    ? await Promise.all([
+        prisma.costumeVariant.findMany({
+          where: { modelId: { in: modelIds } },
+          select: { id: true, modelId: true },
+        }),
+        // Count the same model once per pickup, including orders with multiple variants.
+        prisma.$queryRaw<{ modelId: string; rentalCount: bigint }[]>`
+          SELECT variant.model_id AS "modelId", COUNT(DISTINCT item.order_id) AS "rentalCount"
+          FROM costume_variants variant
+          JOIN rental_order_items item ON item.variant_id = variant.id
+          JOIN rental_orders rental ON rental.id = item.order_id
+          WHERE variant.model_id IN (${Prisma.join(modelIds.map((id) => Prisma.sql`${id}::uuid`))})
+            AND rental.picked_up_at IS NOT NULL
+          GROUP BY variant.model_id
+        `,
+      ])
+    : [[], []];
+  const rentalCounts = new Map(
+    rentalTotals.map(({ modelId, rentalCount }) => [modelId, Number(rentalCount)]),
+  );
   const reviewGroups = modelVariantIds.length
     ? await prisma.rentalReview.groupBy({
         by: ['variantId'],
@@ -149,6 +164,7 @@ export async function listPublicVariants(query: PublicCatalogListInput) {
       ...item,
       model: {
         ...item.model,
+        rentalCount: rentalCounts.get(item.model.id) ?? 0,
         reviewSummary: (() => {
           const summary = summaries.get(item.model.id);
           return {

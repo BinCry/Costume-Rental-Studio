@@ -669,6 +669,7 @@ describe('web API client session and error handling', () => {
   });
 
   it('loads availability for every order variant and allocates units to matching lines', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T03:00:00.000Z'));
     const order = {
       id: 'order-mixed',
       orderCode: 'RT-MIXED-01',
@@ -745,6 +746,31 @@ describe('web API client session and error handling', () => {
         { orderItemId: 'order-item-s', unitId: 'unit-s' },
       ],
     });
+  });
+
+  it('skips availability checks for a pending order once its pickup time has passed', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-20T03:00:00.000Z'));
+    globalThis.fetch.mockResolvedValueOnce(
+      success({
+        items: [
+          {
+            id: 'order-expired',
+            orderCode: 'RT-EXPIRED-01',
+            status: 'PENDING_CONFIRMATION',
+            plannedStartAt: '2026-10-20T03:00:00.000Z',
+            plannedDueAt: '2026-10-21T03:00:00.000Z',
+            pickupBranch: { id: 'branch-1', name: 'Chi nhánh Quận 1' },
+            items: [{ id: 'line-1', variantId: 'variant-1' }],
+          },
+        ],
+        pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+      }),
+    );
+    const { listOrders } = await import('../src/api/client.ts');
+
+    const [order] = await listOrders();
+    expect(order).toMatchObject({ pickupExpired: true, eligibleUnits: [] });
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('extends an active rental through the existing API contract with the current version', async () => {

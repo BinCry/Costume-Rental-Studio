@@ -406,22 +406,38 @@ function parseDateTimeInput(text: string) {
 export function SelectField({
   label,
   error,
+  selectedText,
   children,
   className = '',
   ...props
-}: SelectHTMLAttributes<HTMLSelectElement> & { label: string; error?: string }) {
+}: SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string;
+  error?: string;
+  selectedText?: string;
+}) {
   const id = useId();
+  const select = (
+    <select
+      id={id}
+      aria-invalid={!!error}
+      aria-describedby={error ? `${id}-error` : undefined}
+      {...props}
+    >
+      {children}
+    </select>
+  );
   return (
     <div className={`field ${className}`}>
       <label htmlFor={id}>{label}</label>
-      <select
-        id={id}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
-        {...props}
-      >
-        {children}
-      </select>
+      {selectedText === undefined ? (
+        select
+      ) : (
+        <div className="wrapped-select">
+          <span aria-hidden="true">{selectedText}</span>
+          <Icon name="chevron" size={16} />
+          {select}
+        </div>
+      )}
       {error && (
         <p id={`${id}-error`} className="field-error">
           {error}

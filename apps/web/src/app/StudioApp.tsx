@@ -64,15 +64,14 @@ const scenarios: { value: DemoScenario; label: string }[] = [
 ];
 type DemoRole = 'CUSTOMER' | 'SALES_STAFF' | 'INVENTORY_STAFF' | 'ADMIN';
 type ApiIdentity = Awaited<ReturnType<typeof currentUser>>;
-const customerNav: { screen: Screen; label: string }[] = [
-  { screen: 'catalog', label: 'Khám phá' },
+const guestCustomerNav: { screen: Screen; label: string }[] = [
+  { screen: 'catalog', label: 'Trang chủ' },
   { screen: 'booking', label: 'Đặt thuê' },
+];
+const customerNav: { screen: Screen; label: string }[] = [
+  ...guestCustomerNav,
   { screen: 'myRentals', label: 'Đơn của tôi' },
   { screen: 'account', label: 'Tài khoản' },
-];
-const guestCustomerNav: { screen: Screen; label: string }[] = [
-  { screen: 'catalog', label: 'Khám phá' },
-  { screen: 'booking', label: 'Đặt thuê' },
 ];
 const staffNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
   { screen: 'dashboard', label: 'Bảng việc', roles: ['SALES_STAFF', 'INVENTORY_STAFF'] },
@@ -486,22 +485,28 @@ export default function StudioApp() {
     if (!mobileDrawerOpen) return;
     const navigation = sectionNavRef.current;
     if (!navigation) return;
-    navigation.focus({ preventScroll: true });
+    const focusableItems = () =>
+      Array.from(
+        navigation.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0);
+    const frame = window.requestAnimationFrame(() => {
+      const focusable = focusableItems();
+      const firstLink = focusable.find((element) => element.closest('nav'));
+      (firstLink ?? focusable[0] ?? navigation).focus({ preventScroll: true });
+    });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeStaffMenu(true);
         return;
       }
       if (event.key !== 'Tab') return;
-      const focusable = Array.from(
-        navigation.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])',
-        ),
-      ).filter((element) => element.getClientRects().length > 0);
+      const focusable = focusableItems();
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (document.activeElement === navigation) {
+      if (document.activeElement === navigation || !navigation.contains(document.activeElement)) {
         event.preventDefault();
         (event.shiftKey ? last : first).focus();
       } else if (event.shiftKey && document.activeElement === first) {
@@ -513,7 +518,10 @@ export default function StudioApp() {
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [mobileDrawerOpen, closeStaffMenu]);
   const actorHomeScreen: Screen =
     actorGroup === 'ADMIN'
@@ -677,9 +685,7 @@ export default function StudioApp() {
   };
   const authScreen = ['login', 'register', 'forgotPassword'].includes(route.screen);
   const nav =
-    authScreen ||
-    staffSessionUnverified ||
-    (apiIdentity && !canActorAccessScreen(actorGroup, route.screen))
+    staffSessionUnverified || (apiIdentity && !canActorAccessScreen(actorGroup, route.screen))
       ? []
       : staff
         ? (actorGroup === 'ADMIN' ? adminNav : actorGroup === 'STAFF' ? staffNav : []).filter(
@@ -775,7 +781,9 @@ export default function StudioApp() {
                   ? 'Studio Trang Phục, phiên chưa xác minh'
                   : staffSessionMissing
                     ? 'Studio Trang Phục, cần đăng nhập'
-                    : `Studio Trang Phục, về ${actorLabel.toLowerCase()}`
+                    : brandHomeScreen === 'catalog'
+                      ? 'Studio Trang Phục, về trang chủ'
+                      : `Studio Trang Phục, về ${actorLabel.toLowerCase()}`
             }
           >
             <BrandLogoMark className="brand-mark" />
@@ -809,7 +817,7 @@ export default function StudioApp() {
             <nav
               ref={customerNavRef}
               id="main-navigation"
-              className={`top-nav ${menuOpen ? 'open' : ''} ${authScreen ? 'auth-nav-hidden' : ''}`}
+              className={`top-nav ${menuOpen ? 'open' : ''}`}
               aria-label="Điều hướng chính"
               onKeyDown={(event) => {
                 if (event.key === 'Escape') {
@@ -818,11 +826,12 @@ export default function StudioApp() {
                 }
               }}
             >
-              {nav.flatMap((item, index) => [
+              {nav.flatMap((item) => [
                 <a
                   key={item.screen}
                   href={pathFor(item.screen)}
-                  className={`${route.screen === item.screen ? 'active' : ''} ${index >= 4 ? 'mobile-extra-nav' : ''}`.trim()}
+                  className={item.screen === 'catalog' ? 'nav-home' : undefined}
+                  aria-current={route.screen === item.screen ? 'page' : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     go(item.screen);
@@ -890,11 +899,7 @@ export default function StudioApp() {
                     go(authHeaderTarget, authHeaderParams);
                   }}
                 >
-                  {route.screen === 'register'
-                    ? 'Đã có tài khoản? Đăng nhập'
-                    : route.screen === 'login'
-                      ? 'Tạo tài khoản'
-                      : 'Quay lại đăng nhập'}
+                  {authHeaderTarget === 'register' ? 'Tạo tài khoản' : 'Đăng nhập'}
                 </a>
               )
             ) : apiIdentity ? (
@@ -938,6 +943,7 @@ export default function StudioApp() {
             {!staff && (
               <button
                 ref={menuButtonRef}
+                type="button"
                 className="icon-button mobile-menu"
                 aria-label={menuOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}
                 aria-expanded={menuOpen}
@@ -1318,11 +1324,10 @@ export default function StudioApp() {
                         ? 'Không tải được danh sách chi nhánh. Hãy tải lại trang để thử lại.'
                         : apiBranchOptions.length === 0 && activeRole !== 'CUSTOMER'
                           ? 'Tài khoản chưa được gán chi nhánh vận hành.'
-                          : 'Tài khoản chưa được gán vai trò hoặc quyền cần thiết tại chi nhánh đang chọn.'
+                          : 'Tài khoản chưa có quyền tại chi nhánh này.'
                       : assigned
                         ? 'Vai trò mẫu không có mã quyền cần thiết.'
-                        : `Vai trò mẫu chưa có nhân viên ACTIVE được phân công tại ${activeBranch}.`}{' '}
-                    Backend xác minh quyền trên từng yêu cầu.
+                        : `Chưa có nhân viên được phân công vai trò này tại ${activeBranch}.`}
                   </p>
                 </div>
               </div>

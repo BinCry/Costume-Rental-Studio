@@ -1,5 +1,50 @@
 import { expect, test } from '@playwright/test';
 
+test('desktop booking panels stay aligned when either side reaches its scroll limit', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 600 });
+  await page.goto('/dat-thue');
+  await expect(page.locator('.booking-costume').first()).toBeVisible();
+
+  const form = page.getByRole('region', { name: 'Chọn bộ, lịch & báo giá' });
+  const catalog = page.getByRole('complementary', { name: 'Trang phục thuê' });
+  const top = (pane: typeof form) => pane.evaluate((el) => el.scrollTop);
+  const geometry = async () => ({
+    form: await form.boundingBox(),
+    catalog: await catalog.boundingBox(),
+    pageScroll: await page.evaluate(() => window.scrollY),
+  });
+
+  const initial = await geometry();
+  if (!initial.form || !initial.catalog) throw new Error('Both booking panels must be visible.');
+  expect(initial.form.y).toBe(initial.catalog.y);
+  expect(initial.form.height).toBe(initial.catalog.height);
+  expect(initial.form.y + initial.form.height).toBeLessThanOrEqual(600);
+
+  for (const [pane, other] of [
+    [form, catalog],
+    [catalog, form],
+  ]) {
+    const otherTop = await top(other);
+    await pane.hover();
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => top(pane)).toBeGreaterThan(0);
+    await pane.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.mouse.wheel(0, 500);
+    // Wheel input can reach the compositor after the automation call returns.
+    await page.waitForTimeout(150);
+    expect(await top(other)).toBe(otherTop);
+    expect(await geometry()).toEqual(initial);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(form).toHaveCSS('overflow-y', 'visible');
+  await expect(catalog).toHaveCSS('overflow-y', 'visible');
+});
+
 test('rental costume selection can be removed and selected again', async ({ page }) => {
   await page.goto('/dat-thue');
   await expect(page.getByRole('heading', { name: 'Gửi yêu cầu thuê' })).toBeVisible();

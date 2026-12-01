@@ -41,6 +41,7 @@ export interface CatalogItem {
   /** Published image from the catalog API; absent in fixture data. */
   imageUrl?: string;
   imageAlt?: string;
+  rentalCount?: number;
   reviewSummary?: { average: number; count: number };
   /** Public variant IDs and price snapshots used by availability checks. */
   apiVariants?: {
@@ -125,6 +126,7 @@ export interface Order {
   note: string;
   eligibleUnits: UnitOption[];
   availabilityError?: string;
+  pickupExpired?: boolean;
 }
 
 export interface QueueTask {

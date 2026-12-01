@@ -79,7 +79,7 @@ function inspectionLabel(status: string | null | undefined) {
   return status ?? 'Chưa có trạng thái';
 }
 function refundLabel(status: string) {
-  if (status === 'COMPLETED') return 'Máy chủ ghi nhận hoàn tất';
+  if (status === 'COMPLETED') return 'Đã hoàn cọc';
   if (status === 'PROCESSING' || status === 'REQUESTED' || status === 'PENDING') return 'Đang chờ xử lý';
   if (status === 'FAILED') return 'Thất bại';
   if (status === 'CANCELLED') return 'Đã hủy';
@@ -175,6 +175,14 @@ function ReturnSettlementWorkflow({
     }))
   );
   const pendingRefunds = refunds?.filter(isPendingRefund) ?? [];
+  const outstanding = parseVndAmount(snapshot?.outstandingVnd) ?? 0;
+  const refundAwaitingConfirmation =
+    parseVndAmount(snapshot?.deposit.refundInProgressVnd) ??
+    pendingRefunds.reduce((total, refund) => total + (parseVndAmount(refund.amountVnd) ?? 0), 0);
+  const refundStillDue = Math.max(
+    0,
+    (parseVndAmount(snapshot?.deposit.refundRemainingVnd) ?? 0) - refundAwaitingConfirmation,
+  );
   const refundAvailable = parseVndAmount(snapshot?.deposit.refundAvailableVnd) ?? 0;
   const currentDepositSources = depositSources?.requestKey === workflowKey ? depositSources : undefined;
   const refundablePayments = (canPrepare && refunds ? currentDepositSources?.payments ?? [] : [])
@@ -443,10 +451,10 @@ function ReturnSettlementWorkflow({
       </div>
       {busy && (
         <p className="section-help" role="status" aria-live="polite">
-          Đang gửi thao tác đến máy chủ. Vui lòng đợi phản hồi và không gửi lại.
+          Đang xử lý…
         </p>
       )}
-      {detailsLoading && <Feedback title="Đang tải biên bản từ máy chủ">Đang đọc version đơn, trạng thái kiểm tra và phí đã lưu.</Feedback>}
+      {detailsLoading && <Feedback title="Đang tải biên bản trả đồ" />}
       {detailsError && (
         <Feedback tone="danger" title="Không tải được biên bản">
           {detailsError}
@@ -455,9 +463,7 @@ function ReturnSettlementWorkflow({
       )}
       {details && (
         <>
-          <Feedback tone={details.inspectionStatus === 'PENDING_ASSESSMENT' ? 'warning' : 'info'} title={inspectionLabel(details.inspectionStatus)}>
-            Đơn đang ở bước kiểm tra trả · version {details.version}. Phí và điều kiện hoàn tất do máy chủ xác nhận.
-          </Feedback>
+          <Feedback tone={details.inspectionStatus === 'PENDING_ASSESSMENT' ? 'warning' : 'info'} title={inspectionLabel(details.inspectionStatus)} />
           <div className="return-assessment-list">
             {details.items.map((item, index) => {
               const mappedItem = order.items.find((entry) => entry.id === item.id);
@@ -538,9 +544,6 @@ function ReturnSettlementWorkflow({
           </div>
           {canAssess ? (
             <div className="task-final">
-              <p className="section-help">
-                Nhập mức phí theo policy do Studio phê duyệt. Máy chủ là nơi kiểm tra và tính số liệu quyết toán.
-              </p>
               <Button disabled={busy || details.items.length === 0} loading={busy} onClick={() => void assess()}>
                 {details.inspectionStatus === 'PENDING_ASSESSMENT' ? 'Lưu đánh giá' : 'Cập nhật đánh giá'}
               </Button>
@@ -557,7 +560,6 @@ function ReturnSettlementWorkflow({
           ) : (
             <div className="return-settlement-form">
               <h3>Chuẩn bị quyết toán</h3>
-              <p className="section-help">Các khoản phí theo chính sách hiện hành; máy chủ kiểm tra giới hạn và số dư. Không tự tính tổng tại giao diện.</p>
               <div className="two-fields">
                 <Field
                   label="Cấn trừ từ tiền cọc (VND)"
@@ -584,7 +586,7 @@ function ReturnSettlementWorkflow({
                 onChange={(event) => setSettlementDraft((current) => ({ ...current, note: event.target.value }))}
               />
               {canPrepare ? (
-                <Button disabled={busy || details.status !== 'RETURN_INSPECTION' || !assessmentComplete} loading={busy} onClick={() => void prepare()}>Lưu quyết toán trên máy chủ</Button>
+                <Button disabled={busy || details.status !== 'RETURN_INSPECTION' || !assessmentComplete} loading={busy} onClick={() => void prepare()}>Lưu quyết toán</Button>
               ) : (
                 <Feedback tone="warning" title="Bạn chưa có quyền chuẩn bị quyết toán">
                   Cần quyền payments.manage tại phạm vi chi nhánh.
@@ -592,13 +594,9 @@ function ReturnSettlementWorkflow({
               )}
             </div>
           )}
-          {assessmentComplete && canReadPayments && (
+          {assessmentComplete && canReadPayments && (parseVndAmount(snapshot?.extra.remainingVnd) ?? 0) > 0 && (
             <div className="return-settlement-form">
               <h3>Thu phí còn thiếu</h3>
-              <p className="section-help">
-                Số tiền lấy từ snapshot quyết toán mới nhất của máy chủ. Nhân viên không nhập lại số tiền;
-                nếu có khoản thu đang chờ đối soát, cần xử lý khoản đó trước khi thu tiếp.
-              </p>
               {snapshot && (
                 <p role="status">
                   Còn phải thu bổ sung: <strong>{settlementMoney(snapshot.extra.remainingVnd)}</strong>
@@ -646,9 +644,9 @@ function ReturnSettlementWorkflow({
             </div>
           )}
           {canReadPayments && (
-            <div className="return-refund-history" aria-live="polite">
+            <div className="return-refund-history" id="return-refunds" tabIndex={-1} aria-live="polite">
               <h3>Trạng thái hoàn cọc</h3>
-              {refundsLoading && <Feedback title="Đang tải giao dịch hoàn cọc">Đang đọc các bản ghi do máy chủ trả về.</Feedback>}
+              {refundsLoading && <Feedback title="Đang tải giao dịch hoàn cọc" />}
               {refundsError && (
                 <Feedback tone="danger" title="Không tải được giao dịch hoàn cọc">
                   {refundsError}
@@ -669,7 +667,7 @@ function ReturnSettlementWorkflow({
                   ))}
                 </ul>
               ) : (
-                <p className="section-help">Máy chủ chưa trả về bản ghi hoàn cọc nào cho đơn này.</p>
+                <p className="section-help">Chưa ghi nhận hoàn cọc.</p>
               ))}
               {assessmentComplete && details.status === 'RETURN_INSPECTION' && canApproveRefund && (
                 <div className="return-settlement-form">
@@ -687,6 +685,13 @@ function ReturnSettlementWorkflow({
                       <SelectField
                         label="Khoản cọc cần hoàn"
                         value={refundTarget ? selectedRefundTargetId : ''}
+                        selectedText={
+                          pendingRefund
+                            ? `${settlementMoney(pendingRefund.amountVnd)} · Chờ xác nhận`
+                            : refundSource
+                              ? `${money(refundSource.limit)} · ${refundSource.payment.method === 'CASH' ? 'Tiền mặt' : 'Qua ngân hàng'}`
+                              : undefined
+                        }
                         disabled={busy}
                         onChange={(event) => {
                           setRefundTargetId(event.target.value);
@@ -709,7 +714,6 @@ function ReturnSettlementWorkflow({
                           </option>
                         ))}
                       </SelectField>
-                      {pendingRefund && <p>Số tiền hoàn: <strong>{settlementMoney(pendingRefund.amountVnd)}</strong></p>}
                       {refundSource && (
                         <Field
                           label="Số tiền đã hoàn (VND)"
@@ -789,21 +793,20 @@ function ReturnSettlementWorkflow({
                 loading={busy}
                 onClick={() => void complete()}
               >
-                Hoàn tất đơn theo xác nhận của máy chủ
+                Hoàn tất đơn
               </Button>
-              {!canReadPayments && <p role="status">Cần quyền đọc thanh toán để xác minh snapshot trước khi đóng đơn.</p>}
-              {snapshot?.canComplete !== true && (
+              {!canReadPayments && <p role="status">Cần quyền xem thanh toán để hoàn tất đơn.</p>}
+              {snapshot?.canComplete === false && (
                 <div className="section-help" role="status">
-                  <p>Nút chỉ mở khi snapshot mới nhất từ máy chủ báo đủ điều kiện.</p>
-                  {parseVndAmount(snapshot?.extra.remainingVnd) !== null &&
-                    (parseVndAmount(snapshot?.extra.remainingVnd) ?? 0) > 0 && (
-                      <p>Còn phải thu bổ sung: {settlementMoney(snapshot?.extra.remainingVnd)}.</p>
-                    )}
-                  {parseVndAmount(snapshot?.deposit.refundRemainingVnd) !== null &&
-                    (parseVndAmount(snapshot?.deposit.refundRemainingVnd) ?? 0) > 0 && (
-                      <p>
-                        Còn phải xử lý hoàn cọc: {settlementMoney(snapshot?.deposit.refundRemainingVnd)}.
-                      </p>
+                  {outstanding > 0 && <p>Còn phải thu {money(outstanding)}.</p>}
+                  {refundStillDue > 0 && <p>Còn phải hoàn cọc {money(refundStillDue)}.</p>}
+                  {refundAwaitingConfirmation > 0 && (
+                    <p>Chờ xác nhận hoàn cọc {money(refundAwaitingConfirmation)}.</p>
+                  )}
+                  {canApproveRefund &&
+                    assessmentComplete &&
+                    (refundStillDue > 0 || refundAwaitingConfirmation > 0) && (
+                      <a className="text-link" href="#return-refunds">Đến phần hoàn cọc</a>
                     )}
                 </div>
               )}
@@ -1037,8 +1040,6 @@ export function OrderDetailShell({
     (rentalRemaining <= 0 || !!transactionReferences.rental.trim()) &&
     (depositRemaining <= 0 || !!transactionReferences.deposit.trim()) &&
     !sameBankReferenceForBoth;
-  const backendSettlementCanComplete =
-    settlementAmountsValid && backendSettlement?.canComplete === true;
   const snapshotConditionMismatch =
     mode === 'return' &&
     !!settlement &&
@@ -1445,6 +1446,7 @@ export function OrderDetailShell({
         <SelectField
           label="Đơn đang xử lý"
           value={order?.id ?? ''}
+          selectedText={order?.id}
           disabled={loading || eligible.length === 0}
           onChange={(event) => onOrderChange(event.target.value)}
         >
@@ -2113,23 +2115,11 @@ export function OrderDetailShell({
                           <strong>{orderStatus[backendSettlement.status as Order['status']]?.text ?? 'Đang xử lý'}</strong>
                         </div>
                       </div>
-                      <Feedback
-                        tone={
-                          !settlementAmountsValid
-                            ? 'warning'
-                            : backendSettlementCanComplete
-                              ? 'success'
-                              : 'info'
-                        }
-                        title={
-                          !settlementAmountsValid
-                            ? 'Thiếu dữ liệu quyết toán'
-                            : backendSettlementCanComplete
-                              ? 'Đủ điều kiện hoàn tất'
-                              : 'Chưa đủ điều kiện hoàn tất'
-                        }
-                        action={
-                          !settlementAmountsValid ? (
+                      {!settlementAmountsValid && (
+                        <Feedback
+                          tone="warning"
+                          title="Chưa tải đủ dữ liệu quyết toán"
+                          action={
                             <Button
                               variant="secondary"
                               disabled={settlementLoading}
@@ -2137,24 +2127,16 @@ export function OrderDetailShell({
                             >
                               {settlementLoading ? 'Đang tải...' : 'Tải lại quyết toán'}
                             </Button>
-                          ) : undefined
-                        }
-                      >
-                        {settlementAmountsValid ? (
-                          <>
-                            Còn phải thu: {settlementMoney(backendSettlement.outstandingVnd)}.
-                          </>
-                        ) : (
-                          'Máy chủ chưa trả đủ hoặc trả sai dữ liệu tiền. Chưa thể xác nhận điều kiện hoàn tất; hãy tải lại sau khi dịch vụ quyết toán được cập nhật.'
-                        )}
-                      </Feedback>
+                          }
+                        />
+                      )}
                     </>
                   )}
                   {realApiMode && backendReturnReady && order && (
                     <ReturnSettlementWorkflow
                       key={order.id}
                       order={order}
-                      snapshot={backendSettlement}
+                      snapshot={settlementAmountsValid ? backendSettlement : undefined}
                       canReadPayments={canReadPayments}
                       canAssess={canAssessReturn}
                       canPrepare={canPrepareSettlement}

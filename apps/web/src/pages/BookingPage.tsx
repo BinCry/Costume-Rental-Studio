@@ -40,6 +40,22 @@ import { bookingDraftStorageKey, readResumedBooking, type ResumedBooking } from 
 
 const steps = ['Chọn bộ, lịch & báo giá', 'Liên hệ & gửi'];
 type BookingLine = NonNullable<BookingDraft['items']>[number];
+
+function revealBookingField(target: HTMLElement | null | undefined, panel: HTMLElement | null) {
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (panel && getComputedStyle(panel).overflowY === 'auto') {
+    const fieldBounds = target.getBoundingClientRect();
+    const panelBounds = panel.getBoundingClientRect();
+    panel.scrollBy({
+      top: (fieldBounds.top + fieldBounds.bottom - panelBounds.top - panelBounds.bottom) / 2,
+      behavior: 'instant',
+    });
+  } else {
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }
+}
+
 function storeBookingDraft(draft: BookingDraft) {
   window.sessionStorage.setItem(
     bookingDraftStorageKey,
@@ -178,9 +194,7 @@ export function BookingPage({
   const previousStepRef = useRef(step);
   const focusRentalSelection = () => {
     const field = panelRef.current?.querySelector<HTMLElement>('[data-stock-shortage] select');
-    const target = field ?? stepHeadingRef.current;
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    revealBookingField(field ?? stepHeadingRef.current, panelRef.current);
   };
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
@@ -194,13 +208,19 @@ export function BookingPage({
   useEffect(() => {
     if (previousStepRef.current === step) return;
     previousStepRef.current = step;
-    stepHeadingRef.current?.focus();
-    stepHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    stepHeadingRef.current?.focus({ preventScroll: true });
+    const panel = panelRef.current;
+    if (step === 0 && panel && getComputedStyle(panel).overflowY === 'auto') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      panel.scrollTop = 0;
+    } else {
+      stepHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
   }, [step]);
   useEffect(() => {
     if (!issue) return;
     const invalidField = panelRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    (invalidField ?? issueRef.current)?.focus();
+    revealBookingField(invalidField ?? issueRef.current, panelRef.current);
   }, [issue]);
   useEffect(() => {
     if (submittedId) successHeadingRef.current?.focus();
@@ -676,7 +696,7 @@ export function BookingPage({
     );
   }
   return (
-    <div className="page booking-page">
+    <div className={step === 0 ? 'page booking-page booking-page--selection' : 'page booking-page'}>
       <div className="booking-heading">
         <div>
           <h1>Gửi yêu cầu thuê</h1>
@@ -686,28 +706,30 @@ export function BookingPage({
             </p>
           )}
         </div>
+        <nav className="step-progress" aria-label="Tiến độ đặt thuê">
+          {steps.map((label, index) => (
+            <button
+              key={label}
+              className={index === step ? 'active' : index < step ? 'done' : ''}
+              onClick={() => {
+                if (index < step) {
+                  setIssue('');
+                  setStep(index);
+                }
+              }}
+              disabled={index > step}
+              aria-current={index === step ? 'step' : undefined}
+              aria-label={`Bước ${index + 1}: ${label}`}
+            >
+              <span>{index < step ? <Icon name="check" size={15} /> : index + 1}</span>
+              <small>{label}</small>
+            </button>
+          ))}
+        </nav>
       </div>
-      <div className="step-progress" aria-label="Tiến độ đặt thuê">
-        {steps.map((label, index) => (
-          <button
-            key={label}
-            className={index === step ? 'active' : index < step ? 'done' : ''}
-            onClick={() => {
-              if (index < step) {
-                setIssue('');
-                setStep(index);
-              }
-            }}
-            disabled={index > step}
-            aria-current={index === step ? 'step' : undefined}
-            aria-label={`Bước ${index + 1}: ${label}`}
-          >
-            <span>{index < step ? <Icon name="check" size={15} /> : index + 1}</span>
-            <small>{label}</small>
-          </button>
-        ))}
-      </div>
-      <div className={`booking-layout ${step === 1 ? 'booking-layout--review' : ''}`}>
+      <div
+        className={`booking-layout ${step === 0 ? 'independent-scroll-workspace' : 'booking-layout--review'}`}
+      >
         {step === 0 && (
           <details className="booking-mobile-summary">
             <summary>
@@ -727,137 +749,141 @@ export function BookingPage({
           </details>
         )}
         {step === 0 && (
-          <aside className="booking-sidebar booking-sidebar-selection">
-            <div className="booking-selection-card">
-              <div className="booking-selection-heading">
-                <h2>Trang phục thuê</h2>
-                {Boolean(data?.length) && (
-                  <button
-                    type="button"
-                    className="text-button booking-picker-mobile-toggle"
-                    aria-controls="booking-costume-list"
-                    aria-expanded={mobilePicker !== 'closed'}
-                    onClick={() =>
-                      setMobilePicker(mobilePicker === 'closed' ? 'preview' : 'closed')
-                    }
-                  >
-                    {mobilePicker === 'closed' ? 'Thêm trang phục' : 'Thu gọn'}
-                  </button>
-                )}
-              </div>
-              {loading ? (
-                <p className="booking-selection-status">Đang tải bộ sưu tập…</p>
-              ) : error ? (
-                <p className="booking-selection-status" role="status">
-                  Chưa tải được danh sách. Hãy thử lại ở phần thông tin thuê.
-                </p>
-              ) : data?.length ? (
-                <div
-                  ref={costumeListRef}
-                  id="booking-costume-list"
-                  className="booking-costumes"
-                  data-mobile-picker={mobilePicker}
-                  role="region"
-                  aria-label="Danh sách trang phục thuê"
-                  tabIndex={0}
+          <aside
+            className="booking-selection-card"
+            aria-labelledby="booking-costume-heading"
+            tabIndex={0}
+          >
+            <div className="booking-selection-heading">
+              <h2 id="booking-costume-heading">Trang phục thuê</h2>
+              {Boolean(data?.length) && (
+                <button
+                  type="button"
+                  className="text-button booking-picker-mobile-toggle"
+                  aria-controls="booking-costume-list"
+                  aria-expanded={mobilePicker !== 'closed'}
+                  onClick={() => setMobilePicker(mobilePicker === 'closed' ? 'preview' : 'closed')}
                 >
-                  {data.map((entry) => {
-                    const isSelected = lines.some((line) => line.costumeId === entry.id);
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        className={`booking-costume ${isSelected ? 'selected' : ''}`}
-                        aria-label={
-                          isSelected
-                            ? `Bỏ ${entry.name} khỏi yêu cầu thuê`
-                            : `Thêm ${entry.name} vào yêu cầu thuê`
-                        }
-                        aria-pressed={isSelected}
-                        disabled={!isSelected && totalQuantity >= 50}
-                        onClick={() => {
-                          if (isSelected) {
-                            updateLines(lines.filter((line) => line.costumeId !== entry.id));
-                            return;
-                          }
-                          updateLines([
-                            ...lines,
-                            {
-                              costumeId: entry.id,
-                              variant: apiMode ? '' : `${entry.sizes[0]} / ${entry.colors[0]}`,
-                              quantity: 1,
-                            },
-                          ]);
-                        }}
-                      >
-                        <span
-                          className={`booking-costume-image costume-${entry.imagePosition}`}
-                          role="img"
-                          aria-label={entry.imageAlt ?? `Ảnh ${entry.name}`}
-                        >
-                          <ImageWithFallback
-                            src={entry.imageUrl}
-                            alt=""
-                            compact
-                            missingText="Chưa có ảnh"
-                            failedText="Ảnh chưa tải được"
-                          />
-                        </span>
-                        <span>
-                          <strong>{entry.name}</strong>
-                          <small>
-                            {entry.category} · Từ {money(entry.priceFrom)}/ngày
-                          </small>
-                        </span>
-                        <span className="booking-add-icon" aria-hidden="true">
-                          {isSelected ? '−' : '+'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="booking-selection-status">Chưa có mẫu trang phục để chọn.</p>
+                  {mobilePicker === 'closed' ? 'Thêm trang phục' : 'Thu gọn'}
+                </button>
               )}
-              {data && mobilePicker !== 'closed' && (
-                <div className="booking-picker-mobile-actions">
-                  {mobilePicker === 'preview' && data.length > 2 && (
-                    <Button
-                      variant="secondary"
-                      aria-controls="booking-costume-list"
+            </div>
+            {loading ? (
+              <p className="booking-selection-status">Đang tải bộ sưu tập…</p>
+            ) : error ? (
+              <p className="booking-selection-status" role="status">
+                Chưa tải được danh sách. Hãy thử lại ở phần thông tin thuê.
+              </p>
+            ) : data?.length ? (
+              <div
+                ref={costumeListRef}
+                id="booking-costume-list"
+                className="booking-costumes"
+                data-mobile-picker={mobilePicker}
+                tabIndex={-1}
+              >
+                {data.map((entry) => {
+                  const isSelected = lines.some((line) => line.costumeId === entry.id);
+                  return (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`booking-costume ${isSelected ? 'selected' : ''}`}
+                      aria-label={
+                        isSelected
+                          ? `Bỏ ${entry.name} khỏi yêu cầu thuê`
+                          : `Thêm ${entry.name} vào yêu cầu thuê`
+                      }
+                      aria-pressed={isSelected}
+                      disabled={!isSelected && totalQuantity >= 50}
                       onClick={() => {
-                        setMobilePicker('all');
-                        requestAnimationFrame(() => {
-                          const list = costumeListRef.current;
-                          const nextCostume = list?.querySelector<HTMLButtonElement>(
-                            ':scope > button:nth-child(n + 3):enabled',
-                          );
-                          (nextCostume ?? list)?.focus();
-                        });
+                        if (isSelected) {
+                          updateLines(lines.filter((line) => line.costumeId !== entry.id));
+                          return;
+                        }
+                        updateLines([
+                          ...lines,
+                          {
+                            costumeId: entry.id,
+                            variant: apiMode ? '' : `${entry.sizes[0]} / ${entry.colors[0]}`,
+                            quantity: 1,
+                          },
+                        ]);
                       }}
                     >
-                      Xem tất cả {data.length} mẫu
-                    </Button>
-                  )}
-                  {lines.length > 0 && (
-                    <Button variant="quiet" onClick={focusRentalSelection}>
-                      Xem lịch và báo giá
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
+                      <span
+                        className={`booking-costume-image costume-${entry.imagePosition}`}
+                        role="img"
+                        aria-label={entry.imageAlt ?? `Ảnh ${entry.name}`}
+                      >
+                        <ImageWithFallback
+                          src={entry.imageUrl}
+                          alt=""
+                          compact
+                          missingText="Chưa có ảnh"
+                          failedText="Ảnh chưa tải được"
+                        />
+                      </span>
+                      <span>
+                        <strong>{entry.name}</strong>
+                        <small>
+                          {entry.category} · Từ {money(entry.priceFrom)}/ngày
+                        </small>
+                      </span>
+                      <span className="booking-add-icon" aria-hidden="true">
+                        {isSelected ? '−' : '+'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="booking-selection-status">Chưa có mẫu trang phục để chọn.</p>
+            )}
+            {data && mobilePicker !== 'closed' && (
+              <div className="booking-picker-mobile-actions">
+                {mobilePicker === 'preview' && data.length > 2 && (
+                  <Button
+                    variant="secondary"
+                    aria-controls="booking-costume-list"
+                    onClick={() => {
+                      setMobilePicker('all');
+                      requestAnimationFrame(() => {
+                        const list = costumeListRef.current;
+                        const nextCostume = list?.querySelector<HTMLButtonElement>(
+                          ':scope > button:nth-child(n + 3):enabled',
+                        );
+                        (nextCostume ?? list)?.focus();
+                      });
+                    }}
+                  >
+                    Xem tất cả {data.length} mẫu
+                  </Button>
+                )}
+                {lines.length > 0 && (
+                  <Button variant="quiet" onClick={focusRentalSelection}>
+                    Xem lịch và báo giá
+                  </Button>
+                )}
+              </div>
+            )}
           </aside>
         )}
-        <section className="booking-panel" ref={panelRef}>
+        <section
+          className="booking-panel"
+          ref={panelRef}
+          aria-labelledby="booking-step-heading"
+          tabIndex={step === 0 ? 0 : undefined}
+        >
           <div className="panel-intro">
-            <span className="step-number">0{step + 1}</span>
-            <div>
-              <p className="eyebrow">BƯỚC {step + 1} / 2</p>
-              <h2 ref={stepHeadingRef} tabIndex={-1} className="booking-step-heading">
-                {steps[step]}
-              </h2>
-            </div>
+            <h2
+              id="booking-step-heading"
+              ref={stepHeadingRef}
+              tabIndex={-1}
+              className="booking-step-heading"
+            >
+              {steps[step]}
+            </h2>
           </div>
           {error && (
             <Feedback
@@ -952,10 +978,6 @@ export function BookingPage({
                       }
                     />
                   </div>
-                  <p className="inline-note">
-                    <Icon name="pin" size={17} /> Nhận và trả cùng chi nhánh. Số ngày tính thuê theo
-                    chính sách trong báo giá.
-                  </p>
                   {Boolean(data?.length) && (
                     <>
                       <h3 className="booking-subheading">Bộ đã chọn · {totalQuantity}</h3>

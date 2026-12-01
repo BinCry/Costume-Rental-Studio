@@ -1099,10 +1099,7 @@ export function CatalogAdminPage({
                                   scenario={scenario}
                                 />
                               ) : (
-                                <Feedback tone="info" title="Lưu mẫu trước">
-                                  Sau khi mẫu được tạo trên máy chủ, bạn có thể quản lý phụ kiện và
-                                  số lượng đi kèm.
-                                </Feedback>
+                                <Feedback tone="info" title="Lưu mẫu để thêm phụ kiện" />
                               )
                             ) : (
                               <Field
@@ -1679,7 +1676,7 @@ export function EmployeesPage({
         realApiMode && creatingEmployee && saved.accountLinkedToExistingCustomer
           ? `Đã gắn hồ sơ nhân viên ${saved.employeeCode ?? saved.code} vào tài khoản khách hàng đã xác minh ${saved.email}. Tài khoản dùng chung một hồ sơ; hãy đăng xuất rồi đăng nhập lại để làm mới quyền và vào đúng khu vực.`
           : realApiMode && creatingEmployee && saved.accountStatus === 'PENDING'
-            ? `Đã tạo hồ sơ nhân viên ${saved.employeeCode ?? saved.code}. Tài khoản đang chờ kích hoạt: nhân viên đăng nhập bằng Google với đúng email ${saved.email}; hệ thống sẽ xác minh email và mở quyền đã phân công.`
+            ? `Đã tạo hồ sơ nhân viên ${saved.employeeCode ?? saved.code}. Dùng ${saved.email} để kích hoạt bằng Google.`
             : realApiMode
               ? 'Đã lưu hồ sơ nhân viên và các phân công vai trò theo chi nhánh trên hệ thống.'
               : 'Đã lưu nhân viên và phân công trong fixture.',
@@ -1734,13 +1731,11 @@ export function EmployeesPage({
         return (
           <div className="page">
             <PageHeading
-              eyebrow="QUẢN TRỊ / NHÂN SỰ"
               title="Nhân viên & phân công"
               action={
                 canManage ? (
                   <Button
                     variant="secondary"
-                    disabled={!!editing}
                     onClick={() => {
                       const code = realApiMode
                         ? `NV-${globalThis.crypto?.randomUUID?.().slice(0, 8).toUpperCase() ?? Date.now().toString(36).toUpperCase()}`
@@ -1938,7 +1933,12 @@ export function EmployeesPage({
                       ? 'Tạo nhân viên chờ kích hoạt'
                       : `Hồ sơ ${employeeDisplayCode(person)}`
                   }
-                  onClose={() => setDetailOpen(false)}
+                  onClose={() => {
+                    setDetailOpen(false);
+                    setCreatingEmployee(false);
+                    setEditing(undefined);
+                    setIssue('');
+                  }}
                 >
                   <div
                     tabIndex={0}
@@ -1965,9 +1965,8 @@ export function EmployeesPage({
                           />
                           {realApiMode && creatingEmployee && (
                             <p className="field-hint">
-                              Nếu email đã thuộc tài khoản khách hàng đang hoạt động và đã xác minh,
-                              hồ sơ nhân viên sẽ được gắn vào chính tài khoản đó. Email mới sẽ chờ
-                              nhân viên đăng nhập bằng Google để kích hoạt.
+                              Dùng email Google của nhân viên. Nếu email đã có tài khoản khách được
+                              xác minh, hồ sơ nhân viên sẽ gắn vào tài khoản đó.
                             </p>
                           )}
                           <SelectField
@@ -1987,13 +1986,13 @@ export function EmployeesPage({
                               </option>
                             ))}
                           </SelectField>
-                          {realApiMode && (
-                            <p className="field-hint">
-                              {person.accountStatus === 'PENDING'
-                                ? 'Tài khoản đang chờ kích hoạt. Nhân viên cần đăng nhập bằng Google với đúng email đã đăng ký; hệ thống sẽ xác minh email rồi mở quyền đã phân công.'
-                                : 'Trạng thái đăng nhập do luồng xác thực quản lý; màn hình này chỉ cập nhật hồ sơ và trạng thái làm việc.'}
-                            </p>
-                          )}
+                          {realApiMode &&
+                            !creatingEmployee &&
+                            person.accountStatus === 'PENDING' && (
+                              <p className="field-hint">
+                                Nhân viên dùng email đã đăng ký để kích hoạt bằng Google.
+                              </p>
+                            )}
                           <SelectField
                             label="Trạng thái làm việc"
                             value={person.employmentStatus}
@@ -2463,7 +2462,7 @@ export function RolesPage({
         const groups = ['Đơn thuê', 'Giao / trả', 'Thanh toán', 'Kho', 'CRM', 'Quản trị'];
         return (
           <div className="page">
-            <PageHeading eyebrow="QUẢN TRỊ / PHÂN QUYỀN" title="Quyền theo vai trò" />
+            <PageHeading title="Quyền theo vai trò" />
             <div className="admin-table-workspace role-admin-workspace">
               <Panel title="Vai trò">
                 <div
@@ -2540,9 +2539,8 @@ export function RolesPage({
                   >
                     <Panel title={role.name}>
                       <p className="muted">
-                        Quyền được chọn áp dụng cho vai trò này. Phân công vai trò cho nhân viên
-                        theo chi nhánh ở màn hình nhân sự. Giao, nhận và trả đồ dùng quyền quản lý
-                        đơn thuê theo chi nhánh.
+                        Phân công vai trò theo chi nhánh ở màn Nhân viên. Quyền quản lý đơn tại chi
+                        nhánh bao gồm giao và nhận trả đồ.
                       </p>
                       <KeyFacts
                         rows={[
@@ -2608,8 +2606,7 @@ export function RolesPage({
                         tone="warning"
                         title="Vai trò quản trị sắp mất quyền sửa phân quyền"
                       >
-                        Backend cần bảo vệ quản trị viên cuối cùng trước khi cho phép lưu thay đổi
-                        này.
+                        Cần giữ ít nhất một quản trị viên có quyền sửa phân quyền.
                       </Feedback>
                     )}
                     {changed && (
@@ -3055,7 +3052,7 @@ export function PoliciesPage({
                               type="number"
                               min="1"
                               step="1"
-                              label="SLA hoàn tiền (ngày làm việc)"
+                              label="Thời hạn hoàn tiền (ngày làm việc)"
                               value={draft.refundSlaBusinessDays ?? ''}
                               onChange={(e) =>
                                 setDraft({
@@ -3064,7 +3061,7 @@ export function PoliciesPage({
                                     e.target.value === '' ? null : Number(e.target.value),
                                 })
                               }
-                              hint="Để trống nếu chưa công bố SLA hoàn tiền."
+                              hint="Để trống nếu chưa có thời hạn hoàn tiền."
                             />
                             <Field
                               type="number"

@@ -44,6 +44,7 @@ interface ApiModel {
   description?: string | null;
   material?: string | null;
   category?: { name?: string | null } | null;
+  rentalCount?: number;
   reviewSummary?: { average: number; count: number };
   media?: { mediaUrl?: string | null; altText?: string | null }[];
 }
@@ -1096,6 +1097,7 @@ export async function listCatalog(): Promise<CatalogItem[]> {
     imagePosition: group.imageUrl ? 'center' : 'missing',
     imageUrl: group.imageUrl,
     imageAlt: group.imageAlt,
+    rentalCount: group.model?.rentalCount,
     reviewSummary: group.model?.reviewSummary,
     apiVariants: group.variants.map((variant) => ({
       id: variant.id,
@@ -1597,7 +1599,9 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
   return mapWithConcurrency(orders, 5, async (order) => {
     let availableUnits: AvailableOrderUnit[] = [];
     let availabilityError: string | undefined;
-    if (loadPendingAvailability && order.status === 'PENDING_CONFIRMATION') {
+    const pending = order.status === 'PENDING_CONFIRMATION';
+    const pickupExpired = pending && Date.parse(order.plannedStartAt) <= Date.now();
+    if (loadPendingAvailability && pending && !pickupExpired) {
       try {
         availableUnits = await availableForOrder(order);
       } catch (error) {
@@ -1608,6 +1612,7 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
       }
     }
     const mapped = enrichOrder(order, availableUnits);
+    if (pickupExpired) mapped.pickupExpired = true;
     if (availabilityError) mapped.availabilityError = availabilityError;
     return mapped;
   });

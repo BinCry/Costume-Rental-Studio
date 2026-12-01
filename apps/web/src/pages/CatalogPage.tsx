@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type TransitionEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type TransitionEvent,
+} from 'react';
 import type { Navigate } from '../App';
+import { CatalogPreviewGrid } from '../components/CatalogPreviewGrid';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
   Button,
@@ -28,9 +36,48 @@ import { rentalPeriodIssues } from '../utils/rental-period';
 import { checkCatalogAvailability, type CatalogAvailability } from './catalogAvailability';
 
 const loadCatalog = (scenario: DemoScenario) => fixtureAdapter.listCatalog(scenario);
-type CatalogSort = 'default' | 'price-asc' | 'price-desc' | 'name';
+const catalogPageSize = 12;
+type CatalogSort = 'default' | 'rating' | 'price-asc' | 'price-desc' | 'name';
 function catalogSortFromUrl(value: string | null): CatalogSort {
-  return value === 'price-asc' || value === 'price-desc' || value === 'name' ? value : 'default';
+  return value === 'rating' || value === 'price-asc' || value === 'price-desc' || value === 'name'
+    ? value
+    : 'default';
+}
+
+function catalogOptionsFromUrl(params: URLSearchParams) {
+  const page = Number(params.get('page'));
+  return {
+    branchSelection: params.get('branch')?.trim() ?? '',
+    pickup: params.get('pickup') ?? '',
+    returnAt: params.get('returnAt') ?? '',
+    category: params.get('category') ?? 'Tất cả',
+    size: params.get('size') ?? 'Tất cả',
+    color: params.get('color') ?? 'Tất cả',
+    search: params.get('search') ?? '',
+    sort: catalogSortFromUrl(params.get('sort')),
+    availabilityOnly: params.get('available') === '1',
+    page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
+  };
+}
+
+type CatalogOptions = ReturnType<typeof catalogOptionsFromUrl>;
+
+function compareCatalogItems(first: CatalogItem, second: CatalogItem, sort: CatalogSort) {
+  let difference = 0;
+  if (sort === 'default' || sort === 'rating') {
+    const byRentalCount = (second.rentalCount ?? 0) - (first.rentalCount ?? 0);
+    const byRating =
+      (second.reviewSummary?.average ?? 0) - (first.reviewSummary?.average ?? 0) ||
+      (second.reviewSummary?.count ?? 0) - (first.reviewSummary?.count ?? 0);
+    difference = sort === 'rating' ? byRating || byRentalCount : byRentalCount || byRating;
+  } else if (sort === 'price-asc') {
+    difference = first.priceFrom - second.priceFrom;
+  } else if (sort === 'price-desc') {
+    difference = second.priceFrom - first.priceFrom;
+  }
+  return (
+    difference || first.name.localeCompare(second.name, 'vi') || first.id.localeCompare(second.id)
+  );
 }
 
 interface AvailabilitySnapshot {
@@ -261,6 +308,8 @@ function CostumeCard({
         ? 'Còn theo kỳ chọn'
         : 'Không còn theo kỳ chọn'
       : undefined;
+  const review = item.reviewSummary;
+  const rentalCount = item.rentalCount ?? 0;
   return (
     <article className="costume-card">
       <div
@@ -283,15 +332,23 @@ function CostumeCard({
             <h3>{item.name}</h3>
           </div>
         </div>
-        {item.reviewSummary && item.reviewSummary.count > 0 ? (
-          <p
-            className="catalog-rating"
-            aria-label={`${item.reviewSummary.average.toFixed(1)} trên 5 sao, ${item.reviewSummary.count} đánh giá`}
-          >
-            <span aria-hidden="true">★</span>{' '}
-            <strong>{item.reviewSummary.average.toFixed(1)}</strong>
-            <span>({item.reviewSummary.count} đánh giá)</span>
-          </p>
+        {review?.count || rentalCount ? (
+          <div className="catalog-metrics">
+            {review && review.count > 0 && (
+              <p
+                className="catalog-rating"
+                aria-label={`${review.average.toFixed(1)} trên 5 sao, ${review.count} đánh giá`}
+              >
+                <span aria-hidden="true">★</span> <strong>{review.average.toFixed(1)}</strong>
+                <span>({review.count} đánh giá)</span>
+              </p>
+            )}
+            {rentalCount > 0 && (
+              <span className="catalog-rental-count">
+                {rentalCount.toLocaleString('vi-VN')} lượt thuê
+              </span>
+            )}
+          </div>
         ) : null}
         {item.description.trim() && <p className="costume-description">{item.description}</p>}
         <p className="costume-variant">
@@ -353,7 +410,6 @@ export function CatalogPage({
   go: Navigate;
   initialContext: URLSearchParams;
 }) {
-  const requestedBranch = initialContext.get('branch');
   const apiMode = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
   const {
     options: branchOptions,
@@ -362,28 +418,35 @@ export function CatalogPage({
     error: branchOptionsError,
     retry: retryBranches,
   } = useBranchOptions();
-  const [branchSelection, setBranchSelection] = useState(() =>
-    requestedBranch?.trim() ? requestedBranch : apiMode ? '' : branches[0],
-  );
+  const [editedOptions, setEditedOptions] = useState<{
+    context: URLSearchParams;
+    values: CatalogOptions;
+  }>();
+  const options =
+    editedOptions?.context === initialContext
+      ? editedOptions.values
+      : catalogOptionsFromUrl(initialContext);
+  const {
+    branchSelection,
+    pickup,
+    returnAt,
+    category,
+    size,
+    color,
+    search,
+    sort,
+    availabilityOnly,
+  } = options;
   const branch = branchOptions.includes(branchSelection)
     ? branchSelection
-    : (branchOptions[0] ?? (apiMode ? '' : branchSelection));
-  const [pickup, setPickup] = useState(initialContext.get('pickup') ?? '');
-  const [returnAt, setReturnAt] = useState(initialContext.get('returnAt') ?? '');
-  const [category, setCategory] = useState(initialContext.get('category') ?? 'Tất cả');
-  const [size, setSize] = useState(initialContext.get('size') ?? 'Tất cả');
-  const [color, setColor] = useState(initialContext.get('color') ?? 'Tất cả');
-  const [search, setSearch] = useState(initialContext.get('search') ?? '');
-  const [sort, setSort] = useState<CatalogSort>(() =>
-    catalogSortFromUrl(initialContext.get('sort')),
-  );
-  const [availabilityOnly, setAvailabilityOnly] = useState(initialContext.get('available') === '1');
+    : (branchOptions[0] ?? (apiMode ? '' : branchSelection || branches[0]));
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const normalizedSearch = search.trim().toLocaleLowerCase('vi');
   const [filterOpen, setFilterOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [apiAvailability, setApiAvailability] = useState<AvailabilitySnapshot>();
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
+  const catalogHeadingRef = useRef<HTMLHeadingElement>(null);
   const previewRef = useRef<HTMLElement>(null);
   const previewTriggerRef = useRef<HTMLButtonElement>(null);
   const { loading, data, error, retry } = useFixtureResource(scenario, loadCatalog);
@@ -396,40 +459,13 @@ export function CatalogPage({
       window.clearInterval(interval);
     };
   }, []);
-  const context: Record<string, string> = { branch };
-  if (pickup) context.pickup = pickup;
-  if (returnAt) context.returnAt = returnAt;
-  if (category !== 'Tất cả') context.category = category;
-  if (size !== 'Tất cả') context.size = size;
-  if (color !== 'Tất cả') context.color = color;
-  if (search.trim()) context.search = search.trim();
-  if (sort !== 'default') context.sort = sort;
-  if (availabilityOnly) context.available = '1';
   useEffect(() => {
-    if (window.location.pathname !== '/') return;
-    const params = new URLSearchParams();
-    if (branch && branch !== branches[0]) params.set('branch', branch);
-    if (pickup) params.set('pickup', pickup);
-    if (returnAt) params.set('returnAt', returnAt);
-    if (category !== 'Tất cả') params.set('category', category);
-    if (size !== 'Tất cả') params.set('size', size);
-    if (color !== 'Tất cả') params.set('color', color);
-    if (normalizedSearch) params.set('search', search.trim());
-    if (sort !== 'default') params.set('sort', sort);
-    if (availabilityOnly) params.set('available', '1');
-    window.history.replaceState(null, '', `/${params.toString() ? `?${params}` : ''}`);
-  }, [
-    branch,
-    pickup,
-    returnAt,
-    category,
-    size,
-    color,
-    search,
-    normalizedSearch,
-    sort,
-    availabilityOnly,
-  ]);
+    if (catalogOptionsFromUrl(initialContext).page === 1) return;
+    const frame = window.requestAnimationFrame(() =>
+      catalogHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' }),
+    );
+    return () => window.cancelAnimationFrame(frame);
+  }, [initialContext]);
   const periodSelected = !!pickup && !!returnAt;
   const { pickupIssue, returnIssue } = rentalPeriodIssues(pickup, returnAt);
   const dateRangeIssue = pickupIssue ?? returnIssue;
@@ -498,34 +534,21 @@ export function CatalogPage({
   ].sort();
   const sizeOptions = [...new Set((data ?? []).flatMap((item) => item.sizes))].sort();
   const colorOptions = [...new Set((data ?? []).flatMap((item) => item.colors))].sort();
-  const filteredByControls = (data ?? []).filter(
-    (item) =>
-      (category === 'Tất cả' || item.category === category) &&
-      (item.apiVariants?.length
-        ? item.apiVariants.some(
-            (variant) =>
-              (size === 'Tất cả' || variant.size === size) &&
-              (color === 'Tất cả' || variant.color === color),
-          )
-        : (size === 'Tất cả' || item.sizes.includes(size)) &&
-          (color === 'Tất cả' || item.colors.includes(color))) &&
-      item.name.toLocaleLowerCase('vi').includes(normalizedSearch),
-  );
-  if (sort !== 'default') {
-    filteredByControls.sort((first, second) => {
-      const difference =
-        sort === 'name'
-          ? first.name.localeCompare(second.name, 'vi')
-          : sort === 'price-desc'
-            ? second.priceFrom - first.priceFrom
-            : first.priceFrom - second.priceFrom;
-      return (
-        difference ||
-        first.name.localeCompare(second.name, 'vi') ||
-        first.id.localeCompare(second.id)
-      );
-    });
-  }
+  const filteredByControls = (data ?? [])
+    .filter(
+      (item) =>
+        (category === 'Tất cả' || item.category === category) &&
+        (item.apiVariants?.length
+          ? item.apiVariants.some(
+              (variant) =>
+                (size === 'Tất cả' || variant.size === size) &&
+                (color === 'Tất cả' || variant.color === color),
+            )
+          : (size === 'Tất cả' || item.sizes.includes(size)) &&
+            (color === 'Tất cả' || item.colors.includes(color))) &&
+        item.name.toLocaleLowerCase('vi').includes(normalizedSearch),
+    )
+    .sort((first, second) => compareCatalogItems(first, second, sort));
   const availabilitySearchReady = apiMode
     ? Boolean(branch && periodSelected && !dateRangeIssue)
     : fixtureAvailabilityKnown;
@@ -557,6 +580,43 @@ export function CatalogPage({
         : filteredByControls.filter(
             (item) => item.availableAtFixturePeriod && scenario !== 'conflict',
           );
+  const pageCount = Math.max(1, Math.ceil(filtered.length / catalogPageSize));
+  const currentPage = Math.min(options.page, pageCount);
+  const pageItems = filtered.slice(
+    (currentPage - 1) * catalogPageSize,
+    currentPage * catalogPageSize,
+  );
+  const resultsReady =
+    !loading &&
+    !error &&
+    !availabilityResultsLoading &&
+    !availabilityResultsFailed &&
+    (!availabilityOnly || (branchOptionsReady && !branchOptionsError));
+  const pageInContext = resultsReady ? currentPage : options.page;
+  const context: Record<string, string> = { branch: branch || branchSelection };
+  if (pickup) context.pickup = pickup;
+  if (returnAt) context.returnAt = returnAt;
+  if (category !== 'Tất cả') context.category = category;
+  if (size !== 'Tất cả') context.size = size;
+  if (color !== 'Tất cả') context.color = color;
+  if (search.trim()) context.search = search.trim();
+  if (sort !== 'default') context.sort = sort;
+  if (availabilityOnly) context.available = '1';
+  if (pageInContext > 1) context.page = String(pageInContext);
+  const urlParams = new URLSearchParams(context);
+  if (!context.branch || context.branch === branches[0]) urlParams.delete('branch');
+  const catalogQuery = urlParams.toString();
+  useEffect(() => {
+    if (window.location.pathname !== '/') return;
+    const currentQuery = catalogQuery ? `?${catalogQuery}` : '';
+    if (window.location.search !== currentQuery) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `/${currentQuery}${window.location.hash}`,
+      );
+    }
+  }, [catalogQuery]);
   const catalogCountLabel = loading
     ? 'Đang tải mẫu…'
     : availabilityOnly
@@ -568,11 +628,43 @@ export function CatalogPage({
       : `${filtered.length} mẫu trang phục`;
   const hasActiveFilters =
     category !== 'Tất cả' || size !== 'Tất cả' || color !== 'Tất cả' || Boolean(search.trim());
-  const reset = () => {
-    setCategory('Tất cả');
-    setSize('Tất cả');
-    setColor('Tất cả');
-    setSearch('');
+  const changeOptions = (changes: Partial<Omit<CatalogOptions, 'page'>>) => {
+    setEditedOptions({ context: initialContext, values: { ...options, ...changes, page: 1 } });
+    setSelectedItem(null);
+  };
+  const reset = () =>
+    changeOptions({ category: 'Tất cả', size: 'Tất cả', color: 'Tất cả', search: '' });
+  const changePage = (event: MouseEvent<HTMLAnchorElement>, page: number) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    event.preventDefault();
+    window.history.pushState(null, '', event.currentTarget.href);
+    setEditedOptions({ context: initialContext, values: { ...options, page } });
+    setSelectedItem(null);
+    catalogHeadingRef.current?.focus({ preventScroll: true });
+    catalogHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+  const pageLink = (page: number, label: string, rel: 'prev' | 'next') => {
+    if (page < 1 || page > pageCount) {
+      return (
+        <Button variant="secondary" disabled>
+          {label}
+        </Button>
+      );
+    }
+    const params = new URLSearchParams(catalogQuery);
+    if (page > 1) params.set('page', String(page));
+    else params.delete('page');
+    return (
+      <a
+        className="button button-secondary"
+        href={`/${params.size ? `?${params}` : ''}#bo-suu-tap`}
+        rel={rel}
+        onClick={(event) => changePage(event, page)}
+      >
+        {label}
+      </a>
+    );
   };
   const openPreview = (item: CatalogItem, trigger: HTMLButtonElement) => {
     previewTriggerRef.current = trigger;
@@ -590,7 +682,7 @@ export function CatalogPage({
     });
   };
   const beginAvailabilitySearch = () => {
-    setAvailabilityOnly(true);
+    changeOptions({ availabilityOnly: true });
     const filters = document.getElementById('availability-filters');
     filters?.scrollIntoView({
       behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -602,7 +694,7 @@ export function CatalogPage({
       filters?.querySelector<HTMLSelectElement>('select')?.focus({ preventScroll: true }),
     );
   };
-  const toggleAvailabilityOnly = () => setAvailabilityOnly((current) => !current);
+  const toggleAvailabilityOnly = () => changeOptions({ availabilityOnly: !availabilityOnly });
   return (
     <div className="page catalog-page">
       <section className="catalog-hero">
@@ -616,7 +708,12 @@ export function CatalogPage({
             <a
               className="button button-primary"
               href="#bo-suu-tap"
-              onClick={() => setAvailabilityOnly(false)}
+              onClick={(event) => {
+                if (!availabilityOnly) return;
+                event.preventDefault();
+                changeOptions({ availabilityOnly: false });
+                catalogHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+              }}
             >
               Xem bộ sưu tập <Icon name="arrow" size={18} />
             </a>
@@ -650,7 +747,7 @@ export function CatalogPage({
             label="Chi nhánh"
             value={branch}
             disabled={!branchOptionsReady || branchOptions.length === 0}
-            onChange={(event) => setBranchSelection(event.target.value)}
+            onChange={(event) => changeOptions({ branchSelection: event.target.value })}
           >
             {branchOptions.length === 0 && (
               <option value="">
@@ -668,20 +765,22 @@ export function CatalogPage({
           value={pickup}
           min={currentTime > 0 ? minimumRentalDateTime(currentTime) : undefined}
           error={pickupIssue}
-          onChange={setPickup}
+          onChange={(value) => changeOptions({ pickup: value })}
         />
         <DateTimeField
           label="Trả đồ"
           value={returnAt}
           min={currentTime > 0 ? minimumRentalReturnDateTime(pickup, currentTime) : undefined}
-          onChange={setReturnAt}
+          onChange={(value) => changeOptions({ returnAt: value })}
           error={returnIssue}
         />
       </section>
-      <section id="bo-suu-tap" className="catalog-section">
+      <section id="bo-suu-tap" className="catalog-section" aria-labelledby="catalog-heading">
         <div className="section-heading">
           <div>
-            <h2>Bộ sưu tập trang phục</h2>
+            <h2 id="catalog-heading" ref={catalogHeadingRef} tabIndex={-1}>
+              Bộ sưu tập trang phục
+            </h2>
           </div>
           <div className="catalog-heading-actions">
             <Button
@@ -718,71 +817,72 @@ export function CatalogPage({
           </Feedback>
         )}
         <div className="catalog-layout">
-          <aside
-            id="catalog-filters"
-            className={`catalog-filters ${filterOpen ? 'open' : ''}`}
-            aria-label="Bộ lọc trang phục"
-          >
-            <div className="filter-heading">
-              <h3>Bộ lọc</h3>
-            </div>
-            <SelectField
-              label="Loại trang phục"
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
+          <div className="catalog-controls">
+            <Field
+              label="Tìm trang phục"
+              type="search"
+              placeholder="Tên mẫu trang phục"
+              value={search}
+              onChange={(event) => changeOptions({ search: event.target.value })}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              className="filter-toggle"
+              aria-expanded={filterOpen}
+              aria-controls="catalog-filters"
+              onClick={() => setFilterOpen((open) => !open)}
             >
-              {['Tất cả', ...categoryOptions].map((entry) => (
-                <option key={entry}>{entry}</option>
-              ))}
-            </SelectField>
-            <SelectField
-              label="Kích cỡ"
-              value={size}
-              onChange={(event) => setSize(event.target.value)}
+              <Icon name="filter" size={18} /> Bộ lọc
+            </Button>
+            <div
+              id="catalog-filters"
+              className={`catalog-filters${filterOpen ? 'open' : ''}`}
+              role="group"
+              aria-label="Bộ lọc trang phục"
             >
-              {['Tất cả', ...sizeOptions].map((entry) => (
-                <option key={entry}>{entry}</option>
-              ))}
-            </SelectField>
-            <SelectField
-              label="Màu sắc"
-              value={color}
-              onChange={(event) => setColor(event.target.value)}
-            >
-              {['Tất cả', ...colorOptions].map((entry) => (
-                <option key={entry}>{entry}</option>
-              ))}
-            </SelectField>
-          </aside>
-          <div className="catalog-results">
-            <div className="catalog-controls">
-              <Field
-                label="Tìm trang phục"
-                type="search"
-                placeholder="Tên mẫu trang phục"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
               <SelectField
-                label="Sắp xếp"
-                value={sort}
-                onChange={(event) => setSort(event.target.value as CatalogSort)}
+                label="Loại trang phục"
+                value={category}
+                onChange={(event) => changeOptions({ category: event.target.value })}
               >
-                <option value="default">Mặc định</option>
-                <option value="price-asc">Giá thấp trước</option>
-                <option value="price-desc">Giá cao trước</option>
-                <option value="name">Tên A–Z</option>
+                {['Tất cả', ...categoryOptions].map((entry) => (
+                  <option key={entry}>{entry}</option>
+                ))}
               </SelectField>
-              <Button
-                variant="secondary"
-                className="filter-toggle"
-                aria-expanded={filterOpen}
-                aria-controls="catalog-filters"
-                onClick={() => setFilterOpen(!filterOpen)}
+              <SelectField
+                label="Kích cỡ"
+                value={size}
+                onChange={(event) => changeOptions({ size: event.target.value })}
               >
-                <Icon name="filter" size={18} /> Bộ lọc
-              </Button>
+                {['Tất cả', ...sizeOptions].map((entry) => (
+                  <option key={entry}>{entry}</option>
+                ))}
+              </SelectField>
+              <SelectField
+                label="Màu sắc"
+                value={color}
+                onChange={(event) => changeOptions({ color: event.target.value })}
+              >
+                {['Tất cả', ...colorOptions].map((entry) => (
+                  <option key={entry}>{entry}</option>
+                ))}
+              </SelectField>
             </div>
+            <SelectField
+              className="catalog-sort"
+              label="Sắp xếp"
+              value={sort}
+              onChange={(event) => changeOptions({ sort: catalogSortFromUrl(event.target.value) })}
+            >
+              <option value="default">Thuê nhiều nhất</option>
+              <option value="rating">Đánh giá cao nhất</option>
+              <option value="price-asc">Giá thấp trước</option>
+              <option value="price-desc">Giá cao trước</option>
+              <option value="name">Tên A–Z</option>
+            </SelectField>
+          </div>
+          <div className="catalog-results">
             <div className="result-toolbar">
               <span className="catalog-mobile-count" role="status" aria-live="polite">
                 {catalogCountLabel}
@@ -796,10 +896,7 @@ export function CatalogPage({
                   <button
                     type="button"
                     className="chip chip-filter"
-                    onClick={() => {
-                      setPickup('');
-                      setReturnAt('');
-                    }}
+                    onClick={() => changeOptions({ pickup: '', returnAt: '' })}
                     aria-label="Xóa kỳ thuê đã chọn"
                   >
                     <Icon name="calendar" size={15} />
@@ -818,7 +915,7 @@ export function CatalogPage({
                   <button
                     type="button"
                     className="chip chip-filter"
-                    onClick={() => setCategory('Tất cả')}
+                    onClick={() => changeOptions({ category: 'Tất cả' })}
                     aria-label={`Xóa lọc loại ${category}`}
                   >
                     Loại: {category} <span aria-hidden="true">×</span>
@@ -828,7 +925,7 @@ export function CatalogPage({
                   <button
                     type="button"
                     className="chip chip-filter"
-                    onClick={() => setSize('Tất cả')}
+                    onClick={() => changeOptions({ size: 'Tất cả' })}
                     aria-label={`Xóa lọc kích cỡ ${size}`}
                   >
                     Size: {size} <span aria-hidden="true">×</span>
@@ -838,7 +935,7 @@ export function CatalogPage({
                   <button
                     type="button"
                     className="chip chip-filter"
-                    onClick={() => setColor('Tất cả')}
+                    onClick={() => changeOptions({ color: 'Tất cả' })}
                     aria-label={`Xóa lọc màu ${color}`}
                   >
                     Màu: {color} <span aria-hidden="true">×</span>
@@ -848,7 +945,7 @@ export function CatalogPage({
                   <button
                     type="button"
                     className="chip chip-filter"
-                    onClick={() => setSearch('')}
+                    onClick={() => changeOptions({ search: '' })}
                     aria-label={`Xóa từ khóa ${search}`}
                   >
                     Tìm: {search} <span aria-hidden="true">×</span>
@@ -864,7 +961,7 @@ export function CatalogPage({
             {selectedItem &&
               !loading &&
               !error &&
-              data?.some((entry) => entry.id === selectedItem.id) && (
+              pageItems.some((entry) => entry.id === selectedItem.id) && (
                 <section
                   ref={previewRef}
                   className="catalog-preview"
@@ -1006,11 +1103,9 @@ export function CatalogPage({
                   {periodSelected && (
                     <Button
                       variant="quiet"
-                      onClick={() => {
-                        setPickup('');
-                        setReturnAt('');
-                        if (availabilityOnly) setAvailabilityOnly(false);
-                      }}
+                      onClick={() =>
+                        changeOptions({ pickup: '', returnAt: '', availabilityOnly: false })
+                      }
                     >
                       Đổi ngày
                     </Button>
@@ -1019,30 +1114,41 @@ export function CatalogPage({
               </EmptyState>
             ) : (
               !error && (
-                <div className="catalog-grid">
-                  {filtered.map((item) => (
-                    <CostumeCard
-                      key={item.id}
-                      item={item}
-                      periodSelected={periodSelected}
-                      fixtureAvailabilityKnown={fixtureAvailabilityKnown}
-                      conflict={scenario === 'conflict'}
-                      availabilityOverride={
-                        currentApiAvailability[item.id] === 'available'
-                          ? true
-                          : currentApiAvailability[item.id] === 'unavailable'
-                            ? false
-                            : undefined
-                      }
-                      availabilityState={
-                        apiMode && periodSelected ? currentApiAvailability[item.id] : undefined
-                      }
-                      availableVariants={currentAvailableVariants[item.id]}
-                      onRetry={() => setAvailabilityRetry((value) => value + 1)}
-                      onView={(trigger) => openPreview(item, trigger)}
-                    />
-                  ))}
-                </div>
+                <>
+                  <CatalogPreviewGrid key={currentPage}>
+                    {pageItems.map((item) => (
+                      <CostumeCard
+                        key={item.id}
+                        item={item}
+                        periodSelected={periodSelected}
+                        fixtureAvailabilityKnown={fixtureAvailabilityKnown}
+                        conflict={scenario === 'conflict'}
+                        availabilityOverride={
+                          currentApiAvailability[item.id] === 'available'
+                            ? true
+                            : currentApiAvailability[item.id] === 'unavailable'
+                              ? false
+                              : undefined
+                        }
+                        availabilityState={
+                          apiMode && periodSelected ? currentApiAvailability[item.id] : undefined
+                        }
+                        availableVariants={currentAvailableVariants[item.id]}
+                        onRetry={() => setAvailabilityRetry((value) => value + 1)}
+                        onView={(trigger) => openPreview(item, trigger)}
+                      />
+                    ))}
+                  </CatalogPreviewGrid>
+                  {pageCount > 1 && (
+                    <nav className="catalog-pagination" aria-label="Phân trang bộ sưu tập">
+                      {pageLink(currentPage - 1, 'Trước', 'prev')}
+                      <span aria-current="page" aria-live="polite">
+                        Trang {currentPage} / {pageCount}
+                      </span>
+                      {pageLink(currentPage + 1, 'Tiếp', 'next')}
+                    </nav>
+                  )}
+                </>
               )
             )}
           </div>

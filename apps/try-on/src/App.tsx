@@ -1036,7 +1036,7 @@ export default function App() {
           aria-label="Điều hướng Studio"
         >
           <a ref={firstMobileNavLinkRef} href="/" onClick={() => setMobileMenuOpen(false)}>
-            Khám phá
+            Trang chủ
           </a>
           <a
             className="active"

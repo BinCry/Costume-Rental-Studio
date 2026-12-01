@@ -86,11 +86,6 @@ function SocialIcon({ network }: { network: SocialNetwork }) {
 }
 
 export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps) {
-  const activeSocialNetworks = socialNetworks.flatMap(({ name, url }) => {
-    const safeUrl = safeSocialUrl(name, url);
-    return safeUrl ? [{ name, url: safeUrl }] : [];
-  });
-
   if (compact) {
     return (
       <footer className="site-footer site-footer-compact">
@@ -135,17 +130,26 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
           )}
         </section>
 
-        {activeSocialNetworks.length > 0 && (
-          <section className="site-footer-social" aria-labelledby="site-footer-social-title">
-            <h2 id="site-footer-social-title">Kết nối với Studio</h2>
-            <ul>
-              {activeSocialNetworks.map(({ name, url }) => (
+        <section className="site-footer-social" aria-labelledby="site-footer-social-title">
+          <h2 id="site-footer-social-title">Kết nối với Studio</h2>
+          <ul>
+            {socialNetworks.map(({ name, url }) => {
+              const href = safeSocialUrl(name, url);
+              const className = [
+                'site-footer-social-link',
+                `site-footer-social-link-${name.toLowerCase()}`,
+                !href && 'site-footer-social-pending',
+              ]
+                .filter(Boolean)
+                .join(' ');
+              return (
                 <li key={name}>
                   <a
-                    className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    className={className}
+                    href={href}
+                    target={href ? '_blank' : undefined}
+                    rel={href ? 'noopener noreferrer' : undefined}
+                    aria-disabled={href ? undefined : true}
                   >
                     <span className="site-footer-social-icon" aria-hidden="true">
                       <SocialIcon network={name} />
@@ -153,10 +157,10 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
                     {name}
                   </a>
                 </li>
-              ))}
-            </ul>
-          </section>
-        )}
+              );
+            })}
+          </ul>
+        </section>
       </div>
       <div className="site-footer-bottom">
         <span>© {new Date().getFullYear()} Studio Trang Phục</span>

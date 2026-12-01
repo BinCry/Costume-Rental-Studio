@@ -546,11 +546,11 @@ export function InventoryPage({
     >
       {(units) => {
         const lookupScannedBarcode = (event: KeyboardEvent<HTMLInputElement>) => {
-          if (event.key !== 'Enter') return;
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
           const code = search.trim().toUpperCase();
           if (!code) return;
 
-          const exactBarcode = units.some((unit) => unit.barcode.toUpperCase() === code);
+          const unit = units.find((unit) => unit.barcode.toUpperCase() === code);
           const modelMatch = units.some(
             (unit) =>
               unit.branch === branch &&
@@ -560,28 +560,17 @@ export function InventoryPage({
           );
           const barcodeLike =
             /^[A-Z0-9][A-Z0-9._/-]{2,49}$/i.test(code) && /[0-9_-]/.test(code);
-          if (!exactBarcode && (!barcodeLike || modelMatch)) return;
+          if (!unit && (!barcodeLike || modelMatch)) return;
 
           event.preventDefault();
           setBarcodeIssue('');
-          if (!exactBarcode) {
+          if (unit?.branch !== branch) {
             setBarcodeIssue('Không tìm thấy barcode này trong kho. Kiểm tra mã hoặc chi nhánh.');
             return;
           }
-          void studioAdapter
-            .barcode(code, branch, scenario)
-            .then((unit) => {
-              if (unit.branch !== branch) {
-                setBarcodeIssue(`Barcode ${code} thuộc ${unit.branch}, không thuộc chi nhánh đang mở.`);
-                return;
-              }
-              setSearch(code);
-              setFilter('Tất cả');
-              selectUnit(unit);
-            })
-            .catch((error) => {
-              setBarcodeIssue(error instanceof Error ? error.message : 'Không tìm thấy barcode.');
-            });
+          setSearch(code);
+          setFilter('Tất cả');
+          selectUnit(unit);
         };
         const visible = units.filter(
           (u) =>
@@ -657,7 +646,7 @@ export function InventoryPage({
                     </SelectField>
                   </FilterBar>
                   <p className="field-hint">
-                    Quét barcode rồi nhấn Enter để mở chi tiết; gõ tên mẫu để lọc danh sách.
+                    Nhấn Enter sau khi quét mã để mở chi tiết.
                   </p>
                   <InlineIssue text={barcodeIssue} />
                 </Panel>
@@ -1608,12 +1597,17 @@ export function TransfersPage({
                         }
                         onChange={setTo}
                       />
-                      <Field
-                        label="Barcode bộ sẵn sàng"
-                        value={unitCode}
-                        onChange={(e) => setUnitCode(e.target.value.toUpperCase())}
-                      />
                     </div>
+                    <TextAreaField
+                      label="Barcode bộ sẵn sàng"
+                      rows={3}
+                      hint="Quét hoặc nhập mỗi barcode một dòng."
+                      value={unitCode}
+                      onChange={(e) => {
+                        setUnitCode(e.target.value.toUpperCase());
+                        setIssue('');
+                      }}
+                    />
                     <TextAreaField
                       label="Lý do điều chuyển"
                       value={note}
@@ -1633,8 +1627,17 @@ export function TransfersPage({
                         (realApiMode && (!branchesReady || branchesError || !destinationBranch))
                       }
                       onClick={() => {
-                        if (!unitCode.trim()) {
+                        const barcodes = unitCode.split('\n').map((code) => code.trim()).filter(Boolean);
+                        if (!barcodes.length) {
                           setIssue('Nhập barcode bộ cần điều chuyển.');
+                          return;
+                        }
+                        if (new Set(barcodes).size !== barcodes.length) {
+                          setIssue('Mỗi barcode chỉ được xuất hiện một lần.');
+                          return;
+                        }
+                        if (barcodes.length > 100) {
+                          setIssue('Mỗi phiếu điều chuyển tối đa 100 bộ.');
                           return;
                         }
                         if (
@@ -1650,7 +1653,7 @@ export function TransfersPage({
                           from: sourceBranch,
                           to: destinationBranch,
                           status: 'REQUESTED',
-                          units: [{ barcode: unitCode.trim() }],
+                          units: barcodes.map((barcode) => ({ barcode })),
                           note,
                           version: 1,
                           history: newTransferHistory(),
