@@ -10,7 +10,7 @@ export function returnConditionLabel(conditionIn: string | null | undefined) {
     POOR: 'Kém',
     DAMAGED: 'Hư hỏng',
   };
-  return conditionIn ? labels[conditionIn] ?? 'Chưa ghi nhận' : 'Chưa ghi nhận';
+  return conditionIn ? (labels[conditionIn] ?? 'Chưa ghi nhận') : 'Chưa ghi nhận';
 }
 
 export function defaultRentalDate(daysFromToday: number) {
@@ -24,6 +24,7 @@ export function defaultRentalDate(daysFromToday: number) {
 export const orderStatus: Record<OrderStatus, { text: string; tone: Tone }> = {
   DRAFT: { text: 'Bản nháp', tone: 'neutral' },
   PENDING_CONFIRMATION: { text: 'Chờ studio xác nhận', tone: 'warning' },
+  PENDING_DEPOSIT: { text: 'Chờ đặt cọc', tone: 'warning' },
   CONFIRMED: { text: 'Đã xác nhận', tone: 'success' },
   PREPARING: { text: 'Đang chuẩn bị', tone: 'info' },
   READY_FOR_PICKUP: { text: 'Sẵn sàng nhận', tone: 'info' },

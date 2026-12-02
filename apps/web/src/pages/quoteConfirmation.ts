@@ -15,6 +15,7 @@ export function quoteNeedsConfirmation(previous: QuoteSnapshot, current: QuoteSn
     previous.available !== current.available ||
     previous.rental !== current.rental ||
     previous.deposit !== current.deposit ||
+    previous.advanceDepositVnd !== current.advanceDepositVnd ||
     previous.discount !== current.discount ||
     previous.amountDueAtPickup !== current.amountDueAtPickup ||
     previous.daysLabel !== current.daysLabel ||

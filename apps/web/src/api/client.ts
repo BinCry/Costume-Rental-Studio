@@ -106,6 +106,7 @@ interface ApiQuote {
   discountVnd: string | number | bigint;
   rentalAmountVnd: string | number | bigint;
   depositVnd: string | number | bigint;
+  advanceDepositVnd?: string | number | bigint;
   totalDueVnd: string | number | bigint;
   available: boolean;
 }
@@ -116,6 +117,8 @@ interface ApiOrder {
   version: number;
   plannedStartAt: string;
   plannedDueAt: string;
+  advanceDepositVnd?: string | number | null;
+  depositHoldUntil?: string | null;
   returnedAt?: string | null;
   customerNote?: string | null;
   contactName?: string | null;
@@ -638,6 +641,9 @@ function apiErrorMessage(status: number, code: string) {
     PAYMENT_AMOUNT_EXCEEDS_BALANCE: 'Số tiền vượt quá khoản còn phải thu. Hãy tải lại quyết toán.',
     PAYMENT_NOT_ALLOWED:
       'Đơn chưa ở trạng thái có thể thanh toán. Hãy tải lại đơn hoặc chờ Studio xác nhận.',
+    ONLINE_DEPOSIT_UNAVAILABLE:
+      'Hiện chưa thể đặt cọc online cho lịch này. Bạn có thể gửi yêu cầu để Studio xác nhận.',
+    DEPOSIT_HOLD_EXPIRED: 'Đã hết thời gian đặt cọc. Hãy cập nhật trạng thái đơn.',
     PAYMENT_GATEWAY_UNAVAILABLE:
       'Cổng thanh toán đang tạm thời chưa sẵn sàng. Bạn có thể thử lại sau hoặc thanh toán tại chi nhánh.',
     PAYMENT_GATEWAY_STATUS_UNKNOWN:
@@ -1472,6 +1478,9 @@ function mapOrder(order: ApiOrder): Order {
     returnedAt: order.returnedAt ?? undefined,
     apiPlannedStartAt: order.plannedStartAt,
     apiPlannedDueAt: order.plannedDueAt,
+    advanceDepositVnd:
+      order.advanceDepositVnd == null ? undefined : Number(order.advanceDepositVnd),
+    depositHoldUntil: order.depositHoldUntil ?? undefined,
     refundUpdatedAt: refundUpdatedAt ? formatDate(refundUpdatedAt) : undefined,
     refundPendingAmount,
     dayPolicy: policy
@@ -1639,6 +1648,8 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     })),
     rental: rental?.amount ?? 0,
     deposit: deposit?.amount ?? 0,
+    advanceDepositVnd: order.advanceDepositVnd,
+    depositHoldUntil: order.depositHoldUntil,
     extra: extra?.amount ?? 0,
     refund: refund?.amount ?? 0,
     rentalStatus: rental?.status ?? 'Chưa có dữ liệu',
@@ -1826,6 +1837,8 @@ export async function getQuote(
     // Show the rental before discount: the screens list the discount as its own line.
     rental: numberValue(response.subtotalVnd),
     deposit: numberValue(response.depositVnd),
+    advanceDepositVnd:
+      response.advanceDepositVnd == null ? undefined : Number(response.advanceDepositVnd),
     discount: numberValue(response.discountVnd),
     promotionCode: response.promotion?.code,
     amountDueAtPickup: numberValue(response.totalDueVnd),
@@ -1839,6 +1852,7 @@ export async function createOrder(
   draft: BookingDraft,
   quote: QuoteSnapshot,
   assignedUnits?: { code: string; id: string; variantId: string }[],
+  onlineDeposit = false,
 ) {
   if (hasPendingRentalOrder())
     throw new ApiClientError(
@@ -1881,6 +1895,7 @@ export async function createOrder(
     customerUserId,
     pickupBranchId: branchId,
     channel,
+    ...(onlineDeposit && { onlineDeposit: true }),
     plannedStartAt: new Date(draft.pickup).toISOString(),
     plannedDueAt: new Date(draft.returnAt).toISOString(),
     customerNote: draft.note || undefined,
@@ -1890,6 +1905,7 @@ export async function createOrder(
       policyVersionId: quote.policyVersionId,
       subtotalVnd: quote.rental,
       depositVnd: quote.deposit,
+      ...(onlineDeposit && { advanceDepositVnd: quote.advanceDepositVnd }),
       discountVnd: quote.discount,
       totalDueVnd: quote.amountDueAtPickup,
       items: quote.lines.map((line) => ({
@@ -1957,6 +1973,7 @@ export interface RecoveredRentalOrder {
   pickup: string;
   returnAt: string;
   quantity: number;
+  onlineDeposit?: true;
 }
 function readPendingRentalOrder(): PendingRentalOrder | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -2052,6 +2069,7 @@ export async function recoverPendingRentalOrder(): Promise<RecoveredRentalOrder 
     pickup: formatDate(order.plannedStartAt),
     returnAt: formatDate(order.plannedDueAt),
     quantity: order.items?.length ?? pending.summary.quantity,
+    ...(order.advanceDepositVnd != null && { onlineDeposit: true as const }),
   };
 }
 export async function confirmOrder(orderCode: string, version: number, unitCodes: string[]) {
@@ -2644,6 +2662,7 @@ function rentalHistoryLine(order: ApiOrder) {
   const statusLabels: Record<Order['status'], string> = {
     DRAFT: 'Bản nháp',
     PENDING_CONFIRMATION: 'Chờ studio xác nhận',
+    PENDING_DEPOSIT: 'Chờ đặt cọc',
     CONFIRMED: 'Đã xác nhận',
     PREPARING: 'Đang chuẩn bị',
     READY_FOR_PICKUP: 'Chờ nhận đồ',
@@ -3994,6 +4013,7 @@ export async function createPaymentCheckout(
   orderCode: string,
   purpose: 'RENTAL' | 'DEPOSIT' | 'EXTRA',
   amountVnd: number,
+  options: { advance?: boolean } = {},
 ): Promise<PaymentCheckout> {
   const orderId = orderApiId(orderCode);
   const amount = Math.round(amountVnd);
@@ -4004,9 +4024,28 @@ export async function createPaymentCheckout(
       body: JSON.stringify({
         purpose,
         amountVnd: String(amount),
-        idempotencyKey: idempotencyKey('checkout', [orderId, purpose, amount].join(':')),
+        idempotencyKey: options.advance
+          ? `booking-deposit:${orderId}`
+          : idempotencyKey('checkout', [orderId, purpose, amount].join(':')),
       }),
     },
+  );
+}
+
+export function paymentCheckoutUrl(value?: string | null) {
+  if (!value) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function refreshAdvanceDeposit(orderCode: string) {
+  return request<SettlementSnapshot>(
+    `/api/v1/payments/orders/${encodeURIComponent(orderApiId(orderCode))}/advance-deposit/refresh`,
+    { method: 'POST' },
   );
 }
 

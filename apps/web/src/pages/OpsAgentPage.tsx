@@ -137,6 +137,7 @@ const agentStateLabels: Record<string, string> = {
   CANCELLED: 'Đã hủy',
   WAITING_CONFIRMATION: 'Chờ xác nhận',
   PENDING_CONFIRMATION: 'Chờ xác nhận',
+  PENDING_DEPOSIT: 'Chờ đặt cọc',
   AWAITING_CONFIRMATION: 'Chờ xác nhận',
   WAITING_APPROVAL: 'Chờ duyệt',
   PENDING_APPROVAL: 'Chờ duyệt',

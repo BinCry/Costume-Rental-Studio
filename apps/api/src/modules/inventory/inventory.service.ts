@@ -5,6 +5,7 @@ import { prisma } from '../../database/prisma.js';
 import type { OrderStatus, Prisma } from '../../generated/prisma/client.js';
 import { assertPermission, requireActor, type AuthenticatedActor } from '../auth/authorization.js';
 import { lockActiveBranch } from '../branches/branch.service.js';
+import { occupiedOrderStatuses } from '../rentals/rental-availability.js';
 import type {
   ChangeUnitStatusInput,
   ActiveRentalListInput,
@@ -19,11 +20,7 @@ import type {
 const activeOrderStatuses = [
   'DRAFT',
   'PENDING_CONFIRMATION',
-  'CONFIRMED',
-  'PREPARING',
-  'READY_FOR_PICKUP',
-  'ACTIVE',
-  'RETURN_INSPECTION',
+  ...occupiedOrderStatuses,
 ] satisfies OrderStatus[];
 
 async function lockUnit(transaction: Prisma.TransactionClient, unitId: string) {

@@ -3,6 +3,7 @@ import { phoneSchema } from '../../common/validation/phone.js';
 
 const statuses = [
   'PENDING_CONFIRMATION',
+  'PENDING_DEPOSIT',
   'CONFIRMED',
   'PREPARING',
   'READY_FOR_PICKUP',
@@ -60,6 +61,7 @@ const expectedQuoteSchema = z
     policyVersionId: z.uuid(),
     subtotalVnd: z.coerce.bigint().nonnegative(),
     depositVnd: z.coerce.bigint().nonnegative(),
+    advanceDepositVnd: z.coerce.bigint().nonnegative().optional(),
     discountVnd: z.coerce.bigint().nonnegative(),
     totalDueVnd: z.coerce.bigint().nonnegative(),
     items: z
@@ -80,6 +82,7 @@ export const createOrderSchema = orderBase
   .safeExtend({
     expectedQuote: expectedQuoteSchema.optional(),
     clientRequestId: z.uuid().optional(),
+    onlineDeposit: z.boolean().optional(),
   })
   .superRefine((value, context) => {
     // A replay can arrive after pickup time; the service checks the date for new orders.

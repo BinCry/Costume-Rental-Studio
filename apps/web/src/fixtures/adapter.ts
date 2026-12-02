@@ -499,12 +499,13 @@ export const fixtureAdapter = {
     quote: QuoteSnapshot,
     scenario: DemoScenario,
     assignedUnits?: { code: string; id: string; variantId: string }[],
+    onlineDeposit = false,
   ): Promise<string> {
     if (apiEnabled && (hasAccessToken() || !import.meta.env.DEV)) {
       if (!hasAccessToken())
         throw new FixtureIssue('AUTH_REQUIRED', 'Đăng nhập để gửi yêu cầu thuê lên máy chủ.');
       try {
-        return await createApiOrder(draft, quote, assignedUnits);
+        return await createApiOrder(draft, quote, assignedUnits, onlineDeposit);
       } catch (error) {
         throw asFixtureIssue(error);
       }

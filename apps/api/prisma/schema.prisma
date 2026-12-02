@@ -125,6 +125,7 @@ enum TransferStatus {
 enum OrderStatus {
   DRAFT
   PENDING_CONFIRMATION
+  PENDING_DEPOSIT
   CONFIRMED
   PREPARING
   READY_FOR_PICKUP
@@ -822,6 +823,8 @@ model RentalOrder {
   promotionCode          String?               @map("promotion_code") @db.VarChar(100)
   promotionDiscountVnd   BigInt                @default(0) @map("promotion_discount_vnd")
   quoteExpiresAt         DateTime?             @map("quote_expires_at") @db.Timestamptz(6)
+  advanceDepositVnd      BigInt?               @map("advance_deposit_vnd")
+  depositHoldUntil       DateTime?             @map("deposit_hold_until") @db.Timestamptz(6)
   createdBy              String                @map("created_by") @db.Uuid
   pickupProcessedBy      String?               @map("pickup_processed_by") @db.Uuid
   pickedUpAt             DateTime?             @map("picked_up_at") @db.Timestamptz(6)
@@ -857,6 +860,7 @@ model RentalOrder {
   @@index([customerUserId, createdAt])
   @@index([promotionId, status])
   @@index([status, quoteExpiresAt])
+  @@index([status, depositHoldUntil])
   @@map("rental_orders")
 }
 

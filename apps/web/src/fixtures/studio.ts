@@ -242,6 +242,8 @@ export interface CustomerOrder {
   returnedAt?: string;
   rental: number;
   deposit: number;
+  advanceDepositVnd?: number;
+  depositHoldUntil?: string;
   extra: number;
   refund: number;
   rentalStatus: string;

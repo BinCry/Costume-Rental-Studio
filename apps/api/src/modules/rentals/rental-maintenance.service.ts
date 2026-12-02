@@ -1,5 +1,6 @@
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../database/prisma.js';
+import { processExpiredAdvanceDeposits } from '../payments/payment.service.js';
 
 /**
  * Automatically releases reservations that were prepared for pickup but were
@@ -36,7 +37,8 @@ export async function processAutomaticNoShows(now = new Date(), limit = 50) {
       if (!order) return false;
       if (
         order.status !== 'READY_FOR_PICKUP' ||
-        now.getTime() < order.plannedStartAt.getTime() + order.policyVersion.noShowGraceMinutes * 60_000
+        now.getTime() <
+          order.plannedStartAt.getTime() + order.policyVersion.noShowGraceMinutes * 60_000
       )
         return false;
 
@@ -72,8 +74,18 @@ export function startRentalMaintenance(intervalMilliseconds = 60_000) {
     if (running) return;
     running = true;
     try {
-      const result = await processAutomaticNoShows();
-      if (result.processed > 0) logger.info(result, 'Automatic no-show processing completed');
+      const [noShows, deposits] = await Promise.allSettled([
+        processAutomaticNoShows(),
+        processExpiredAdvanceDeposits(),
+      ]);
+      if (noShows.status === 'rejected')
+        logger.error({ err: noShows.reason }, 'Automatic no-show processing failed');
+      else if (noShows.value.processed > 0)
+        logger.info(noShows.value, 'Automatic no-show processing completed');
+      if (deposits.status === 'rejected')
+        logger.error({ err: deposits.reason }, 'Expired deposit processing failed');
+      else if (deposits.value.processed > 0)
+        logger.info(deposits.value, 'Expired deposits processed');
     } catch (error: unknown) {
       logger.error({ err: error }, 'Automatic no-show processing failed');
     } finally {

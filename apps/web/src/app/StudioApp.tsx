@@ -1375,6 +1375,7 @@ export default function StudioApp() {
             {route.screen === 'myRentalDetail' && (
               <MyRentalsPage
                 id={p.get('order') ?? ''}
+                checkoutState={p.get('checkout')}
                 scenario={scenario}
                 go={go}
                 customerCode={customerCode}

@@ -14,6 +14,8 @@ import {
 } from '../auth/authorization.js';
 import { lockActiveBranch } from '../branches/branch.service.js';
 import type { PublicRentalEstimateInput } from '../public/public.schema.js';
+import { advanceDepositPlan } from './advance-deposit.js';
+import { availableRentalUnitsWhere, occupiedOrderStatuses } from './rental-availability.js';
 import {
   damageDueVnd,
   depositDueVnd,
@@ -37,13 +39,6 @@ import type {
 } from './rental.schema.js';
 
 const transactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;
-const occupiedStatuses = [
-  'CONFIRMED',
-  'PREPARING',
-  'READY_FOR_PICKUP',
-  'ACTIVE',
-  'RETURN_INSPECTION',
-] satisfies OrderStatus[];
 const mutableStatus: OrderStatus = 'PENDING_CONFIRMATION';
 type PricingInput = Pick<
   CreateOrderInput,
@@ -283,7 +278,7 @@ async function assertUnitAvailableForPeriod(
       where: {
         unitId,
         id: { not: excludedItemId },
-        order: { status: { in: occupiedStatuses } },
+        order: { status: { in: occupiedOrderStatuses } },
         occupiedFrom: { lt: occupiedUntil },
         occupiedUntil: { gt: occupiedFrom },
       },
@@ -374,36 +369,12 @@ async function availabilityForQuote(
         defaultCleaningBufferMinutes,
       );
       const availableUnits = await tx.costumeUnit.count({
-        where: {
-          variantId: variant.id,
-          currentBranchId: input.pickupBranchId,
-          operationalStatus: 'READY',
-          orderItems: {
-            none: {
-              OR: [
-                {
-                  order: { status: { in: occupiedStatuses } },
-                  occupiedFrom: { lt: protectedUntil },
-                  occupiedUntil: { gt: input.plannedStartAt },
-                },
-                {
-                  allocationStatus: 'ACTIVE',
-                  order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-                },
-              ],
-            },
-          },
-          blocks: {
-            none: {
-              status: { in: ['PLANNED', 'IN_PROGRESS'] },
-              blockedFrom: { lt: protectedUntil },
-              blockedUntil: { gt: input.plannedStartAt },
-            },
-          },
-          transferItems: {
-            none: { transfer: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] } } },
-          },
-        },
+        where: availableRentalUnitsWhere(
+          variant.id,
+          input.pickupBranchId,
+          input.plannedStartAt,
+          protectedUntil,
+        ),
       });
       return { variantId: variant.id, availableUnits };
     }),
@@ -493,6 +464,10 @@ async function calculateQuote(input: PricingInput, promotionInput?: QuoteInput) 
       discountVnd: discount,
       rentalAmountVnd: subtotalVnd - discount,
       depositVnd,
+      advanceDepositVnd:
+        !promotionInput || promotionInput.channel === 'ONLINE'
+          ? advanceDepositPlan(depositVnd, input.plannedStartAt)?.amountVnd
+          : undefined,
       totalDueVnd: subtotalVnd - discount + depositVnd,
       available: availability.every(
         (item) => item.availableUnits >= (quantities.get(item.variantId) ?? 1),
@@ -700,36 +675,12 @@ export async function checkAvailability(
       policy.defaultCleaningBufferMinutes,
     );
     const units = await tx.costumeUnit.findMany({
-      where: {
-        variantId: input.variantId,
-        currentBranchId: input.pickupBranchId,
-        operationalStatus: 'READY',
-        orderItems: {
-          none: {
-            OR: [
-              {
-                order: { status: { in: occupiedStatuses } },
-                occupiedFrom: { lt: protectedUntil },
-                occupiedUntil: { gt: input.plannedStartAt },
-              },
-              {
-                allocationStatus: 'ACTIVE',
-                order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-              },
-            ],
-          },
-        },
-        blocks: {
-          none: {
-            status: { in: ['PLANNED', 'IN_PROGRESS'] },
-            blockedFrom: { lt: protectedUntil },
-            blockedUntil: { gt: input.plannedStartAt },
-          },
-        },
-        transferItems: {
-          none: { transfer: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] } } },
-        },
-      },
+      where: availableRentalUnitsWhere(
+        input.variantId,
+        input.pickupBranchId,
+        input.plannedStartAt,
+        protectedUntil,
+      ),
       select: { id: true, unitCode: true, conditionGrade: true },
     });
     return { available: units.length > 0, units };
@@ -737,6 +688,10 @@ export async function checkAvailability(
 }
 export async function createOrder(actor: AuthenticatedActor, input: CreateOrderInput) {
   requireActor(actor);
+  if (input.onlineDeposit && (actor.id !== input.customerUserId || input.channel !== 'ONLINE'))
+    throw new AppError(403, 'FORBIDDEN', 'Online deposits must be booked by the customer');
+  if (input.onlineDeposit && (!input.clientRequestId || !input.expectedQuote))
+    throw new AppError(422, 'QUOTE_REQUIRED', 'An accepted quote and request id are required');
   if (actor.id !== input.customerUserId) {
     requireEmployee(actor);
     assertPermission(actor, {
@@ -797,11 +752,17 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       subtotal,
     );
     const expected = input.expectedQuote;
+    const reservation = input.onlineDeposit
+      ? advanceDepositPlan(depositVnd, input.plannedStartAt)
+      : undefined;
+    if (input.onlineDeposit && !reservation)
+      throw new AppError(409, 'ONLINE_DEPOSIT_UNAVAILABLE', 'Online booking is not available');
     if (
       expected &&
       (expected.policyVersionId !== policy.id ||
         expected.subtotalVnd !== subtotal ||
         expected.depositVnd !== depositVnd ||
+        (reservation && expected.advanceDepositVnd !== reservation.amountVnd) ||
         expected.discountVnd !== discount ||
         expected.totalDueVnd !== subtotal - discount + depositVnd ||
         expected.items.length !== variants.length ||
@@ -814,6 +775,11 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
         }))
     )
       throw new AppError(409, 'QUOTE_CHANGED', 'Rental quote changed before order creation');
+    const status = reservation
+      ? reservation.holdUntil
+        ? 'PENDING_DEPOSIT'
+        : 'CONFIRMED'
+      : mutableStatus;
     const created = await tx.rentalOrder.create({
       data: {
         orderCode: orderCode(),
@@ -827,7 +793,9 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
         customerNote: input.customerNote ?? null,
         contactName: input.contactName ?? customer.user.displayName,
         contactPhone: input.contactPhone ?? customer.user.phone,
-        status: mutableStatus,
+        status,
+        advanceDepositVnd: reservation?.amountVnd,
+        depositHoldUntil: reservation?.holdUntil,
         policyVersionId: policy.id,
         promotionId: promotion?.id,
         promotionCode: promotion?.code,
@@ -846,8 +814,13 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       },
       include: includeOrder(),
     });
-    await addEvent(tx, created.id, 'ORDER_CREATED', actor.id, undefined, mutableStatus);
-    return created;
+    if (reservation) {
+      await allocateOnlineOrder(tx, created, reservation.holdUntil ? 'HELD' : 'CONFIRMED');
+    }
+    await addEvent(tx, created.id, 'ORDER_CREATED', actor.id, undefined, status);
+    return reservation
+      ? tx.rentalOrder.findUniqueOrThrow({ where: { id: created.id }, include: includeOrder() })
+      : created;
   }, transactionOptions);
 }
 export async function updateOrder(actor: AuthenticatedActor, id: string, input: UpdateOrderInput) {
@@ -947,7 +920,7 @@ async function assertAllocations(
       where: {
         unitId: unit.id,
         id: { not: item.id },
-        order: { status: { in: occupiedStatuses } },
+        order: { status: { in: occupiedOrderStatuses } },
         occupiedFrom: { lt: item.occupiedUntil },
         occupiedUntil: { gt: item.occupiedFrom },
       },
@@ -980,6 +953,44 @@ async function assertAllocations(
     });
     if (overlap || activeAllocation || blocked || transfer)
       throw new AppError(409, 'UNIT_UNAVAILABLE', 'Unit is already reserved or unavailable');
+  }
+}
+async function allocateOnlineOrder(
+  tx: Prisma.TransactionClient,
+  order: Awaited<ReturnType<typeof lockOrder>>,
+  allocationStatus: 'HELD' | 'CONFIRMED',
+) {
+  const groups = new Map<string, typeof order.items>();
+  for (const item of order.items) {
+    const group = groups.get(item.variantId) ?? [];
+    group.push(item);
+    groups.set(item.variantId, group);
+  }
+  const allocations: ConfirmInput['allocations'] = [];
+  for (const [variantId, group] of groups) {
+    const units = await tx.costumeUnit.findMany({
+      where: availableRentalUnitsWhere(
+        variantId,
+        order.pickupBranchId,
+        group[0]!.occupiedFrom,
+        group[0]!.occupiedUntil,
+      ),
+      orderBy: [{ unitCode: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+      take: group.length,
+    });
+    if (units.length !== group.length)
+      throw new AppError(409, 'UNIT_UNAVAILABLE', 'Not enough units remain for this rental');
+    allocations.push(
+      ...group.map((item, index) => ({ orderItemId: item.id, unitId: units[index]!.id })),
+    );
+  }
+  await assertAllocations(tx, order, allocations);
+  for (const { orderItemId, unitId } of allocations) {
+    await tx.rentalOrderItem.update({
+      where: { id: orderItemId },
+      data: { unitId, allocationStatus },
+    });
   }
 }
 export async function confirmOrder(actor: AuthenticatedActor, id: string, input: ConfirmInput) {

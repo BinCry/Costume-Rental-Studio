@@ -43,6 +43,7 @@ const toDateTimeLocal = (value?: string) => {
 };
 const groupDefs: { label: string; statuses: OrderStatus[] }[] = [
   { label: 'Chờ xác nhận', statuses: ['PENDING_CONFIRMATION'] },
+  { label: 'Chờ đặt cọc', statuses: ['PENDING_DEPOSIT'] },
   { label: 'Sắp giao', statuses: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'] },
   { label: 'Đang thuê', statuses: ['ACTIVE'] },
   { label: 'Quá hạn', statuses: ['ACTIVE'] },

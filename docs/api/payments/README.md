@@ -33,6 +33,7 @@ permission.
 | POST | `/orders/:orderId/cash` | Record a successful cash payment (staff only). |
 | POST | `/orders/:orderId/bank-transfer` | Record a successful bank transfer after staff verification. |
 | POST | `/orders/:orderId/checkout` | Create a pending payOS payment and return QR/checkout URL. |
+| POST | `/orders/:orderId/advance-deposit/refresh` | Reconcile an online booking deposit with payOS and return the settlement snapshot. |
 | POST | `/orders/:orderId/settlement` | Prepare the final other fees and deposit deduction after assessment. |
 | GET | `/orders/:orderId/refunds` | Refunds for an order. |
 | GET | `/:paymentId` | Payment detail, including refunds. |
@@ -107,6 +108,28 @@ base defaults to `https://pay.payos.vn/web` and can be overridden with
 `PAYOS_CHECKOUT_BASE_URL`. If provider settings are absent, cash/refund features remain
 available but checkout and webhook calls return `503 PAYMENT_GATEWAY_UNAVAILABLE`. Never
 expose the API key or checksum key to the frontend.
+
+## Online booking deposit
+
+The rental quote returns `advanceDepositVnd` when online booking is available.
+An owning customer submits the accepted quote and `clientRequestId` with `onlineDeposit: true`.
+Order creation selects the required physical units in a transaction. It writes their `HELD`
+allocations before opening checkout so availability, stock transfers and scheduling all see the
+reservation. If any item is unavailable, the entire order rolls back. A zero-deposit booking
+confirms immediately. The existing request-for-confirmation flow remains available for payment
+at the branch.
+
+The advance is 25% of the total security deposit, rounded up to the next đồng. It is recorded
+as `DEPOSIT` and credited toward the same deposit balance at pickup. The client creates or
+resumes the held order's checkout using purpose `DEPOSIT`, the quoted amount, and key
+`booking-deposit:<orderId>`.
+
+The hold deadline is the earlier of 15 minutes from booking and the pickup time. payOS receives
+the same expiry and returns the browser to the order detail. Only a verified matching webhook
+or a matching authenticated payOS status can confirm the order and promote the units from
+`HELD` to `CONFIRMED`. The rental maintenance worker reconciles expired holds. It releases units
+when there is no checkout or the provider confirms closure without money received. A timeout,
+partial payment, or unresolved provider status keeps the hold for reconciliation.
 
 ## Settlement and refunds
 

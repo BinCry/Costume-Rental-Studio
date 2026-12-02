@@ -1,7 +1,9 @@
 import { AppError } from '../../common/errors/app-error.js';
 import { env } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { prisma } from '../../database/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { advanceDepositPaymentKey } from '../rentals/advance-deposit.js';
 import {
   damageDueVnd,
   depositDueVnd,
@@ -26,8 +28,10 @@ import type {
 import {
   cancelPayosCheckout,
   createPayosCheckout,
+  findPayosCheckout,
   getPayosCheckout,
   verifyPayosWebhook,
+  type PayosCheckout,
 } from './payos.gateway.js';
 
 const transactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;
@@ -51,7 +55,7 @@ function orderInclude() {
 function paymentInclude() {
   return {
     refunds: { orderBy: { createdAt: 'asc' } },
-    order: { select: { id: true, pickupBranchId: true, customerUserId: true } },
+    order: { select: { id: true, orderCode: true, pickupBranchId: true, customerUserId: true } },
   } satisfies Prisma.PaymentInclude;
 }
 
@@ -158,7 +162,11 @@ function assertPaymentOrderStatus(
       'PAYMENT_NOT_ALLOWED',
       'Extra payments are allowed for an active rental or after return inspection',
     );
-  if (purpose === 'EXTRA' && status === 'RETURN_INSPECTION' && inspectionStatus === 'PENDING_ASSESSMENT')
+  if (
+    purpose === 'EXTRA' &&
+    status === 'RETURN_INSPECTION' &&
+    inspectionStatus === 'PENDING_ASSESSMENT'
+  )
     throw new AppError(
       409,
       'PAYMENT_NOT_ALLOWED',
@@ -491,15 +499,16 @@ function checkoutResponse(payment: Awaited<ReturnType<typeof getPayment>>) {
   };
 }
 
-async function initializePayosCheckout(payment: {
-  id: string;
-  providerOrderCode: bigint | null;
-  providerPaymentId: string | null;
-  amountVnd: bigint;
-}) {
+async function initializePayosCheckout(
+  payment: Awaited<ReturnType<typeof getPayment>>,
+  advance = false,
+) {
   const orderCode = Number(payment.providerOrderCode);
   if (!Number.isSafeInteger(orderCode))
     throw new AppError(500, 'PAYMENT_ORDER_CODE_FAILED', 'Invalid payment order code');
+  const expiresAt = advance ? payment.expiresAt : undefined;
+  if (advance && (!expiresAt || expiresAt.getTime() <= Date.now()))
+    throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
 
   let checkout;
   if (payment.providerPaymentId) {
@@ -514,10 +523,19 @@ async function initializePayosCheckout(payment: {
     }
   } else {
     try {
+      const returnUrl = advance
+        ? new URL(`/don-cua-toi/${encodeURIComponent(payment.order.orderCode)}`, env.WEB_URL)
+        : undefined;
+      const cancelUrl = returnUrl ? new URL(returnUrl) : undefined;
+      returnUrl?.searchParams.set('checkout', 'return');
+      cancelUrl?.searchParams.set('checkout', 'cancel');
       checkout = await createPayosCheckout({
         orderCode,
         amountVnd: gatewayAmount(payment.amountVnd),
-        description: `CRS ${orderCode}`,
+        description: advance ? `COC ${String(orderCode).slice(-5)}` : `CRS ${orderCode}`,
+        ...(returnUrl && cancelUrl && expiresAt
+          ? { returnUrl: returnUrl.href, cancelUrl: cancelUrl.href, expiresAt }
+          : {}),
       });
     } catch (creationError) {
       if (creationError instanceof AppError) throw creationError;
@@ -540,20 +558,33 @@ async function initializePayosCheckout(payment: {
       'The payOS payment link does not match this payment',
     );
 
-  const updated = await prisma.payment.update({
-    where: { id: payment.id },
-    data: {
-      providerPaymentId: checkout.paymentLinkId,
-      providerStatus: checkout.status,
-      checkoutUrl: checkout.checkoutUrl,
-      qrCode: checkout.qrCode,
-      expiresAt: checkout.expiredAt,
-      failureReason: null,
-      ...(checkout.status === 'CANCELLED' ? { status: 'CANCELLED' as const } : {}),
-      ...(['EXPIRED', 'FAILED'].includes(checkout.status) ? { status: 'FAILED' as const } : {}),
-    },
-    include: paymentInclude(),
-  });
+  const data: Prisma.PaymentUpdateManyMutationInput = {
+    providerPaymentId: checkout.paymentLinkId,
+    providerStatus: checkout.status,
+    checkoutUrl: checkout.checkoutUrl,
+    qrCode: checkout.qrCode,
+    expiresAt: expiresAt ?? checkout.expiredAt,
+    failureReason: null,
+    ...(!advance && checkout.status === 'CANCELLED' ? { status: 'CANCELLED' as const } : {}),
+    ...(!advance && ['EXPIRED', 'FAILED'].includes(checkout.status)
+      ? { status: 'FAILED' as const }
+      : {}),
+  };
+  const updated = advance
+    ? await prisma.payment
+        .updateMany({ where: { id: payment.id, status: 'PENDING' }, data })
+        .then(() =>
+          prisma.payment.findUniqueOrThrow({
+            where: { id: payment.id },
+            include: paymentInclude(),
+          }),
+        )
+    : await prisma.payment.update({
+        where: { id: payment.id },
+        data,
+        include: paymentInclude(),
+      });
+  if (advance && updated.status !== 'PENDING') return updated;
   if (checkout.status === 'PENDING') return updated;
   throw new AppError(
     409,
@@ -568,6 +599,7 @@ export async function createCheckout(
   input: CreatePaymentInput,
 ) {
   gatewayAmount(input.amountVnd);
+  const advance = input.idempotencyKey === advanceDepositPaymentKey(orderId);
   const existing = await prisma.payment.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
   });
@@ -576,10 +608,17 @@ export async function createCheckout(
     const payment = await getPayment(actor, existing.id);
     assertCheckout(actor, payment.order);
     if (
+      advance &&
+      payment.status === 'PENDING' &&
+      payment.expiresAt &&
+      payment.expiresAt <= new Date()
+    )
+      throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
+    if (
       payment.status === 'PENDING' &&
       (!payment.providerPaymentId || payment.providerStatus !== 'PENDING')
     )
-      return checkoutResponse(await initializePayosCheckout(payment));
+      return checkoutResponse(await initializePayosCheckout(payment, advance));
     return checkoutResponse(payment);
   }
 
@@ -592,7 +631,23 @@ export async function createCheckout(
     payment = await prisma.$transaction(async (tx) => {
       const order = await lockOrder(tx, orderId);
       assertCheckout(actor, order);
-      assertPaymentOrderStatus(order.status, input.purpose);
+      if (advance) {
+        if (
+          order.status !== 'PENDING_DEPOSIT' ||
+          input.purpose !== 'DEPOSIT' ||
+          input.amountVnd !== order.advanceDepositVnd ||
+          !order.depositHoldUntil
+        )
+          throw new AppError(
+            409,
+            'PAYMENT_NOT_ALLOWED',
+            'The advance deposit does not match the order',
+          );
+        if (order.depositHoldUntil <= new Date())
+          throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
+      } else {
+        assertPaymentOrderStatus(order.status, input.purpose);
+      }
       const due = paymentDue(order, input.purpose);
       const reserved = reservedForPurpose(order.payments, input.purpose);
       if (due - reserved < input.amountVnd)
@@ -619,6 +674,7 @@ export async function createCheckout(
           provider: 'PAYOS',
           providerStatus: 'INITIALIZING',
           providerOrderCode: orderCode,
+          ...(advance && { expiresAt: order.depositHoldUntil }),
           recordedBy: actor.employee ? actor.id : null,
         },
         include: paymentInclude(),
@@ -637,11 +693,202 @@ export async function createCheckout(
       loaded.status === 'PENDING' &&
       (!loaded.providerPaymentId || loaded.providerStatus !== 'PENDING')
     )
-      return checkoutResponse(await initializePayosCheckout(loaded));
+      return checkoutResponse(await initializePayosCheckout(loaded, advance));
     return checkoutResponse(loaded);
   }
 
-  return checkoutResponse(await initializePayosCheckout(payment));
+  return checkoutResponse(await initializePayosCheckout(payment, advance));
+}
+
+type PaymentOrder = Awaited<ReturnType<typeof lockOrder>>;
+type AdvancePayment = Awaited<ReturnType<typeof lockPayment>>;
+type ProviderState = Pick<
+  PayosCheckout,
+  'paymentLinkId' | 'orderCode' | 'amountVnd' | 'amountPaidVnd' | 'status'
+>;
+
+function matchesAdvancePayment(order: PaymentOrder, payment: AdvancePayment) {
+  return (
+    payment.idempotencyKey === advanceDepositPaymentKey(order.id) &&
+    payment.method === 'PAYMENT_GATEWAY' &&
+    payment.provider === 'PAYOS' &&
+    payment.purpose === 'DEPOSIT' &&
+    payment.amountVnd === order.advanceDepositVnd &&
+    order.items.length > 0 &&
+    order.items.every((item) => item.unitId && item.allocationStatus === 'HELD')
+  );
+}
+
+function matchesProviderState(payment: AdvancePayment, provider: ProviderState) {
+  return (
+    BigInt(provider.orderCode) === payment.providerOrderCode &&
+    provider.amountVnd === Number(payment.amountVnd) &&
+    (!payment.providerPaymentId || provider.paymentLinkId === payment.providerPaymentId)
+  );
+}
+
+async function settleGatewayPayment(
+  tx: Prisma.TransactionClient,
+  order: PaymentOrder,
+  paymentId: string,
+  providerPaymentId: string,
+) {
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      status: 'SUCCEEDED',
+      providerStatus: 'PAID',
+      providerPaymentId,
+      paidAt: new Date(),
+      failureReason: null,
+    },
+  });
+  if (order.status !== 'PENDING_DEPOSIT') return;
+  await tx.rentalOrderItem.updateMany({
+    where: { orderId: order.id, allocationStatus: 'HELD' },
+    data: { allocationStatus: 'CONFIRMED' },
+  });
+  await tx.rentalOrder.update({
+    where: { id: order.id },
+    data: { status: 'CONFIRMED', depositHoldUntil: null, version: { increment: 1 } },
+  });
+  await tx.rentalOrderEvent.create({
+    data: {
+      orderId: order.id,
+      eventType: 'ORDER_CONFIRMED',
+      fromStatus: 'PENDING_DEPOSIT',
+      toStatus: 'CONFIRMED',
+      metadataJson: { advancePaymentId: paymentId },
+    },
+  });
+}
+
+async function releaseAdvanceHold(tx: Prisma.TransactionClient, orderId: string, reason: string) {
+  await tx.rentalOrderItem.updateMany({
+    where: { orderId, allocationStatus: 'HELD' },
+    data: { allocationStatus: 'RELEASED' },
+  });
+  await tx.rentalOrder.update({
+    where: { id: orderId },
+    data: { status: 'CANCELLED', depositHoldUntil: null, version: { increment: 1 } },
+  });
+  await tx.rentalOrderEvent.create({
+    data: {
+      orderId,
+      eventType: 'CANCELLED',
+      fromStatus: 'PENDING_DEPOSIT',
+      toStatus: 'CANCELLED',
+      metadataJson: { reason },
+    },
+  });
+}
+
+async function reconcileAdvanceDeposit(snapshot: PaymentOrder, now: Date) {
+  if (snapshot.status !== 'PENDING_DEPOSIT' || !snapshot.depositHoldUntil) return false;
+  const expired = snapshot.depositHoldUntil <= now;
+  const key = advanceDepositPaymentKey(snapshot.id);
+  const observedPayment = snapshot.payments.find((payment) => payment.idempotencyKey === key);
+  let provider: ProviderState | null | undefined;
+  if (observedPayment?.status === 'PENDING' && observedPayment.providerOrderCode !== null) {
+    provider = await findPayosCheckout(Number(observedPayment.providerOrderCode));
+    if (
+      expired &&
+      provider?.status === 'PENDING' &&
+      provider.amountPaidVnd === 0 &&
+      matchesProviderState(observedPayment, provider)
+    ) {
+      provider = await cancelPayosCheckout(provider.paymentLinkId, 'Rental hold expired', true);
+    }
+  }
+  if (!observedPayment && !expired) return false;
+
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, snapshot.id);
+    if (order.status !== 'PENDING_DEPOSIT' || !order.depositHoldUntil) return false;
+    const paymentRef = order.payments.find((payment) => payment.idempotencyKey === key);
+    // A new checkout or webhook may have completed while the provider status was fetched.
+    if (paymentRef?.id !== observedPayment?.id) return false;
+    if (paymentRef) {
+      const payment = await lockPayment(tx, paymentRef.id);
+      if (payment.status !== 'PENDING' || !matchesAdvancePayment(order, payment)) return false;
+      if (provider && matchesProviderState(payment, provider)) {
+        if (provider.status === 'PAID' && provider.amountPaidVnd === Number(payment.amountVnd)) {
+          await settleGatewayPayment(tx, order, payment.id, provider.paymentLinkId);
+          return true;
+        }
+        if (
+          !['CANCELLED', 'EXPIRED', 'FAILED'].includes(provider.status) ||
+          provider.amountPaidVnd !== 0
+        )
+          return false;
+      } else if (!(
+        provider === null &&
+        order.depositHoldUntil <= now &&
+        !payment.providerPaymentId
+      )) {
+        return false;
+      }
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: 'CANCELLED',
+          providerStatus: provider?.status ?? 'NOT_FOUND',
+          failureReason: 'Deposit checkout closed without a payment',
+        },
+      });
+    } else if (order.depositHoldUntil > now) {
+      return false;
+    }
+    await releaseAdvanceHold(
+      tx,
+      order.id,
+      expired
+        ? 'Đã hết thời gian đặt cọc và giao dịch chưa được thanh toán.'
+        : 'Phiên đặt cọc đã được đóng.',
+    );
+    return true;
+  }, transactionOptions);
+}
+
+export async function refreshAdvanceDeposit(actor: AuthenticatedActor, orderId: string) {
+  const order = await findOrder(orderId);
+  assertCheckout(actor, order);
+  try {
+    await reconcileAdvanceDeposit(order, new Date());
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      502,
+      'PAYMENT_GATEWAY_STATUS_UNKNOWN',
+      'Deposit status could not be verified',
+    );
+  }
+  return getSettlement(actor, orderId);
+}
+
+export async function processExpiredAdvanceDeposits(now = new Date(), limit = 50) {
+  const orders = await prisma.rentalOrder.findMany({
+    where: { status: 'PENDING_DEPOSIT', depositHoldUntil: { lte: now } },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    select: { id: true },
+    take: limit,
+  });
+  let processed = 0;
+  for (const { id } of orders) {
+    try {
+      if (await reconcileAdvanceDeposit(await findOrder(id), now)) {
+        processed += 1;
+        continue;
+      }
+    } catch {
+      logger.warn({ orderId: id }, 'Advance deposit reconciliation will be retried');
+    }
+    await prisma.rentalOrder.updateMany({
+      where: { id, status: 'PENDING_DEPOSIT' },
+      data: { updatedAt: new Date() },
+    });
+  }
+  return { scanned: orders.length, processed };
 }
 
 export async function prepareSettlement(
@@ -773,6 +1020,13 @@ export async function cancelPayment(
       'PAYMENT_CANCELLATION_NOT_CONFIRMED',
       'payOS did not confirm cancellation',
     );
+  const advance = target.idempotencyKey === advanceDepositPaymentKey(target.orderId);
+  if (advance && providerState.amountPaidVnd !== 0)
+    throw new AppError(
+      409,
+      'PAYMENT_RECONCILIATION_REQUIRED',
+      'The deposit may have received funds',
+    );
   return prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, target.orderId);
     assertCheckout(actor, order);
@@ -783,11 +1037,14 @@ export async function cancelPayment(
         'INVALID_PAYMENT_TRANSITION',
         'Only pending payments can be cancelled',
       );
-    return tx.payment.update({
+    const cancelled = await tx.payment.update({
       where: { id: payment.id },
       data: { status: 'CANCELLED', providerStatus: 'CANCELLED', failureReason: input.reason },
       include: paymentInclude(),
     });
+    if (advance && order.status === 'PENDING_DEPOSIT')
+      await releaseAdvanceHold(tx, order.id, 'Phiên đặt cọc đã được đóng.');
+    return cancelled;
   }, transactionOptions);
 }
 
@@ -882,6 +1139,17 @@ export async function handlePayosWebhook(payload: unknown) {
         return { processed: false, reason: 'terminal_order', status: 'REVIEW_REQUIRED' };
       }
 
+      if (order.status === 'PENDING_DEPOSIT' && !matchesAdvancePayment(order, payment)) {
+        await tx.providerWebhookEvent.create({
+          data: {
+            ...eventBase,
+            processingStatus: 'REVIEW_REQUIRED',
+            errorMessage: 'Advance deposit does not match a held rental',
+          },
+        });
+        return { processed: false, reason: 'advance_deposit_mismatch', status: 'REVIEW_REQUIRED' };
+      }
+
       const due = paymentDue(order, payment.purpose);
       const paid = successfulPaymentTotal(order.payments, payment.purpose);
       if (due - paid < payment.amountVnd) {
@@ -895,16 +1163,7 @@ export async function handlePayosWebhook(payload: unknown) {
         return { processed: false, reason: 'amount_exceeds_balance', status: 'REVIEW_REQUIRED' };
       }
 
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: 'SUCCEEDED',
-          providerStatus: 'PAID',
-          providerPaymentId: data.paymentLinkId,
-          paidAt: new Date(),
-          failureReason: null,
-        },
-      });
+      await settleGatewayPayment(tx, order, payment.id, data.paymentLinkId);
       await tx.providerWebhookEvent.create({
         data: { ...eventBase, processingStatus: 'PROCESSED' },
       });

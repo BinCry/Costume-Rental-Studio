@@ -17,6 +17,7 @@ export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
 export type OrderStatus =
   | 'DRAFT'
   | 'PENDING_CONFIRMATION'
+  | 'PENDING_DEPOSIT'
   | 'CONFIRMED'
   | 'PREPARING'
   | 'READY_FOR_PICKUP'
@@ -106,6 +107,8 @@ export interface Order {
   /** API timestamps used for availability checks; fixtures may omit them. */
   apiPlannedStartAt?: string;
   apiPlannedDueAt?: string;
+  advanceDepositVnd?: number;
+  depositHoldUntil?: string;
   refundUpdatedAt?: string;
   refundPendingAmount?: number;
   dayPolicy: string;
@@ -185,6 +188,7 @@ export interface QuoteSnapshot {
   }[];
   rental: number;
   deposit: number;
+  advanceDepositVnd?: number;
   discount: number;
   promotionCode?: string;
   amountDueAtPickup: number;

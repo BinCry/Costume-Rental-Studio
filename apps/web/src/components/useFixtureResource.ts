@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { DemoScenario } from '../fixtures/types';
 
 export function useFixtureResource<T>(
@@ -7,6 +7,7 @@ export function useFixtureResource<T>(
   contextKey = '',
 ) {
   const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const [state, setState] = useState<{ key: string; data?: T; error?: string }>({ key: '' });
   const key = `${scenario}:${attempt}:${contextKey}`;
   useEffect(() => {
@@ -36,6 +37,6 @@ export function useFixtureResource<T>(
     loading: scenario === 'loading' || state.key !== key,
     data: state.key === key ? state.data : undefined,
     error: state.key === key ? state.error : undefined,
-    retry: () => setAttempt((value) => value + 1),
+    retry,
   };
 }

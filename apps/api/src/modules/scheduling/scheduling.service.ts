@@ -4,6 +4,7 @@ import { prisma } from '../../database/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { assertPermission, requireActor, type AuthenticatedActor } from '../auth/authorization.js';
 import { lockActiveBranch } from '../branches/branch.service.js';
+import { occupiedOrderStatuses } from '../rentals/rental-availability.js';
 import type {
   CompletionInput,
   CreateCapacityWindowInput,
@@ -15,13 +16,6 @@ import type {
 } from './scheduling.schema.js';
 
 const transactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;
-const activeOrderStatuses = [
-  'CONFIRMED',
-  'PREPARING',
-  'READY_FOR_PICKUP',
-  'ACTIVE',
-  'RETURN_INSPECTION',
-] as const;
 function assertRead(actor: AuthenticatedActor, branchId: string) {
   assertPermission(actor, { module: 'inventory', action: 'read', branchId });
 }
@@ -88,7 +82,7 @@ async function assertNoConflict(
     tx.rentalOrderItem.findFirst({
       where: {
         unitId,
-        order: { status: { in: [...activeOrderStatuses] } },
+        order: { status: { in: occupiedOrderStatuses } },
         occupiedFrom: { lt: until },
         occupiedUntil: { gt: from },
       },

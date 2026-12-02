@@ -41,6 +41,7 @@ import {
   listCustomerOrders,
   listOrderPayments,
   hasAccessToken,
+  paymentCheckoutUrl,
   type SettlementSnapshot,
   updateOwnCustomerProfile,
 } from '../api/client';
@@ -50,6 +51,7 @@ import { isValidPhone } from '../utils/phone';
 import { rentalPeriodIssues } from '../utils/rental-period';
 import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/date-format';
 import { CustomerOrderReviews, ProductReviews } from './ReviewFeatures';
+import { AdvanceDepositPanel } from './AdvanceDepositPanel';
 
 const loadCostumeDetails =
   (id: string) =>
@@ -564,11 +566,13 @@ export function MyRentalsPage({
   scenario,
   go,
   customerCode,
+  checkoutState,
 }: {
   id?: string;
   scenario: DemoScenario;
   go: Navigate;
   customerCode: string;
+  checkoutState?: string | null;
 }) {
   const { loading, error, data, retry } = useFixtureResource(scenario, loadCustomerOrders);
   const [filter, setFilter] = useState('Tất cả');
@@ -611,10 +615,10 @@ export function MyRentalsPage({
         // The authenticated API already scopes this collection to the current customer.
         // Keep the fixture filter for the offline/demo adapter, where multiple customers
         // intentionally exist in the same in-memory collection.
-        const ownOrders =
-          apiEnabled && hasAccessToken()
-            ? orders
-            : orders.filter((order) => order.customerCode === customerCode);
+        const realApiMode = apiEnabled && hasAccessToken();
+        const ownOrders = realApiMode
+          ? orders
+          : orders.filter((order) => order.customerCode === customerCode);
         const visible = ownOrders.filter((order) => filter === 'Tất cả' || order.status === filter);
         const pageCount = Math.max(1, Math.ceil(visible.length / customerOrderPageSize));
         const currentPage = Math.min(listPage, pageCount);
@@ -627,7 +631,20 @@ export function MyRentalsPage({
             ? local
             : ownOrders.find((order) => order.id === id)
           : undefined;
-        const nextStep = selected ? customerOrderNextStep(selected) : undefined;
+        const nextStep =
+          selected && !(realApiMode && selected.status === 'PENDING_CONFIRMATION')
+            ? customerOrderNextStep(selected)
+            : undefined;
+        const advanceReceived =
+          checkoutState === 'return' &&
+          selected?.status === 'CONFIRMED' &&
+          selected?.advanceDepositVnd &&
+          selected.apiPayments?.some(
+            (payment) =>
+              payment.purpose === 'DEPOSIT' &&
+              payment.status === 'SUCCEEDED' &&
+              payment.amount === selected.advanceDepositVnd,
+          );
         const confirm = async () => {
           if (!selected || !reason.trim()) {
             setIssue('Nhập lý do hủy trước khi xác nhận.');
@@ -670,20 +687,35 @@ export function MyRentalsPage({
               <>
                 <div className="feature-two-column">
                   <div>
-                    {nextStep && (
-                      <p className="customer-next-step">
-                        <strong>Tiếp theo:</strong> {nextStep}
-                      </p>
+                    {advanceReceived ? (
+                      <Feedback tone="success" title="Đã đặt cọc">
+                        Studio đã nhận {money(selected.advanceDepositVnd ?? 0)} và xác nhận đơn.
+                      </Feedback>
+                    ) : (
+                      nextStep && (
+                        <p className="customer-next-step">
+                          <strong>Tiếp theo:</strong> {nextStep}
+                        </p>
+                      )
                     )}
-                    <CustomerPaymentPanel
-                      orderId={selected.id}
-                      orderStatus={selected.status}
-                      payments={selected.apiPayments ?? []}
-                      expectedRental={selected.rental}
-                      expectedDeposit={selected.deposit}
-                      realApiMode={apiEnabled && hasAccessToken()}
-                      onOrdersRefresh={retry}
-                    />
+                    {realApiMode && selected.status === 'PENDING_DEPOSIT' ? (
+                      <AdvanceDepositPanel
+                        key={selected.id}
+                        order={selected}
+                        checkoutState={checkoutState}
+                        onOrderChanged={retry}
+                      />
+                    ) : (
+                      <CustomerPaymentPanel
+                        orderId={selected.id}
+                        orderStatus={selected.status}
+                        payments={selected.apiPayments ?? []}
+                        expectedRental={selected.rental}
+                        expectedDeposit={selected.deposit}
+                        realApiMode={realApiMode}
+                        onOrdersRefresh={retry}
+                      />
+                    )}
                     <Panel title="Thông tin thuê">
                       <div className="feature-status-row">
                         <StatusLabel {...orderStatus[selected.status]} />
@@ -1036,15 +1068,9 @@ function CustomerPaymentPanel({
   const rows = settlement
     ? [
         {
-          purpose: 'RENTAL' as const,
-          label: 'Tiền thuê',
-          due: moneyValue(settlement.rental.dueVnd),
-          paid: moneyValue(settlement.rental.paidVnd),
-          remaining: moneyValue(settlement.rental.remainingVnd),
-        },
-        {
           purpose: 'DEPOSIT' as const,
           label: 'Tiền cọc',
+          actionLabel: 'Đặt cọc online',
           due: moneyValue(settlement.deposit.dueVnd),
           paid: moneyValue(settlement.deposit.paidVnd),
           remaining: Math.max(
@@ -1053,8 +1079,17 @@ function CustomerPaymentPanel({
           ),
         },
         {
+          purpose: 'RENTAL' as const,
+          label: 'Tiền thuê',
+          actionLabel: 'Thanh toán tiền thuê',
+          due: moneyValue(settlement.rental.dueVnd),
+          paid: moneyValue(settlement.rental.paidVnd),
+          remaining: moneyValue(settlement.rental.remainingVnd),
+        },
+        {
           purpose: 'EXTRA' as const,
           label: 'Phụ phí',
+          actionLabel: 'Thanh toán phụ phí',
           due: moneyValue(settlement.extra.dueVnd),
           paid: moneyValue(settlement.extra.paidVnd),
           remaining: moneyValue(settlement.extra.remainingVnd),
@@ -1072,15 +1107,6 @@ function CustomerPaymentPanel({
         payment.method === 'PAYMENT_GATEWAY' &&
         ['PENDING', 'PROCESSING'].includes(payment.status),
     );
-  const safeCheckoutUrl = (value?: string | null) => {
-    if (!value) return undefined;
-    try {
-      const url = new URL(value);
-      return url.protocol === 'https:' ? url.toString() : undefined;
-    } catch {
-      return undefined;
-    }
-  };
   const startCheckout = async (purpose: 'RENTAL' | 'DEPOSIT' | 'EXTRA', amount: number) => {
     if (busyPurpose || amount <= 0) return;
     setBusyPurpose(purpose);
@@ -1088,7 +1114,7 @@ function CustomerPaymentPanel({
     setCheckout(undefined);
     try {
       const result = await createPaymentCheckout(orderId, purpose, amount);
-      const url = safeCheckoutUrl(result.checkoutUrl);
+      const url = paymentCheckoutUrl(result.checkoutUrl);
       if (!url) {
         setCheckoutError(
           'Máy chủ chưa trả về liên kết thanh toán an toàn. Hãy tải lại quyết toán.',
@@ -1124,25 +1150,27 @@ function CustomerPaymentPanel({
     <Panel
       title="Thanh toán"
       action={
-        canPay ? (
-          <Button
-            type="button"
-            variant="quiet"
-            disabled={loading || !!busyPurpose}
-            onClick={() => {
-              setCheckout(undefined);
-              retryPaymentState();
-              onOrdersRefresh();
-            }}
-          >
-            {loading ? 'Đang tải…' : 'Tải lại'}
-          </Button>
-        ) : undefined
+        <Button
+          type="button"
+          variant="quiet"
+          disabled={(canPay && loading) || !!busyPurpose}
+          onClick={onOrdersRefresh}
+        >
+          Cập nhật trạng thái
+        </Button>
       }
     >
       {paymentPendingConfirmation ? (
-        <Feedback tone="info" title="Thanh toán mở sau khi Studio xác nhận">
-          Chưa thu tiền. Sau khi xác nhận, bạn có thể thanh toán online hoặc tại chi nhánh.
+        <Feedback
+          tone="info"
+          title={
+            expectedDeposit > 0
+              ? 'Đặt cọc sau khi Studio xác nhận'
+              : 'Thanh toán sau khi Studio xác nhận'
+          }
+        >
+          Studio đang kiểm tra lịch thuê. Bạn có thể thanh toán online hoặc tại chi nhánh khi đơn
+          được duyệt.
         </Feedback>
       ) : loading && !settlement ? (
         <p className="muted" role="status">
@@ -1162,7 +1190,6 @@ function CustomerPaymentPanel({
         </Feedback>
       ) : (
         <div className="customer-payment-list">
-          <p className="muted small-note">Thanh toán online được xác nhận sau khi cổng phản hồi.</p>
           {settlementMismatch && (
             <Feedback
               tone="danger"
@@ -1171,10 +1198,7 @@ function CustomerPaymentPanel({
                 <Button
                   variant="secondary"
                   disabled={loading || !!busyPurpose}
-                  onClick={() => {
-                    retryPaymentState();
-                    onOrdersRefresh();
-                  }}
+                  onClick={onOrdersRefresh}
                 >
                   Tải lại số tiền
                 </Button>
@@ -1192,7 +1216,7 @@ function CustomerPaymentPanel({
                 ? { amount: activeCheckout.amount, checkoutUrl: activeCheckout.url }
                 : undefined);
             if (row.due <= 0 && row.paid <= 0 && row.remaining <= 0 && !pending) return null;
-            const pendingUrl = safeCheckoutUrl(pending?.checkoutUrl);
+            const pendingUrl = paymentCheckoutUrl(pending?.checkoutUrl);
             const paymentStatus = pending
               ? 'Đang chờ xác nhận'
               : row.due <= 0
@@ -1235,18 +1259,18 @@ function CustomerPaymentPanel({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Tiếp tục thanh toán
+                      {row.purpose === 'DEPOSIT' ? 'Tiếp tục đặt cọc' : 'Tiếp tục thanh toán'}
                     </a>
                   )}
                   {!pending && row.remaining > 0 && !settlementMismatch && (
                     <Button
                       type="button"
-                      variant="secondary"
+                      variant={row.purpose === 'DEPOSIT' ? 'primary' : 'secondary'}
                       loading={busyPurpose === row.purpose}
                       disabled={!!busyPurpose || loading || settlementMismatch}
                       onClick={() => void startCheckout(row.purpose, row.remaining)}
                     >
-                      Thanh toán online
+                      {row.actionLabel}
                     </Button>
                   )}
                   {activeCheckout && !settlementMismatch && (
@@ -1283,7 +1307,7 @@ function CustomerPaymentPanel({
           )}
           {rows.some((row) => {
             const pending = pendingPayment(row.purpose);
-            return !!pending && !safeCheckoutUrl(pending.checkoutUrl);
+            return !!pending && !paymentCheckoutUrl(pending.checkoutUrl);
           }) && (
             <p className="muted small-note" role="status">
               Giao dịch đang chờ cổng xác nhận và chưa có liên kết tiếp tục. Hãy tải lại trạng thái;
@@ -1299,9 +1323,11 @@ function CustomerPaymentPanel({
               .
             </p>
           )}
-          <p className="muted small-note">
-            Sau khi trả tiền, chọn “Tải lại” để kiểm tra trạng thái.
-          </p>
+          {rows.some((row) => pendingPayment(row.purpose)) && (
+            <p className="muted small-note">
+              Đã chuyển khoản? Chọn “Cập nhật trạng thái” để kiểm tra.
+            </p>
+          )}
         </div>
       )}
     </Panel>

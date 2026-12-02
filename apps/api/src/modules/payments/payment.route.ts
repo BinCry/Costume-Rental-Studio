@@ -69,10 +69,7 @@ paymentRouter.post('/orders/:orderId/bank-transfer', async (req, res) =>
     await service.createBankTransferPayment(
       res.locals.actor,
       orderId(req.params),
-      parse(
-        createBankTransferPaymentSchema.safeParse(req.body),
-        'Invalid bank transfer payment',
-      ),
+      parse(createBankTransferPaymentSchema.safeParse(req.body), 'Invalid bank transfer payment'),
     ),
     'Bank transfer payment recorded',
     201,
@@ -88,6 +85,13 @@ paymentRouter.post('/orders/:orderId/checkout', async (req, res) =>
     ),
     'Checkout created',
     201,
+  ),
+);
+paymentRouter.post('/orders/:orderId/advance-deposit/refresh', async (req, res) =>
+  sendSuccess(
+    res,
+    await service.refreshAdvanceDeposit(res.locals.actor, orderId(req.params)),
+    'Deposit status refreshed',
   ),
 );
 paymentRouter.post('/orders/:orderId/settlement', async (req, res) =>

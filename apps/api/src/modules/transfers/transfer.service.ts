@@ -12,6 +12,7 @@ import {
   type AuthenticatedActor,
 } from '../auth/authorization.js';
 import { lockActiveBranch } from '../branches/branch.service.js';
+import { occupiedOrderStatuses } from '../rentals/rental-availability.js';
 import type {
   ApproveTransferInput,
   CreateTransferInput,
@@ -25,11 +26,7 @@ import type {
 const activeOrderStatuses = [
   'DRAFT',
   'PENDING_CONFIRMATION',
-  'CONFIRMED',
-  'PREPARING',
-  'READY_FOR_PICKUP',
-  'ACTIVE',
-  'RETURN_INSPECTION',
+  ...occupiedOrderStatuses,
 ] satisfies OrderStatus[];
 const activeTransferStatuses = ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] satisfies TransferStatus[];
 const transferTransactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;

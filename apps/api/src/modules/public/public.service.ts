@@ -3,6 +3,7 @@ import { pageResult, pagination } from '../../common/http/query.js';
 import { publicObjectUrl } from '../../common/storage/s3.js';
 import { prisma } from '../../database/prisma.js';
 import { Prisma } from '../../generated/prisma/client.js';
+import { availableRentalUnitsWhere } from '../rentals/rental-availability.js';
 import type {
   PublicAvailabilityBatchInput,
   PublicAvailabilityInput,
@@ -272,46 +273,12 @@ export async function checkPublicAvailabilityBatch(input: PublicAvailabilityBatc
           60_000,
     );
     return prisma.costumeUnit.count({
-      where: {
-        variantId: variant.id,
-        currentBranchId: input.pickupBranchId,
-        operationalStatus: 'READY',
-        orderItems: {
-          none: {
-            OR: [
-              {
-                order: {
-                  status: {
-                    in: [
-                      'CONFIRMED',
-                      'PREPARING',
-                      'READY_FOR_PICKUP',
-                      'ACTIVE',
-                      'RETURN_INSPECTION',
-                    ],
-                  },
-                },
-                occupiedFrom: { lt: protectedUntil },
-                occupiedUntil: { gt: input.plannedStartAt },
-              },
-              {
-                allocationStatus: 'ACTIVE',
-                order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-              },
-            ],
-          },
-        },
-        blocks: {
-          none: {
-            status: { in: ['PLANNED', 'IN_PROGRESS'] },
-            blockedFrom: { lt: protectedUntil },
-            blockedUntil: { gt: input.plannedStartAt },
-          },
-        },
-        transferItems: {
-          none: { transfer: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] } } },
-        },
-      },
+      where: availableRentalUnitsWhere(
+        variant.id,
+        input.pickupBranchId,
+        input.plannedStartAt,
+        protectedUntil,
+      ),
     });
   };
   const counts: number[] = [];

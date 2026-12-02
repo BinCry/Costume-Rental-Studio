@@ -19,10 +19,12 @@ import { studioAdapter } from '../fixtures/studio';
 import type { BookingDraft, DemoScenario, QuoteSnapshot } from '../fixtures/types';
 import {
   apiEnabled,
+  createPaymentCheckout,
   getOwnCustomerProfile,
   hasAccessToken,
   hasPendingRentalOrder,
   pendingRentalSummary,
+  paymentCheckoutUrl,
   recoverPendingRentalOrder,
   type RecoveredRentalOrder,
 } from '../api/client';
@@ -452,7 +454,7 @@ export function BookingPage({
       if (requestId === quoteRequestRef.current) setBusy(false);
     }
   };
-  const submit = async () => {
+  const submit = async (reserveOnline = false) => {
     if (submittingRef.current || submittedId) return;
     if (pendingRequest) {
       void recoverPending();
@@ -496,7 +498,13 @@ export function BookingPage({
           return;
         }
       }
-      const id = await fixtureAdapter.submitBooking(draft, refreshedQuote, scenario);
+      const id = await fixtureAdapter.submitBooking(
+        draft,
+        refreshedQuote,
+        scenario,
+        undefined,
+        reserveOnline,
+      );
       try {
         window.sessionStorage.removeItem(bookingDraftStorageKey);
       } catch {
@@ -504,17 +512,43 @@ export function BookingPage({
       }
       if (apiMode) onCustomerCreated?.('');
       else onCustomerCreated?.(studioAdapter.recordBooking(id, draft, quote));
+      if (reserveOnline) {
+        const amount = refreshedQuote.advanceDepositVnd ?? 0;
+        if (amount > 0) {
+          try {
+            const checkout = await createPaymentCheckout(id, 'DEPOSIT', amount, { advance: true });
+            const url = paymentCheckoutUrl(checkout.checkoutUrl);
+            if (checkout.payment.status === 'PENDING' && url) {
+              setSubmittedId(id);
+              window.location.assign(url);
+              return;
+            }
+          } catch {
+            go('myRentalDetail', { order: id, checkout: 'retry' });
+            return;
+          }
+        }
+        go('myRentalDetail', { order: id });
+        return;
+      }
       setSubmittedId(id);
     } catch (caught) {
+      const code =
+        caught && typeof caught === 'object' && 'code' in caught ? caught.code : undefined;
       if (
-        caught &&
-        typeof caught === 'object' &&
-        'code' in caught &&
-        caught.code === 'QUOTE_CHANGED'
+        code === 'QUOTE_CHANGED' ||
+        code === 'UNIT_UNAVAILABLE' ||
+        code === 'ONLINE_DEPOSIT_UNAVAILABLE'
       ) {
         setStep(0);
         await loadQuote();
-        setIssue('Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.');
+        setIssue(
+          code === 'UNIT_UNAVAILABLE'
+            ? 'Một bộ vừa được người khác đặt. Hãy chọn lại mẫu, size hoặc lịch.'
+            : code === 'ONLINE_DEPOSIT_UNAVAILABLE'
+              ? 'Chưa thể đặt cọc online cho lịch này. Hãy xem báo giá mới hoặc gửi yêu cầu.'
+              : 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
+        );
       } else {
         const uncertain = hasPendingRentalOrder();
         setPendingRequest(uncertain);
@@ -540,14 +574,17 @@ export function BookingPage({
       const result = await recoverPendingRentalOrder();
       setPendingRequest(false);
       if (result) {
-        setSubmittedDetails(result);
-        setSubmittedId(result.code);
         try {
           window.sessionStorage.removeItem(bookingDraftStorageKey);
         } catch {
           /* Completed. */
         }
         onCustomerCreated?.('');
+        if (result.onlineDeposit) go('myRentalDetail', { order: result.code });
+        else {
+          setSubmittedDetails(result);
+          setSubmittedId(result.code);
+        }
       }
     } catch (caught) {
       const code =
@@ -590,6 +627,7 @@ export function BookingPage({
     }
   };
   const requiresAuthentication = /AUTH|SESSION|UNAUTHORIZED/i.test(quoteIssueCode);
+  const advanceDeposit = apiMode ? quote?.advanceDepositVnd : undefined;
   if (submittedId)
     return (
       <div className="page booking-page">
@@ -635,7 +673,7 @@ export function BookingPage({
             }
           >
             {apiMode
-              ? 'Chưa giữ bộ hoặc thu tiền. Theo dõi yêu cầu để biết bước tiếp theo.'
+              ? 'Sau khi Studio xác nhận và giữ trang phục, bạn có thể thanh toán trong chi tiết đơn.'
               : 'Thông tin chỉ được lưu tạm trong trình duyệt này, không tạo đơn thật.'}
           </Feedback>
           <div className="booking-success-details">
@@ -1271,7 +1309,7 @@ export function BookingPage({
                         <strong>{money(quote.discount)}</strong>
                       </div>
                       <div className="quote-total">
-                        <span>Dự kiến thu khi nhận</span>
+                        <span>Tổng dự kiến</span>
                         <strong>{money(quote.amountDueAtPickup)}</strong>
                       </div>
                       <small>
@@ -1362,10 +1400,12 @@ export function BookingPage({
                     </strong>
                   </div>
                   <div>
-                    <span>Tiền thuê / cọc</span>
-                    <strong>
-                      {money(quote?.rental ?? 0)} / {money(quote?.deposit ?? 0)}
-                    </strong>
+                    <span>Tiền thuê</span>
+                    <strong>{money(quote?.rental ?? 0)}</strong>
+                  </div>
+                  <div>
+                    <span>Tiền cọc</span>
+                    <strong>{money(quote?.deposit ?? 0)}</strong>
                   </div>
                   {quote?.promotionCode && (
                     <div>
@@ -1376,9 +1416,22 @@ export function BookingPage({
                     </div>
                   )}
                   <div>
-                    <span>Tổng dự kiến khi nhận đồ</span>
+                    <span>Tổng dự kiến</span>
                     <strong>{money(quote?.amountDueAtPickup ?? 0)}</strong>
                   </div>
+                  {advanceDeposit !== undefined && advanceDeposit > 0 && quote && (
+                    <>
+                      <div>
+                        <span>Cọc trước để giữ lịch</span>
+                        <strong>{money(advanceDeposit)}</strong>
+                      </div>
+                      <div>
+                        <span>Còn trả khi nhận đồ</span>
+                        <strong>{money(quote.amountDueAtPickup - advanceDeposit)}</strong>
+                      </div>
+                      <p className="inline-note">Cọc trước được trừ vào tiền cọc khi nhận đồ.</p>
+                    </>
+                  )}
                   <PolicyDetails title="Chính sách trả trễ, cọc và hủy đơn">
                     <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
                     <p className="inline-note">
@@ -1386,13 +1439,11 @@ export function BookingPage({
                       trước khi gửi yêu cầu.
                     </p>
                   </PolicyDetails>
-                  <Feedback
-                    tone="warning"
-                    title="Yêu cầu chưa giữ trang phục cho đến khi studio xác nhận."
-                  >
-                    Đây là số tiền dự kiến. Studio xác nhận đơn trước khi phát hành chứng từ và thu
-                    tiền.
-                  </Feedback>
+                  {apiMode && advanceDeposit === undefined && (
+                    <Feedback tone="info" title="Chưa cần thanh toán">
+                      Bạn có thể thanh toán trong chi tiết đơn sau khi Studio xác nhận.
+                    </Feedback>
+                  )}
                 </div>
               )}
             </>
@@ -1415,6 +1466,11 @@ export function BookingPage({
             >
               {step === 0 ? 'Về catalog' : 'Quay lại'}
             </Button>
+            {step === 1 && customerAuthenticated && (advanceDeposit ?? 0) > 0 && (
+              <Button variant="quiet" disabled={busy} onClick={() => void submit()}>
+                Gửi yêu cầu, trả tại quầy
+              </Button>
+            )}
             {step === 0 ? (
               <Button
                 onClick={next}
@@ -1433,12 +1489,18 @@ export function BookingPage({
               <Button
                 onClick={() => {
                   if (apiMode && !customerAuthenticated) continueToAuth('login');
-                  else void submit();
+                  else void submit(advanceDeposit !== undefined);
                 }}
                 loading={busy}
                 disabled={!quote}
               >
-                {apiMode && !customerAuthenticated ? 'Đăng nhập để gửi' : 'Gửi yêu cầu thuê'}{' '}
+                {apiMode && !customerAuthenticated
+                  ? 'Đăng nhập để tiếp tục'
+                  : advanceDeposit === undefined
+                    ? 'Gửi yêu cầu thuê'
+                    : advanceDeposit > 0
+                      ? `Đặt cọc ${money(advanceDeposit)}`
+                      : 'Đặt thuê'}{' '}
                 <Icon name="arrow" size={18} />
               </Button>
             )}
@@ -1516,7 +1578,7 @@ function BookingSummaryContent({
             </div>
           )}
           <div className="sidebar-money">
-            <span>Dự kiến thu khi nhận</span>
+            <span>Tổng dự kiến</span>
             <strong>{money(quote.amountDueAtPickup)}</strong>
           </div>
           <small>Chưa thu tiền · Báo giá {apiMode ? 'từ hệ thống' : 'xem thử'}</small>

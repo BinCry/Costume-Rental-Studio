@@ -1,4 +1,10 @@
-import { PayOS, type PaymentLinkStatus, type Webhook, type WebhookData } from '@payos/node';
+import {
+  NotFoundError,
+  PayOS,
+  type PaymentLinkStatus,
+  type Webhook,
+  type WebhookData,
+} from '@payos/node';
 
 import { AppError } from '../../common/errors/app-error.js';
 import { env } from '../../config/env.js';
@@ -10,11 +16,20 @@ export interface PayosCheckout {
   expiredAt: Date | null;
   orderCode: number;
   amountVnd: number;
+  amountPaidVnd?: number;
   status: PaymentLinkStatus;
 }
 
-export async function getPayosCheckout(orderCode: number): Promise<PayosCheckout> {
-  const response = await client().paymentRequests.get(orderCode);
+const reconciliationOptions = { timeout: 5_000, maxRetries: 0 };
+
+export async function getPayosCheckout(
+  orderCode: number,
+  reconcile = false,
+): Promise<PayosCheckout> {
+  const requests = client().paymentRequests;
+  const response = await (reconcile
+    ? requests.get(orderCode, reconciliationOptions)
+    : requests.get(orderCode));
   return {
     paymentLinkId: response.id,
     checkoutUrl: `${env.PAYOS_CHECKOUT_BASE_URL.replace(/\/+$/, '')}/${response.id}`,
@@ -22,8 +37,18 @@ export async function getPayosCheckout(orderCode: number): Promise<PayosCheckout
     expiredAt: null,
     orderCode: response.orderCode,
     amountVnd: response.amount,
+    amountPaidVnd: response.amountPaid,
     status: response.status,
   };
+}
+
+export async function findPayosCheckout(orderCode: number): Promise<PayosCheckout | null> {
+  try {
+    return await getPayosCheckout(orderCode, true);
+  } catch (error) {
+    if (error instanceof NotFoundError) return null;
+    throw error;
+  }
 }
 
 function client() {
@@ -47,13 +72,17 @@ export async function createPayosCheckout(input: {
   orderCode: number;
   amountVnd: number;
   description: string;
+  returnUrl?: string;
+  cancelUrl?: string;
+  expiresAt?: Date;
 }): Promise<PayosCheckout> {
   const response = await client().paymentRequests.create({
     orderCode: input.orderCode,
     amount: input.amountVnd,
     description: input.description,
-    returnUrl: env.PAYOS_RETURN_URL!,
-    cancelUrl: env.PAYOS_CANCEL_URL!,
+    returnUrl: input.returnUrl ?? env.PAYOS_RETURN_URL!,
+    cancelUrl: input.cancelUrl ?? env.PAYOS_CANCEL_URL!,
+    ...(input.expiresAt && { expiredAt: Math.floor(input.expiresAt.getTime() / 1_000) }),
   });
   return {
     paymentLinkId: response.paymentLinkId,
@@ -66,12 +95,20 @@ export async function createPayosCheckout(input: {
   };
 }
 
-export async function cancelPayosCheckout(paymentLinkId: string, reason: string) {
-  const response = await client().paymentRequests.cancel(paymentLinkId, reason);
+export async function cancelPayosCheckout(
+  paymentLinkId: string,
+  reason: string,
+  reconcile = false,
+) {
+  const requests = client().paymentRequests;
+  const response = await (reconcile
+    ? requests.cancel(paymentLinkId, reason, reconciliationOptions)
+    : requests.cancel(paymentLinkId, reason));
   return {
     paymentLinkId: response.id,
     orderCode: response.orderCode,
     amountVnd: response.amount,
+    amountPaidVnd: response.amountPaid,
     status: response.status,
   };
 }
