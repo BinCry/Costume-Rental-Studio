@@ -408,7 +408,7 @@ describe('rental extension and amendment service', () => {
     );
   });
 
-  it('extends and charges only the garments remaining with the customer', async () => {
+  it('previews and charges the same fee for only the garments still with the customer', async () => {
     const order = activeOrder();
     order.items.push({
       ...order.items[0]!,
@@ -417,9 +417,20 @@ describe('rental extension and amendment service', () => {
       allocationStatus: 'COMPLETED',
     });
     const tx = transactionFor(order);
+    const newDueAt = new Date('2026-10-13T08:00:00.000Z');
+    const preview = await service.previewExtension(actor, orderId, newDueAt);
+    expect(preview).toEqual({
+      version: 7,
+      newDueAt: newDueAt.toISOString(),
+      itemCount: 1,
+      additionalFeeVnd: '100000',
+    });
+    expect(tx.rentalOrder.update).not.toHaveBeenCalled();
+    expect(tx.rentalOrderEvent.create).not.toHaveBeenCalled();
+
     await service.extendOrder(actor, orderId, {
-      expectedVersion: 7,
-      newDueAt: new Date('2026-10-13T08:00:00.000Z'),
+      expectedVersion: preview.version,
+      newDueAt,
       reason: 'Customer is keeping one garment',
     });
     expect(tx.rentalOrder.update).toHaveBeenCalledWith(
@@ -432,6 +443,13 @@ describe('rental extension and amendment service', () => {
         }),
       }),
     );
+  });
+
+  it('previews zero fees when the new due date stays within the paid rental days', async () => {
+    transactionFor(activeOrder({ plannedDueAt: new Date('2026-10-11T22:00:00.000Z') }));
+    await expect(
+      service.previewExtension(actor, orderId, new Date('2026-10-12T07:00:00.000Z')),
+    ).resolves.toMatchObject({ itemCount: 1, additionalFeeVnd: '0' });
   });
 
   it('rejects a stale extension version, preventing concurrent double extension', async () => {
@@ -449,10 +467,15 @@ describe('rental extension and amendment service', () => {
     const tx = transactionFor(activeOrder());
     tx.unitBlock.findFirst.mockResolvedValue({ id: 'conflicting-block' });
 
+    const newDueAt = new Date('2026-10-14T08:00:00.000Z');
+    await expect(service.previewExtension(actor, orderId, newDueAt)).rejects.toMatchObject({
+      statusCode: 409,
+      code: 'UNIT_UNAVAILABLE',
+    });
     await expect(
       service.extendOrder(actor, orderId, {
         expectedVersion: 7,
-        newDueAt: new Date('2026-10-14T08:00:00.000Z'),
+        newDueAt,
         reason: 'Conflicting request',
       }),
     ).rejects.toMatchObject({ statusCode: 409, code: 'UNIT_UNAVAILABLE' });

@@ -1438,13 +1438,41 @@ export const openApiDocument = {
         },
       },
     },
+    '/rentals/orders/{orderId}/extension': {
+      get: {
+        tags: ['Rentals'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Preview the fee for extending an active rental order',
+        parameters: [
+          {
+            in: 'path',
+            name: 'orderId',
+            required: true,
+            schema: { type: 'string', format: 'uuid' },
+          },
+          {
+            in: 'query',
+            name: 'newDueAt',
+            required: true,
+            schema: { type: 'string', format: 'date-time' },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Extension fee, new due date, number of extended units, and order version',
+          },
+          '400': { $ref: '#/components/responses/BadRequest' },
+          '409': { $ref: '#/components/responses/Conflict' },
+        },
+      },
+    },
     '/rentals/orders/{orderId}/extend': {
       post: {
         tags: ['Rentals'],
         security: [{ bearerAuth: [] }],
         summary: 'Extend an active rental order and create an EXTRA balance',
         description:
-          'Requires expectedVersion, newDueAt, and reason. Every allocated unit is locked and checked for conflicts.',
+          'Requires expectedVersion, newDueAt, and reason. Units still with the customer are locked and checked for conflicts.',
         responses: {
           '200': { description: 'Rental order extended' },
           '400': { $ref: '#/components/responses/BadRequest' },

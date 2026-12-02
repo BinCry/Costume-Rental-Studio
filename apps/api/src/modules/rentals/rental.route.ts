@@ -18,6 +18,7 @@ import {
   debtListSchema,
   eventListSchema,
   extendOrderSchema,
+  extensionPreviewSchema,
   listOrdersSchema,
   orderIdSchema,
   pickupSchema,
@@ -144,6 +145,17 @@ rentalRouter.post('/orders/:orderId/reallocate', async (req, res) =>
     'Rental unit reallocated',
   ),
 );
+rentalRouter.get('/orders/:orderId/extension', async (req, res) => {
+  const { newDueAt } = parse(
+    extensionPreviewSchema.safeParse(req.query),
+    'Invalid rental extension date',
+  );
+  return sendSuccess(
+    res,
+    await service.previewExtension(res.locals.actor, orderId(req.params), newDueAt),
+    'Rental extension calculated',
+  );
+});
 rentalRouter.post('/orders/:orderId/extend', async (req, res) =>
   sendSuccess(
     res,

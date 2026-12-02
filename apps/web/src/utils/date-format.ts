@@ -29,7 +29,7 @@ export function minimumRentalReturnDateTime(pickup: string, now: number) {
 }
 
 export function formatPolicyDate(value?: string) {
-  return value ? formatCalendarDate(value) : 'Hiện hành';
+  return value ? formatCalendarDate(value) : 'Chưa có ngày kết thúc';
 }
 
 const vietnamDateTime = new Intl.DateTimeFormat('en-GB', {

@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   noShow: vi.fn(),
   reallocate: vi.fn(),
   extend: vi.fn(),
+  previewExtension: vi.fn(),
   amend: vi.fn(),
   events: vi.fn(),
 }));
@@ -58,6 +59,7 @@ vi.mock('../src/modules/rentals/rental.service.js', () => ({
   markNoShow: mocks.noShow,
   reallocateOrder: mocks.reallocate,
   extendOrder: mocks.extend,
+  previewExtension: mocks.previewExtension,
   amendOrderItem: mocks.amend,
   listOrderEvents: mocks.events,
 }));
@@ -102,6 +104,33 @@ describe('Rental order HTTP routes', () => {
       .post(`/api/v1/rentals/orders/${orderId}/confirm`)
       .send({})
       .expect(401);
+  });
+  it('previews an extension with a valid due date and leaves the order unchanged', async () => {
+    const app = createApp();
+    const path = `/api/v1/rentals/orders/${orderId}/extension`;
+    const bearer = await token();
+    const preview = {
+      version: 4,
+      newDueAt: '2026-10-20T08:00:00.000Z',
+      itemCount: 1,
+      additionalFeeVnd: '100000',
+    };
+    mocks.previewExtension.mockResolvedValueOnce(preview);
+
+    await request(app).get(path).query({ newDueAt: preview.newDueAt }).expect(401);
+    await request(app).get(path).set(auth(bearer)).query({ newDueAt: 'invalid' }).expect(400);
+    await request(app)
+      .get(path)
+      .set(auth(bearer))
+      .query({ newDueAt: preview.newDueAt })
+      .expect(200, { success: true, data: preview, message: 'Rental extension calculated' });
+
+    expect(mocks.previewExtension).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: actorId }),
+      orderId,
+      new Date(preview.newDueAt),
+    );
+    expect(mocks.extend).not.toHaveBeenCalled();
   });
   it('wires create, availability, update, and lifecycle actions', async () => {
     const bearer = await token();

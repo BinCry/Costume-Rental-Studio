@@ -2894,8 +2894,8 @@ export function PoliciesPage({
                       />
                       <KeyFacts
                         rows={[
-                          { label: 'Bắt đầu', value: policy.from },
-                          { label: 'Kết thúc', value: policy.to ?? 'Chưa có' },
+                          { label: 'Bắt đầu', value: formatPolicyDate(policy.from) },
+                          { label: 'Kết thúc', value: formatPolicyDate(policy.to) },
                           {
                             label: 'Đếm ngày',
                             value:

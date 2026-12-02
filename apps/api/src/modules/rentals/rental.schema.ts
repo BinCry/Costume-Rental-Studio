@@ -171,12 +171,8 @@ export const confirmSchema = versionSchema
 export const reallocateSchema = versionSchema
   .extend({ orderItemId: z.uuid(), unitId: z.uuid(), reason: z.string().trim().min(1).max(10_000) })
   .strict();
-export const extendOrderSchema = versionSchema
-  .extend({
-    newDueAt: z.coerce.date(),
-    reason: z.string().trim().min(1).max(10_000),
-  })
-  .strict();
+export const extensionPreviewSchema = z.object({ newDueAt: z.coerce.date() }).strict();
+export const extendOrderSchema = reasonSchema.extend(extensionPreviewSchema.shape);
 export const amendOrderItemSchema = versionSchema
   .extend({
     newVariantId: z.uuid(),

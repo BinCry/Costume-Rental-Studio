@@ -1,11 +1,11 @@
 const { expect, it } = globalThis;
-const { formatPolicyDate, formatVietnamDate, formatVietnamDateTime } = await import('../src/utils/date-format.ts');
+const { formatPolicyDate, formatVietnamDate, formatVietnamDateTime } =
+  await import('../src/utils/date-format.ts');
 
-it('formats policy version calendar dates and preserves the open-ended label', () => {
+it('formats policy dates and describes a missing end date without implying it is active', () => {
   expect(formatPolicyDate('2026-03-05')).toBe('05/03/2026');
-  expect(formatPolicyDate(undefined)).toBe('Hiện hành');
+  expect(formatPolicyDate(undefined)).toBe('Chưa có ngày kết thúc');
 });
-
 
 it('formats a booking summary date without shifting the selected wall-clock time', async () => {
   const { formatLocalDateTime } = await import('../src/utils/date-format.ts');

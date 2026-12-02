@@ -1066,6 +1066,72 @@ export async function reallocateOrder(
     return result;
   }, transactionOptions);
 }
+async function planExtension(tx: Prisma.TransactionClient, order: LockedOrder, newDueAt: Date) {
+  if (newDueAt <= order.plannedDueAt)
+    throw new AppError(
+      400,
+      'INVALID_EXTENSION_PERIOD',
+      'newDueAt must be after the current due date',
+    );
+  const timezone = order.pickupBranch.timezone;
+  const mode = order.policyVersion.billingDayMode;
+  const totalDays = billableDays(order.plannedStartAt, newDueAt, mode, timezone);
+  const previousDays = billableDays(order.plannedStartAt, order.plannedDueAt, mode, timezone);
+  if (order.policyVersion.maxRentalDays && totalDays > order.policyVersion.maxRentalDays)
+    throw new AppError(
+      400,
+      'INVALID_RENTAL_PERIOD',
+      'Extension exceeds the maximum rental duration',
+    );
+  const itemsWithCustomer = order.items.filter((item) => item.allocationStatus === 'ACTIVE');
+  const unitIds = itemsWithCustomer
+    .map((item) => item.unitId)
+    .filter((unitId): unitId is string => Boolean(unitId));
+  if (!itemsWithCustomer.length || unitIds.length !== itemsWithCustomer.length)
+    throw new AppError(
+      409,
+      'INVALID_ALLOCATION',
+      'Đơn cần có ít nhất một bộ đang ở khách và mỗi bộ phải được gán barcode.',
+    );
+  const units = await lockUnits(tx, unitIds);
+  const extraDays = totalDays - previousDays;
+  const updates = [];
+  let additionalFeeVnd = 0n;
+  for (const item of itemsWithCustomer) {
+    const unit = units.find((candidate) => candidate.id === item.unitId);
+    if (!unit) throw new AppError(409, 'UNIT_UNAVAILABLE', 'Allocated unit is no longer available');
+    const occupiedUntil = bookingReservationUntil(
+      newDueAt,
+      order.policyVersion.lateReturnBufferMinutes,
+      unit.variant?.cleaningBufferMinutes ?? item.variant?.cleaningBufferMinutes ?? null,
+      order.policyVersion.defaultCleaningBufferMinutes,
+    );
+    await assertUnitAvailableForPeriod(tx, unit.id, order.plannedDueAt, occupiedUntil, item.id);
+    additionalFeeVnd += item.unitDailyPriceVnd * BigInt(extraDays);
+    updates.push({
+      where: { id: item.id },
+      data: { occupiedUntil, billableDays: item.billableDays + extraDays },
+    });
+  }
+  return { updates, additionalFeeVnd, previousDays, totalDays };
+}
+
+export async function previewExtension(actor: AuthenticatedActor, id: string, newDueAt: Date) {
+  requireEmployee(actor);
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    assertManage(actor, order);
+    assertStatus(order.status, ['ACTIVE']);
+    const { updates, additionalFeeVnd } = await planExtension(tx, order, newDueAt);
+    return {
+      version: order.version,
+      newDueAt: newDueAt.toISOString(),
+      itemCount: updates.length,
+      additionalFeeVnd: additionalFeeVnd.toString(),
+    };
+  }, transactionOptions);
+}
+
 export async function extendOrder(actor: AuthenticatedActor, id: string, input: ExtendOrderInput) {
   requireEmployee(actor);
   return prisma.$transaction(async (tx) => {
@@ -1073,53 +1139,11 @@ export async function extendOrder(actor: AuthenticatedActor, id: string, input: 
     assertManage(actor, order);
     assertStatus(order.status, ['ACTIVE']);
     assertVersion(order.version, input.expectedVersion);
-    if (input.newDueAt <= order.plannedDueAt)
-      throw new AppError(
-        400,
-        'INVALID_EXTENSION_PERIOD',
-        'newDueAt must be after the current due date',
-      );
-    const timezone = order.pickupBranch.timezone;
-    const mode = order.policyVersion.billingDayMode;
-    const totalDays = billableDays(order.plannedStartAt, input.newDueAt, mode, timezone);
-    const previousDays = billableDays(order.plannedStartAt, order.plannedDueAt, mode, timezone);
-    if (order.policyVersion.maxRentalDays && totalDays > order.policyVersion.maxRentalDays)
-      throw new AppError(
-        400,
-        'INVALID_RENTAL_PERIOD',
-        'Extension exceeds the maximum rental duration',
-      );
-    const itemsWithCustomer = order.items.filter((item) => item.allocationStatus === 'ACTIVE');
-    const unitIds = itemsWithCustomer
-      .map((item) => item.unitId)
-      .filter((unitId): unitId is string => Boolean(unitId));
-    if (!itemsWithCustomer.length || unitIds.length !== itemsWithCustomer.length)
-      throw new AppError(
-        409,
-        'INVALID_ALLOCATION',
-        'Đơn cần có ít nhất một bộ đang ở khách và mỗi bộ phải được gán barcode.',
-      );
-    const units = await lockUnits(tx, unitIds);
-    const extraDays = totalDays - previousDays;
-    const updates = [];
-    let additionalFeeVnd = 0n;
-    for (const item of itemsWithCustomer) {
-      const unit = units.find((candidate) => candidate.id === item.unitId);
-      if (!unit)
-        throw new AppError(409, 'UNIT_UNAVAILABLE', 'Allocated unit is no longer available');
-      const occupiedUntil = bookingReservationUntil(
-        input.newDueAt,
-        order.policyVersion.lateReturnBufferMinutes,
-        unit.variant?.cleaningBufferMinutes ?? item.variant?.cleaningBufferMinutes ?? null,
-        order.policyVersion.defaultCleaningBufferMinutes,
-      );
-      await assertUnitAvailableForPeriod(tx, unit.id, order.plannedDueAt, occupiedUntil, item.id);
-      additionalFeeVnd += item.unitDailyPriceVnd * BigInt(extraDays);
-      updates.push({
-        where: { id: item.id },
-        data: { occupiedUntil, billableDays: item.billableDays + extraDays },
-      });
-    }
+    const { updates, additionalFeeVnd, previousDays, totalDays } = await planExtension(
+      tx,
+      order,
+      input.newDueAt,
+    );
     const result = await tx.rentalOrder.update({
       where: { id },
       data: {

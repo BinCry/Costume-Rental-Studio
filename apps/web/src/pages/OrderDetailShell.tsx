@@ -83,8 +83,8 @@ function inspectionLabel(status: string | null | undefined) {
   if (status === 'HAS_MISSING_ITEM') return 'Đã đánh giá · có đồ thiếu';
   return status ?? 'Chưa có trạng thái';
 }
-function refundLabel(status: string) {
-  if (status === 'COMPLETED') return 'Đã hoàn cọc';
+function refundLabel({ status, paymentPurpose }: OrderRefundRecord) {
+  if (status === 'COMPLETED') return paymentPurpose === 'DEPOSIT' ? 'Đã hoàn cọc' : 'Đã hoàn tiền';
   if (status === 'PROCESSING' || status === 'REQUESTED' || status === 'PENDING')
     return 'Đang chờ xử lý';
   if (status === 'FAILED') return 'Thất bại';
@@ -855,7 +855,7 @@ function ReturnSettlementWorkflow({
                             {refund.paymentPurpose === 'RENTAL' ? 'Tiền thuê' : 'Tiền cọc'}
                           </span>
                         )}
-                        <span>{refundLabel(refund.status)}</span>
+                        <span>{refundLabel(refund)}</span>
                         {refund.method === 'CASH' && <span>Tiền mặt</span>}
                         {refund.method === 'BANK_TRANSFER' && (
                           <span>

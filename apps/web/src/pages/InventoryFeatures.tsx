@@ -236,12 +236,19 @@ export function InventoryPage({
   canManage?: boolean;
 }) {
   const realApiMode = apiEnabled && hasAccessToken();
-  const { loading, error, data, retry } = useFixtureResource(scenario, studioAdapter.units);
+  const { loading, error, data, retry } = useFixtureResource(
+    scenario,
+    studioAdapter.units,
+    branch,
+    { keepDataOnRetry: true },
+  );
   const loadBlocks = useCallback(
     async () => (realApiMode ? listUnitBlocks({ branchName: branch }) : []),
     [branch, realApiMode],
   );
-  const blocksResource = useFixtureResource(scenario, loadBlocks, branch);
+  const blocksResource = useFixtureResource(scenario, loadBlocks, branch, {
+    keepDataOnRetry: true,
+  });
   const loadCapacity = useCallback(
     async () => (realApiMode && branch ? listCapacityWindows(branch) : []),
     [branch, realApiMode],
@@ -538,7 +545,7 @@ export function InventoryPage({
     : '';
   return (
     <StateGate
-      loading={loading}
+      loading={loading && !data}
       error={error}
       data={data}
       retry={retry}
@@ -846,7 +853,7 @@ export function InventoryPage({
                         </button>
                       </Feedback>
                     )}
-                    {blocksResource.loading ? (
+                    {blocksResource.loading && !blocksResource.data ? (
                       <p className="muted" role="status">
                         Đang tải lịch…
                       </p>
@@ -855,6 +862,7 @@ export function InventoryPage({
                         className="responsive-table"
                         role="region"
                         aria-label="Bảng lịch xử lý"
+                        aria-busy={blocksResource.loading}
                         tabIndex={0}
                       >
                         <table>
@@ -899,7 +907,7 @@ export function InventoryPage({
                                       <Button
                                         type="button"
                                         variant="quiet"
-                                        disabled={busy}
+                                        disabled={busy || blocksResource.loading}
                                         onClick={() => void updateBlock(block, 'start')}
                                       >
                                         Bắt đầu
@@ -907,7 +915,7 @@ export function InventoryPage({
                                       <Button
                                         type="button"
                                         variant="quiet"
-                                        disabled={busy}
+                                        disabled={busy || blocksResource.loading}
                                         onClick={() => {
                                           const unit = units.find(
                                             (candidate) => candidate.apiId === block.unitId,
@@ -934,7 +942,7 @@ export function InventoryPage({
                                       <Button
                                         type="button"
                                         variant="quiet"
-                                        disabled={busy}
+                                        disabled={busy || blocksResource.loading}
                                         onClick={() => {
                                           setScheduleIssue('');
                                           setScheduleNotice('');
@@ -951,6 +959,7 @@ export function InventoryPage({
                                       type="button"
                                       variant="secondary"
                                       loading={busy}
+                                      disabled={blocksResource.loading}
                                       onClick={() => void updateBlock(block, 'complete')}
                                     >
                                       Hoàn tất

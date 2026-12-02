@@ -28,7 +28,6 @@ import type { DemoScenario, Order, OrderStatus } from '../fixtures/types';
 import type { Unit } from '../fixtures/studio';
 import {
   apiEnabled,
-  extendOrder as extendApiOrder,
   hasAccessToken,
   prepareAndReadyOrder,
   listRentalAvailability,
@@ -39,6 +38,7 @@ import {
   reschedulePendingOrder,
 } from '../api/client';
 import { OrderCancelDialog } from './OrderCancelDialog';
+import { OrderExtensionDialog } from './OrderExtensionDialog';
 
 const loadOrders = (scenario: DemoScenario) => fixtureAdapter.listOrders(scenario);
 const toDateTimeLocal = (value?: string) => {
@@ -47,11 +47,17 @@ const toDateTimeLocal = (value?: string) => {
   if (Number.isNaN(date.getTime())) return '';
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
+const missedPickupStatuses: OrderStatus[] = [
+  'PENDING_CONFIRMATION',
+  'CONFIRMED',
+  'PREPARING',
+  'READY_FOR_PICKUP',
+];
 const groupDefs: { label: string; statuses: OrderStatus[] }[] = [
   { label: 'Chờ xác nhận', statuses: ['PENDING_CONFIRMATION'] },
   { label: 'Chờ đặt cọc', statuses: ['PENDING_DEPOSIT'] },
   { label: 'Sắp giao', statuses: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'] },
-  { label: 'Lỡ lịch nhận', statuses: ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING'] },
+  { label: 'Lỡ lịch nhận', statuses: missedPickupStatuses },
   { label: 'Đang thuê', statuses: ['ACTIVE'] },
   { label: 'Quá hạn', statuses: ['ACTIVE'] },
   { label: 'Cần kiểm tra', statuses: ['RETURN_INSPECTION'] },
@@ -95,7 +101,7 @@ function isOverdueRental(order: Order) {
 }
 function hasMissedPickup(order: Order, now: number) {
   return (
-    ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING'].includes(order.status) &&
+    missedPickupStatuses.includes(order.status) &&
     orderTimestamp(order.apiPlannedStartAt, order.pickup) <= now
   );
 }
@@ -485,30 +491,6 @@ export function OrdersPage({
       retry();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Chưa kiểm tra được giao dịch cọc.');
-    } finally {
-      setBusy(false);
-    }
-  };
-  const extendRental = async () => {
-    if (!order || !realApiMode || !extensionValid || !changeNote.trim()) {
-      setNotice('Chọn hạn mới hợp lệ và nhập lý do gia hạn trước khi xác nhận.');
-      setDialog(null);
-      return;
-    }
-    setBusy(true);
-    setNotice('');
-    try {
-      await extendApiOrder(order.id, order.version, proposedDue, changeNote.trim());
-      setDialog(null);
-      setProposedDue('');
-      setChangeNote('');
-      setNotice(
-        'Đã gia hạn đơn trên máy chủ. Hạn trả và phí phát sinh đã được cập nhật theo chính sách.',
-      );
-      retry();
-    } catch (caught) {
-      setNotice(caught instanceof Error ? caught.message : 'Không thể gia hạn đơn.');
-      setDialog(null);
     } finally {
       setBusy(false);
     }
@@ -1236,8 +1218,8 @@ export function OrdersPage({
                 {realApiMode &&
                   order.status !== 'PENDING_CONFIRMATION' &&
                   hasMissedPickup(order, observedAt) && (
-                    <Feedback tone="warning" title="Đã qua lịch nhận, đồ chưa sẵn sàng">
-                      Kiểm tra với khách trước khi tiếp tục chuẩn bị hoặc hủy đơn.
+                    <Feedback tone="warning" title="Đã qua lịch nhận">
+                      Liên hệ với khách để xác nhận họ còn đến nhận.
                     </Feedback>
                   )}
                 {realApiMode &&
@@ -1384,11 +1366,10 @@ export function OrdersPage({
                         Hạn trả của đơn chưa thay đổi. Kiểm tra lại ngày giờ khách yêu cầu.
                       </Feedback>
                     )}
-                    {extensionValid && (
+                    {extensionValid && !realApiMode && (
                       <Feedback tone="info" title="Cần kiểm tra trước khi gia hạn">
-                        {realApiMode
-                          ? `Máy chủ sẽ kiểm tra chính sách và lịch của từng bộ trước khi cập nhật hạn trả ${formatLocalDateTime(proposedDue)} cùng phí phát sinh.`
-                          : `Yêu cầu đến ${formatLocalDateTime(proposedDue)} đang là bản nháp trong phiên demo; hạn trả chưa thay đổi.`}
+                        Yêu cầu đến {formatLocalDateTime(proposedDue)} đang là bản nháp trong phiên
+                        demo, hạn trả chưa thay đổi.
                       </Feedback>
                     )}
                     {realApiMode && (
@@ -1397,7 +1378,7 @@ export function OrdersPage({
                         loading={busy}
                         onClick={() => setDialog('extend')}
                       >
-                        Xem lại và gia hạn
+                        Xem phí gia hạn
                       </Button>
                     )}
                   </div>
@@ -1546,27 +1527,20 @@ export function OrdersPage({
         </ConfirmDialog>
       )}
       {dialog === 'extend' && order && realApiMode && (
-        <ConfirmDialog
-          title={`Gia hạn đơn ${order.id}`}
-          confirmText="Xác nhận gia hạn"
-          onConfirm={() => void extendRental()}
+        <OrderExtensionDialog
+          key={`${order.id}:${proposedDue}`}
+          orderCode={order.id}
+          newDueAt={proposedDue}
+          reason={changeNote.trim()}
           onClose={() => setDialog(null)}
-          loading={busy}
-        >
-          <p>
-            Cập nhật hạn trả đến <strong>{formatLocalDateTime(proposedDue)}</strong> cho{' '}
-            {order.items.filter((item) => item.apiAllocationStatus === 'ACTIVE').length} bộ đang ở
-            khách.
-          </p>
-          <p>
-            Máy chủ kiểm tra chính sách, giới hạn thời gian và lịch của các bộ đang thuê. Nếu hợp
-            lệ, hạn trả và phí phát sinh sẽ được cập nhật vào đơn; phần phí phát sinh cần thu theo
-            luồng thanh toán hiện có.
-          </p>
-          <p>
-            <strong>Lý do:</strong> {changeNote.trim()}
-          </p>
-        </ConfirmDialog>
+          onExtended={() => {
+            setDialog(null);
+            setProposedDue('');
+            setChangeNote('');
+            setNotice('Đã cập nhật hạn trả và phí gia hạn.');
+            retry();
+          }}
+        />
       )}
     </div>
   );

@@ -716,6 +716,9 @@ function apiErrorMessage(status: number, code: string) {
     QUOTE_CHANGED: 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
     QUOTE_CONTEXT_MISSING: 'Hãy tải lại báo giá trước khi gửi yêu cầu.',
     INVALID_ORDER_TRANSITION: 'Đơn đã chuyển sang trạng thái khác. Hãy tải lại trước khi thao tác.',
+    INVALID_EXTENSION_PERIOD: 'Hạn trả mới phải sau hạn trả hiện tại.',
+    INVALID_RENTAL_PERIOD:
+      'Thời gian thuê không phù hợp với chính sách của đơn. Hãy chọn lại lịch.',
     CONTACT_CONFLICT:
       'Số điện thoại hoặc email này đã được dùng cho tài khoản khác. Hãy tìm hồ sơ khách sẵn có hoặc nhập thông tin khác.',
     CRM_CASE_NOT_FOUND: 'Không tìm thấy yêu cầu hỗ trợ hoặc yêu cầu không còn truy cập được.',
@@ -2256,6 +2259,22 @@ export async function reschedulePendingOrder(
     }),
   });
 }
+export interface ExtensionPreview {
+  version: number;
+  newDueAt: string;
+  itemCount: number;
+  additionalFeeVnd: string;
+}
+
+export async function previewOrderExtension(orderCode: string, newDueAt: string) {
+  const { id } = orderReference(orderCode);
+  const query = new URLSearchParams({ newDueAt: new Date(newDueAt).toISOString() });
+  return request<ExtensionPreview>(
+    `/api/v1/rentals/orders/${encodeURIComponent(id)}/extension?${query}`,
+    { cache: 'no-store' },
+  );
+}
+
 export async function extendOrder(
   orderCode: string,
   expectedVersion: number,
@@ -2268,7 +2287,7 @@ export async function extendOrder(
     {
       method: 'POST',
       body: JSON.stringify({
-        expectedVersion: reference.version ?? expectedVersion,
+        expectedVersion,
         newDueAt: new Date(newDueAt).toISOString(),
         reason,
       }),
