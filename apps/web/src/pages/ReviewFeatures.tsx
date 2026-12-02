@@ -629,13 +629,14 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
 }
 
 export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
+  const apiMode = apiEnabled && hasAccessToken();
   const [page, setPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
-  const [data, setData] = useState<{
-    items: RentalReviewRecord[];
-    pagination?: { page: number; totalPages: number; totalItems: number };
+  const [loaded, setLoaded] = useState<{
+    queryKey: string;
+    data: Awaited<ReturnType<typeof listAdminReviews>>;
   }>();
   const [selected, setSelected] = useState<RentalReviewRecord>();
   const [note, setNote] = useState('');
@@ -644,6 +645,8 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   const [revision, setRevision] = useState(0);
   const queryKey = `${page}:${search}:${status}:${revision}`;
   const error = errorState?.queryKey === queryKey ? errorState.message : '';
+  const data = loaded?.queryKey === queryKey ? loaded.data : undefined;
+  const loading = apiMode && !data && !error;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -654,7 +657,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   }, [searchDraft]);
 
   useEffect(() => {
-    if (!apiEnabled || !hasAccessToken()) return;
+    if (!apiMode) return;
     let active = true;
     void listAdminReviews({
       page,
@@ -664,7 +667,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
     })
       .then((result) => {
         if (!active) return;
-        setData(result);
+        setLoaded({ queryKey, data: result });
         setErrorState(undefined);
       })
       .catch((cause: unknown) => {
@@ -677,7 +680,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
     return () => {
       active = false;
     };
-  }, [page, queryKey, revision, search, status]);
+  }, [apiMode, page, queryKey, search, status]);
 
   const moderate = async (nextStatus: 'PUBLISHED' | 'HIDDEN') => {
     if (!selected || !canManage) return;
@@ -743,10 +746,19 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
             {error}
           </Feedback>
         ) : null}
-        {data?.items.length ? (
+        {loading ? (
+          <p className="product-review-message" role="status">
+            Đang tải đánh giá…
+          </p>
+        ) : data?.items.length ? (
           <>
-            <div className="order-table-scroll">
-              <table className="order-table admin-reviews-table">
+            <div
+              className="responsive-table catalog-admin-table review-admin-table"
+              role="region"
+              aria-label="Bảng đánh giá trang phục"
+              tabIndex={0}
+            >
+              <table className="admin-reviews-table">
                 <thead>
                   <tr>
                     <th>Mẫu</th>
@@ -761,22 +773,26 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                 <tbody>
                   {data.items.map((review) => (
                     <tr key={review.id}>
-                      <td>
-                        <strong>{review.variant.model.name}</strong>
-                        <small>
-                          {review.variant.sizeCode} / {review.variant.colorCode}
-                        </small>
+                      <td data-label="Mẫu">
+                        <div className="review-admin-model">
+                          <strong>{review.variant.model.name}</strong>
+                          <small>
+                            {review.variant.sizeCode} / {review.variant.colorCode}
+                          </small>
+                        </div>
                       </td>
-                      <td>
+                      <td data-label="Đánh giá">
                         <StarRow value={review.stars} />
                       </td>
-                      <td>{review.authorName}</td>
-                      <td>{formatVietnamDateTime(review.createdAt)}</td>
-                      <td>{review.media.length || '—'}</td>
-                      <td>
+                      <td className="review-admin-metadata">{review.authorName}</td>
+                      <td className="review-admin-metadata">
+                        {formatVietnamDateTime(review.createdAt)}
+                      </td>
+                      <td className="review-admin-metadata">{review.media.length || '—'}</td>
+                      <td data-label="Trạng thái">
                         <StatusLabel {...reviewStatus[review.status]} />
                       </td>
-                      <td>
+                      <td data-label="Chi tiết">
                         <Button
                           variant="quiet"
                           onClick={() => {

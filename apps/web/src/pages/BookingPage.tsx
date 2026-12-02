@@ -170,9 +170,7 @@ export function BookingPage({
   const [draftState, setDraft] = useState<BookingDraft>(() =>
     initialDraft(costumeId, initialContext, resumed),
   );
-  const [mobilePicker, setMobilePicker] = useState<'closed' | 'preview' | 'all'>(() =>
-    costumeId || resumed?.draft.items?.length ? 'closed' : 'preview',
-  );
+  const [mobilePicker, setMobilePicker] = useState<'closed' | 'preview' | 'all'>('closed');
   const [quote, setQuote] = useState<QuoteSnapshot>();
   const [promotionCode, setPromotionCode] = useState('');
   const [appliedPromotionCode, setAppliedPromotionCode] = useState('');
@@ -791,13 +789,12 @@ export function BookingPage({
       <div
         className={`booking-layout ${step === 0 ? 'independent-scroll-workspace' : 'booking-layout--review'}`}
       >
-        {step === 0 && (
+        {step === 0 && lines.length > 0 && (
           <details className="booking-mobile-summary">
             <summary>
-              <span>
-                {totalQuantity} bộ · {lines.length} lựa chọn
-              </span>
-              <strong>{quote ? money(quote.amountDueAtPickup) : 'Chưa có báo giá'}</strong>
+              <span>{totalQuantity} bộ đã chọn</span>
+              {quote && <strong>{money(quote.amountDueAtPickup)}</strong>}
+              <Icon name="chevron" size={16} />
             </summary>
             <BookingSummaryContent
               lines={summaryLines}

@@ -476,11 +476,9 @@ export function CostumeDetailPage({
                     {dateRangeIssue ??
                       (availability === 'error'
                         ? 'Thử tải lại hoặc gửi yêu cầu để studio kiểm tra.'
-                        : available
-                          ? 'Studio giữ bộ sau khi xác nhận yêu cầu.'
-                          : known
-                            ? 'Thử đổi size, màu hoặc lịch thuê.'
-                            : null)}
+                        : known && !available
+                          ? 'Thử đổi size, màu hoặc lịch thuê.'
+                          : null)}
                   </Feedback>
                 </Panel>
                 <div className="feature-actions">
@@ -500,10 +498,6 @@ export function CostumeDetailPage({
                     Bắt đầu đặt thuê
                   </Button>
                 </div>
-                <p className="muted small-note">
-                  Thanh toán online hoặc tại chi nhánh sau khi studio xác nhận. Cọc quyết toán khi
-                  trả đồ.
-                </p>
                 {hasExtraDetails && (
                   <details className="costume-detail-extra">
                     <summary>Chi tiết trang phục</summary>

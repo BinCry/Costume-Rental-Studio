@@ -299,6 +299,17 @@ test('inventory shows readable unit cards without page overflow at 320px', async
     Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
   );
   expect(pageWidth).toBeLessThanOrEqual(321);
+
+  const menu = page.getByRole('button', { name: 'Mở menu chức năng' });
+  await menu.press('Enter');
+  const drawer = page.getByRole('dialog', { name: 'Điều hướng khu vận hành' });
+  await expect(drawer).toBeVisible();
+  await expect
+    .poll(() => drawer.evaluate((element) => element.contains(document.activeElement)))
+    .toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(menu).toBeFocused();
 });
 
 test('staff reports use operations wording and load branch-scoped metrics', async ({ page }) => {

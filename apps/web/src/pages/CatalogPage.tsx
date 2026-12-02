@@ -843,6 +843,7 @@ export function CatalogPage({
               <SelectField
                 label="Loại trang phục"
                 value={category}
+                selectedText={category}
                 onChange={(event) => changeOptions({ category: event.target.value })}
               >
                 {['Tất cả', ...categoryOptions].map((entry) => (
@@ -852,6 +853,7 @@ export function CatalogPage({
               <SelectField
                 label="Kích cỡ"
                 value={size}
+                selectedText={size}
                 onChange={(event) => changeOptions({ size: event.target.value })}
               >
                 {['Tất cả', ...sizeOptions].map((entry) => (
@@ -861,6 +863,7 @@ export function CatalogPage({
               <SelectField
                 label="Màu sắc"
                 value={color}
+                selectedText={color}
                 onChange={(event) => changeOptions({ color: event.target.value })}
               >
                 {['Tất cả', ...colorOptions].map((entry) => (

@@ -66,6 +66,9 @@ test('a customer can remove one size or remove and reselect a costume on mobile'
   await expect(page.getByRole('heading', { name: 'Gửi yêu cầu thuê' })).toBeVisible();
 
   const selectedCostume = page.locator('.booking-costume[aria-pressed="true"]').first();
+  await expect(page.getByRole('textbox', { name: 'Nhận đồ', exact: true })).toBeInViewport();
+  await expect(selectedCostume).toBeHidden();
+  await page.getByRole('button', { name: 'Thêm trang phục', exact: true }).click();
   await expect(selectedCostume).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Bộ đã chọn · 1' })).toBeVisible();
   const selectedCostumeLabel = await selectedCostume.getAttribute('aria-label');

@@ -2214,12 +2214,16 @@ export function BranchesPage({
   const [pendingBranch, setPendingBranch] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
-  const revealBranchEditor = () => {
-    if (!window.matchMedia('(max-width: 1199px), (max-height: 559px)').matches) return;
+  const revealBranchEditor = (focusName = false) => {
+    const stacked = window.matchMedia('(max-width: 1199px), (max-height: 559px)').matches;
+    if (!focusName && !stacked) return;
     window.requestAnimationFrame(() => {
       const editor = document.getElementById('branch-editor');
-      editor?.focus({ preventScroll: true });
-      editor?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      const nameField = focusName
+        ? editor?.querySelector<HTMLInputElement>('input[name="branchName"]')
+        : null;
+      (nameField ?? editor)?.focus({ preventScroll: true });
+      if (stacked) editor?.scrollIntoView({ block: 'start', behavior: 'instant' });
     });
   };
   return (
@@ -2264,7 +2268,7 @@ export function BranchesPage({
           setSelected(code);
           setEditing(draft);
           setIssue('');
-          revealBranchEditor();
+          revealBranchEditor(true);
         };
         return (
           <div className="page">
@@ -2321,6 +2325,7 @@ export function BranchesPage({
                   <div className="stack-form">
                     <Field
                       label="Tên chi nhánh"
+                      name="branchName"
                       value={branch.name}
                       onChange={(e) => setEditing({ ...branch, name: e.target.value })}
                     />

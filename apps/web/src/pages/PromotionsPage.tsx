@@ -514,7 +514,7 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
               label="Tìm mã"
               type="search"
               value={search}
-              placeholder="Mã hoặc tên chương trình"
+              placeholder="Mã hoặc tên"
               onChange={(event) => setSearch(event.target.value)}
             />
           }

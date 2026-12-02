@@ -68,6 +68,18 @@ test('catalog results use the full width with filters above the grid', async ({ 
   await sort.selectOption('price-asc');
   await expect(names).toHaveText(['Áo dài Mây', 'Áo dài Lina']);
 
+  await page.setViewportSize({ width: 768, height: 900 });
+  const sizeText = size.locator('..').locator(':scope > span');
+  await expect(sizeText).toBeVisible();
+  expect(
+    await sizeText.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const bounds = range.getBoundingClientRect();
+      return range.getClientRects().length === 1 && bounds.width <= element.clientWidth;
+    }),
+  ).toBe(true);
+
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(filters).toBeHidden();
   await expect(sort).toBeVisible();

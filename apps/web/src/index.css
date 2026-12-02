@@ -1272,7 +1272,7 @@ small {
 }
 .catalog-filters {
   display: grid;
-  grid-template-columns: minmax(160px, 2fr) minmax(80px, 0.9fr) minmax(96px, 1.1fr);
+  grid-template-columns: minmax(140px, 1.6fr) minmax(100px, 1fr) minmax(96px, 1fr);
   gap: 12px;
   align-items: end;
 }
@@ -4131,7 +4131,9 @@ small {
   background: var(--surface-selected);
 }
 .inventory-detail-action {
-  min-height: 38px;
+  min-height: 44px;
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 .barcode-form {
   display: flex;
@@ -4413,6 +4415,9 @@ small {
 }
 .policy-admin-table table {
   min-width: 1040px;
+}
+.review-admin-table table {
+  min-width: 770px;
 }
 .promotion-admin-identity {
   display: grid;
@@ -4794,6 +4799,9 @@ small {
 }
 .auth-form-meta a,
 .auth-switch-copy a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--brand-primary);
 }
 .auth-switch-copy a {
@@ -4833,7 +4841,7 @@ small {
   font-weight: 700;
 }
 .auth-switch-copy {
-  margin: 22px 0 0;
+  margin: 10px 0 0;
   color: var(--text-secondary);
   text-align: center;
   font-size: 13px;
@@ -4951,6 +4959,19 @@ small {
     content: attr(data-label);
     flex: 0 0 auto;
     color: var(--text-secondary);
+  }
+  .catalog-admin-table td[data-label='Chi tiết'] {
+    justify-content: flex-end;
+  }
+  .catalog-admin-table td[data-label='Chi tiết']::before {
+    content: none;
+  }
+  .catalog-admin-table td.review-admin-metadata {
+    display: none;
+  }
+  .review-admin-model {
+    min-width: 0;
+    text-align: right;
   }
   .employee-admin-email {
     max-width: none;
@@ -9254,6 +9275,9 @@ small {
   .booking-mobile-summary[open] > summary {
     border-radius: var(--radius-md) var(--radius-md) 0 0;
   }
+  .booking-mobile-summary[open] > summary > svg {
+    transform: rotate(180deg);
+  }
   .booking-mobile-summary .sidebar-note {
     padding: 16px;
     border-radius: 0 0 var(--radius-md) var(--radius-md);
@@ -9650,6 +9674,7 @@ small {
   .app-staff.nav-open > .section-nav {
     transform: translateX(0);
     visibility: visible;
+    transition-property: transform;
   }
   .app-staff:not(.nav-open) > .section-nav {
     display: flex;
@@ -11363,6 +11388,9 @@ small {
   white-space: nowrap;
 }
 @media (min-width: 768px) {
+  .catalog-admin-table :is(th, td):last-child {
+    text-align: center;
+  }
   .promotion-admin-table th:first-child {
     width: 20%;
   }
@@ -11388,6 +11416,27 @@ small {
   }
   .promotion-admin-table th:last-child {
     background: var(--work-portal-accent-soft, var(--surface-muted));
+  }
+}
+@media (min-width: 768px) and (max-width: 1199px) {
+  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+    :is(th, td):last-child {
+    position: sticky;
+    inset-inline-end: 0;
+    width: 104px;
+    background: var(--surface);
+    box-shadow: -1px 0 var(--border);
+    z-index: 1;
+  }
+  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+    th:last-child {
+    background: var(--work-portal-accent-soft, var(--surface-muted));
+  }
+  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+    td:last-child
+    .button {
+    padding-inline: 10px;
+    white-space: nowrap;
   }
 }
 .crm-customer-table-workspace .crm-customer-empty {

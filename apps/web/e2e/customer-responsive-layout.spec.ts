@@ -117,6 +117,10 @@ test('auth screens offer a home link on desktop and through the mobile menu', as
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(route);
     await expect(menu).toBeInViewport();
+    const recoveryLink = page.getByRole('link', { name: 'Quên mật khẩu?', exact: true });
+    if (route.startsWith('/dang-nhap')) {
+      expect((await recoveryLink.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    }
     await expect(navigation).toBeHidden();
     await menu.press('Enter');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');

@@ -93,7 +93,7 @@ function CounterCustomerPicker({
           }
           autoComplete="off"
           value={inputValue}
-          placeholder="Tên, số điện thoại, email hoặc mã khách"
+          placeholder="Tên, SĐT, email hoặc mã khách"
           onFocus={() => setOpen(true)}
           onChange={(event) => {
             onSearchChange(event.target.value);
