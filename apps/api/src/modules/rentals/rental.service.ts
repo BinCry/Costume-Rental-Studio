@@ -15,8 +15,10 @@ import {
 import { lockActiveBranch } from '../branches/branch.service.js';
 import type { PublicRentalEstimateInput } from '../public/public.schema.js';
 import { advanceDepositPlan } from './advance-deposit.js';
-import { availableRentalUnitsWhere, occupiedOrderStatuses } from './rental-availability.js';
+import { availableRentalUnitsWhere, conflictingRentalItems } from './rental-availability.js';
 import {
+  assertDepositDeduction,
+  committedRefundTotal,
   damageDueVnd,
   depositDueVnd,
   rentalDueBeforeExtensionsVnd,
@@ -25,6 +27,7 @@ import {
 import type {
   CompleteInput,
   AssessmentInput,
+  CancellationInput,
   DebtListInput,
   AmendOrderItemInput,
   ConfirmInput,
@@ -34,12 +37,20 @@ import type {
   ListOrdersInput,
   PickupInput,
   ReallocateInput,
+  RescheduleOrderInput,
   ReturnInput,
   UpdateOrderInput,
 } from './rental.schema.js';
 
 const transactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;
 const mutableStatus: OrderStatus = 'PENDING_CONFIRMATION';
+const cancellableStatuses: OrderStatus[] = [
+  'PENDING_CONFIRMATION',
+  'PENDING_DEPOSIT',
+  'CONFIRMED',
+  'PREPARING',
+  'READY_FOR_PICKUP',
+];
 type PricingInput = Pick<
   CreateOrderInput,
   'pickupBranchId' | 'plannedStartAt' | 'plannedDueAt' | 'items'
@@ -151,18 +162,23 @@ async function currentPolicy(tx: Prisma.TransactionClient, at = new Date()) {
   if (!policy) throw new AppError(404, 'POLICY_NOT_FOUND', 'No active rental policy');
   return policy;
 }
-function billableDays(start: Date, due: Date, mode: string) {
-  const hours = (due.getTime() - start.getTime()) / 3_600_000;
-  return mode === 'CALENDAR_DAY'
-    ? Math.max(
-        1,
-        Math.ceil(
-          (Date.UTC(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate()) -
-            Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())) /
-            86_400_000,
-        ),
-      )
-    : Math.max(1, Math.ceil(hours / 24));
+function billableDays(start: Date, due: Date, mode: string, timezone: string) {
+  const dayMilliseconds = 86_400_000;
+  if (mode !== 'CALENDAR_DAY')
+    return Math.max(1, Math.ceil((due.getTime() - start.getTime()) / dayMilliseconds));
+  const calendar = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const calendarDate = (value: Date) => {
+    const parts = calendar.formatToParts(value);
+    const part = (type: 'year' | 'month' | 'day') =>
+      Number(parts.find((entry) => entry.type === type)?.value);
+    return Date.UTC(part('year'), part('month') - 1, part('day'));
+  };
+  return Math.max(1, (calendarDate(due) - calendarDate(start)) / dayMilliseconds);
 }
 export function bookingReservationUntil(
   plannedDueAt: Date,
@@ -273,14 +289,12 @@ async function assertUnitAvailableForPeriod(
   occupiedUntil: Date,
   excludedItemId: string,
 ) {
-  const [overlap, blocked, transfer, activeAllocation] = await Promise.all([
+  const [overlap, blocked, transfer] = await Promise.all([
     tx.rentalOrderItem.findFirst({
       where: {
         unitId,
         id: { not: excludedItemId },
-        order: { status: { in: occupiedOrderStatuses } },
-        occupiedFrom: { lt: occupiedUntil },
-        occupiedUntil: { gt: occupiedFrom },
+        ...conflictingRentalItems(occupiedFrom, occupiedUntil),
       },
       select: { id: true },
     }),
@@ -297,20 +311,11 @@ async function assertUnitAvailableForPeriod(
       where: { unitId, transfer: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] } } },
       select: { id: true },
     }),
-    tx.rentalOrderItem.findFirst({
-      where: {
-        unitId,
-        id: { not: excludedItemId },
-        allocationStatus: 'ACTIVE',
-        order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-      },
-      select: { id: true },
-    }),
   ]);
-  if (overlap || blocked || transfer || activeAllocation)
+  if (overlap || blocked || transfer)
     throw new AppError(409, 'UNIT_UNAVAILABLE', 'Unit is already reserved or unavailable');
 }
-async function pricedItems(tx: Prisma.TransactionClient, input: PricingInput) {
+async function pricedItems(tx: Prisma.TransactionClient, input: PricingInput, timezone: string) {
   // Each order item is one physical unit, so the same variant may repeat to rent several units.
   const ids = [...new Set(input.items.map((item) => item.variantId))];
   const variants = await tx.costumeVariant.findMany({
@@ -329,7 +334,12 @@ async function pricedItems(tx: Prisma.TransactionClient, input: PricingInput) {
   )
     throw new AppError(409, 'VARIANT_INACTIVE', 'Every variant and its hierarchy must be active');
   const policy = await currentPolicy(tx);
-  const days = billableDays(input.plannedStartAt, input.plannedDueAt, policy.billingDayMode);
+  const days = billableDays(
+    input.plannedStartAt,
+    input.plannedDueAt,
+    policy.billingDayMode,
+    timezone,
+  );
   if (days < policy.minRentalDays || (policy.maxRentalDays && days > policy.maxRentalDays))
     throw new AppError(400, 'INVALID_RENTAL_PERIOD', 'Rental duration violates the active policy');
   const byId = new Map(variants.map((variant) => [variant.id, variant]));
@@ -404,7 +414,7 @@ export async function createPublicRentalEstimate(input: PublicRentalEstimateInpu
 
 async function calculateQuote(input: PricingInput, promotionInput?: QuoteInput) {
   return prisma.$transaction(async (tx) => {
-    await lockActiveBranch(tx, input.pickupBranchId);
+    const branch = await lockActiveBranch(tx, input.pickupBranchId);
     if (promotionInput) {
       const customer = await tx.customer.findUnique({
         where: { userId: promotionInput.customerUserId },
@@ -415,6 +425,7 @@ async function calculateQuote(input: PricingInput, promotionInput?: QuoteInput) 
     const { policy, days, variants, subtotalVnd, depositVnd, quantities } = await pricedItems(
       tx,
       input,
+      branch.timezone,
     );
     const { promotion, discount } = promotionInput
       ? await resolvePromotion(tx, promotionInput, promotionInput.customerUserId, subtotalVnd)
@@ -569,7 +580,7 @@ async function addEvent(
   tx: Prisma.TransactionClient,
   orderId: string,
   eventType: string,
-  actorId: string,
+  actorId: string | null,
   fromStatus?: OrderStatus,
   toStatus?: OrderStatus,
   metadataJson?: Prisma.InputJsonValue,
@@ -732,7 +743,7 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       }
     }
     assertRentalStartsInFuture(input.plannedStartAt);
-    await lockActiveBranch(tx, input.pickupBranchId);
+    const branch = await lockActiveBranch(tx, input.pickupBranchId);
     const customer = await tx.customer.findUnique({
       where: { userId: input.customerUserId },
       select: { userId: true, user: { select: { displayName: true, phone: true } } },
@@ -744,7 +755,7 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       variants,
       subtotalVnd: subtotal,
       depositVnd,
-    } = await pricedItems(tx, input);
+    } = await pricedItems(tx, input, branch.timezone);
     const { promotion, discount } = await resolvePromotion(
       tx,
       input,
@@ -847,8 +858,13 @@ export async function updateOrder(actor: AuthenticatedActor, id: string, input: 
         action: 'manage',
         branchId: input.pickupBranchId,
       });
-    await lockActiveBranch(tx, input.pickupBranchId);
-    const { policy, days, variants, subtotalVnd: subtotal } = await pricedItems(tx, input);
+    const branch = await lockActiveBranch(tx, input.pickupBranchId);
+    const {
+      policy,
+      days,
+      variants,
+      subtotalVnd: subtotal,
+    } = await pricedItems(tx, input, branch.timezone);
     const { promotion, discount } = await resolvePromotion(
       tx,
       input,
@@ -888,6 +904,31 @@ export async function updateOrder(actor: AuthenticatedActor, id: string, input: 
     return updated;
   }, transactionOptions);
 }
+export async function reschedulePendingOrder(
+  actor: AuthenticatedActor,
+  id: string,
+  input: RescheduleOrderInput,
+) {
+  requireEmployee(actor);
+  const order = await getOrder(actor, id);
+  assertRentalStartsInFuture(input.plannedStartAt);
+  return updateOrder(actor, id, {
+    ...input,
+    customerUserId: order.customerUserId,
+    pickupBranchId: order.pickupBranchId,
+    channel: order.channel,
+    customerNote: order.customerNote,
+    promotionCode: order.promotionCode ?? undefined,
+    items: order.items.map((item) => ({
+      variantId: item.variantId,
+      accessories: item.accessories.flatMap((accessory) =>
+        accessory.modelAccessoryId
+          ? [{ modelAccessoryId: accessory.modelAccessoryId, quantity: accessory.quantityOut }]
+          : [],
+      ),
+    })),
+  });
+}
 async function assertAllocations(
   tx: Prisma.TransactionClient,
   order: Awaited<ReturnType<typeof lockOrder>>,
@@ -916,43 +957,7 @@ async function assertAllocations(
       unit.operationalStatus !== 'READY'
     )
       throw new AppError(409, 'UNIT_UNAVAILABLE', 'Unit does not match an available order item');
-    const overlap = await tx.rentalOrderItem.findFirst({
-      where: {
-        unitId: unit.id,
-        id: { not: item.id },
-        order: { status: { in: occupiedOrderStatuses } },
-        occupiedFrom: { lt: item.occupiedUntil },
-        occupiedUntil: { gt: item.occupiedFrom },
-      },
-      select: { id: true },
-    });
-    const activeAllocation = await tx.rentalOrderItem.findFirst({
-      where: {
-        unitId: unit.id,
-        id: { not: item.id },
-        allocationStatus: 'ACTIVE',
-        order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-      },
-      select: { id: true },
-    });
-    const blocked = await tx.unitBlock.findFirst({
-      where: {
-        unitId: unit.id,
-        status: { in: ['PLANNED', 'IN_PROGRESS'] },
-        blockedFrom: { lt: item.occupiedUntil },
-        blockedUntil: { gt: item.occupiedFrom },
-      },
-      select: { id: true },
-    });
-    const transfer = await tx.stockTransferItem.findFirst({
-      where: {
-        unitId: unit.id,
-        transfer: { status: { in: ['REQUESTED', 'APPROVED', 'IN_TRANSIT'] } },
-      },
-      select: { id: true },
-    });
-    if (overlap || activeAllocation || blocked || transfer)
-      throw new AppError(409, 'UNIT_UNAVAILABLE', 'Unit is already reserved or unavailable');
+    await assertUnitAvailableForPeriod(tx, unit.id, item.occupiedFrom, item.occupiedUntil, item.id);
   }
 }
 async function allocateOnlineOrder(
@@ -1001,6 +1006,7 @@ export async function confirmOrder(actor: AuthenticatedActor, id: string, input:
     await lockActiveBranch(tx, order.pickupBranchId);
     assertStatus(order.status, [mutableStatus]);
     assertVersion(order.version, input.expectedVersion);
+    assertRentalStartsInFuture(order.plannedStartAt);
     if (order.quoteExpiresAt && order.quoteExpiresAt <= new Date())
       throw new AppError(409, 'QUOTE_EXPIRED', 'The order quote has expired and must be repriced');
     await assertAllocations(tx, order, input.allocations);
@@ -1073,75 +1079,63 @@ export async function extendOrder(actor: AuthenticatedActor, id: string, input: 
         'INVALID_EXTENSION_PERIOD',
         'newDueAt must be after the current due date',
       );
-    const totalDays = billableDays(
-      order.plannedStartAt,
-      input.newDueAt,
-      order.policyVersion.billingDayMode,
-    );
+    const timezone = order.pickupBranch.timezone;
+    const mode = order.policyVersion.billingDayMode;
+    const totalDays = billableDays(order.plannedStartAt, input.newDueAt, mode, timezone);
+    const previousDays = billableDays(order.plannedStartAt, order.plannedDueAt, mode, timezone);
     if (order.policyVersion.maxRentalDays && totalDays > order.policyVersion.maxRentalDays)
       throw new AppError(
         400,
         'INVALID_RENTAL_PERIOD',
         'Extension exceeds the maximum rental duration',
       );
-    const unitIds = order.items
+    const itemsWithCustomer = order.items.filter((item) => item.allocationStatus === 'ACTIVE');
+    const unitIds = itemsWithCustomer
       .map((item) => item.unitId)
       .filter((unitId): unitId is string => Boolean(unitId));
-    if (unitIds.length !== order.items.length)
+    if (!itemsWithCustomer.length || unitIds.length !== itemsWithCustomer.length)
       throw new AppError(
         409,
         'INVALID_ALLOCATION',
-        'An active order must have every unit allocated',
+        'Đơn cần có ít nhất một bộ đang ở khách và mỗi bộ phải được gán barcode.',
       );
     const units = await lockUnits(tx, unitIds);
-    const protectedEnds = new Map(
-      order.items.map((item) => {
-        const unit = units.find((candidate) => candidate.id === item.unitId);
-        if (!unit)
-          throw new AppError(409, 'UNIT_UNAVAILABLE', 'Allocated unit is no longer available');
-        return [
-          item.id,
-          bookingReservationUntil(
-            input.newDueAt,
-            order.policyVersion.lateReturnBufferMinutes,
-            unit.variant?.cleaningBufferMinutes ?? item.variant?.cleaningBufferMinutes ?? null,
-            order.policyVersion.defaultCleaningBufferMinutes,
-          ),
-        ];
-      }),
-    );
-    for (const item of order.items)
-      await assertUnitAvailableForPeriod(
-        tx,
-        item.unitId!,
-        order.plannedDueAt,
-        protectedEnds.get(item.id)!,
-        item.id,
+    const extraDays = totalDays - previousDays;
+    const updates = [];
+    let additionalFeeVnd = 0n;
+    for (const item of itemsWithCustomer) {
+      const unit = units.find((candidate) => candidate.id === item.unitId);
+      if (!unit)
+        throw new AppError(409, 'UNIT_UNAVAILABLE', 'Allocated unit is no longer available');
+      const occupiedUntil = bookingReservationUntil(
+        input.newDueAt,
+        order.policyVersion.lateReturnBufferMinutes,
+        unit.variant?.cleaningBufferMinutes ?? item.variant?.cleaningBufferMinutes ?? null,
+        order.policyVersion.defaultCleaningBufferMinutes,
       );
-    const additionalFeeVnd = order.items.reduce(
-      (sum, item) => sum + item.unitDailyPriceVnd * BigInt(totalDays - item.billableDays),
-      0n,
-    );
+      await assertUnitAvailableForPeriod(tx, unit.id, order.plannedDueAt, occupiedUntil, item.id);
+      additionalFeeVnd += item.unitDailyPriceVnd * BigInt(extraDays);
+      updates.push({
+        where: { id: item.id },
+        data: { occupiedUntil, billableDays: item.billableDays + extraDays },
+      });
+    }
     const result = await tx.rentalOrder.update({
       where: { id },
       data: {
         plannedDueAt: input.newDueAt,
         additionalRentalFeeVnd: { increment: additionalFeeVnd },
         version: { increment: 1 },
-        items: {
-          update: order.items.map((item) => ({
-            where: { id: item.id },
-            data: { occupiedUntil: protectedEnds.get(item.id)!, billableDays: totalDays },
-          })),
-        },
+        items: { update: updates },
       },
       include: includeOrder(),
     });
     await addEvent(tx, id, 'ORDER_EXTENDED', actor.id, 'ACTIVE', 'ACTIVE', {
       previousDueAt: order.plannedDueAt.toISOString(),
       newDueAt: input.newDueAt.toISOString(),
-      previousBillableDays: order.items[0]?.billableDays ?? 0,
+      previousBillableDays: previousDays,
       billableDays: totalDays,
+      orderItemIds: updates.map(({ where }) => where.id),
       additionalFeeVnd: additionalFeeVnd.toString(),
       reason: input.reason,
     });
@@ -1310,30 +1304,112 @@ export async function rejectOrder(
   requireEmployee(actor);
   return endOrder(actor, id, expectedVersion, 'REJECTED', reason, ['PENDING_CONFIRMATION']);
 }
+type CancellationSource = NonNullable<CancellationInput['source']>;
+type LockedOrder = Awaited<ReturnType<typeof lockOrder>>;
+
+function cancellationSource(
+  actor: AuthenticatedActor,
+  order: LockedOrder,
+  source?: CancellationSource,
+) {
+  assertManage(actor, order);
+  assertStatus(order.status, cancellableStatuses);
+  if (!canOwn(actor, 'manage', order.customerUserId)) {
+    requireEmployee(actor);
+    return source ?? 'STUDIO';
+  }
+  if (source === 'STUDIO')
+    throw new AppError(403, 'FORBIDDEN', 'Chỉ studio mới có thể hủy do phía studio.');
+  return 'CUSTOMER';
+}
+
+function hasOpenPayment(order: LockedOrder) {
+  return order.payments.some((payment) => payment.status === 'PENDING');
+}
+
+function cancellationEstimate(order: LockedOrder, source: CancellationSource, now = Date.now()) {
+  const paidDeposit = successfulPaymentTotal(order.payments, 'DEPOSIT');
+  const paidRental = successfulPaymentTotal(order.payments, 'RENTAL');
+  const paidVnd = paidDeposit + paidRental;
+  const cutoff =
+    order.plannedStartAt.getTime() - order.policyVersion.freeCancelBeforeHours * 3_600_000;
+  const confirmed = ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status);
+  const studioMissedPickup =
+    order.status !== 'READY_FOR_PICKUP' && now >= order.plannedStartAt.getTime();
+  const feeRate =
+    source === 'CUSTOMER' && confirmed && !studioMissedPickup && now > cutoff
+      ? BigInt(Math.round(Number(order.policyVersion.lateCancelFeePercent) * 100))
+      : 0n;
+  const rental = rentalDueBeforeExtensionsVnd(
+    order.items,
+    order.promotionDiscountVnd,
+    order.additionalRentalFeeVnd,
+  );
+  const calculatedFee = feeRate > 0n && rental > 0n ? (rental * feeRate) / 10_000n : 0n;
+  const feeVnd = calculatedFee < paidVnd ? calculatedFee : paidVnd;
+  const depositDeductionVnd = feeVnd < paidDeposit ? feeVnd : paidDeposit;
+  return {
+    version: order.version,
+    paidVnd,
+    feeVnd,
+    depositDeductionVnd,
+    refundVnd: paidVnd - feeVnd,
+    depositRefundVnd: paidDeposit - depositDeductionVnd,
+    rentalRefundVnd: paidRental - (feeVnd - depositDeductionVnd),
+    refundSlaBusinessDays: order.policyVersion.refundSlaBusinessDays,
+  };
+}
+
+function assertNoOpenPayment(order: LockedOrder) {
+  if (hasOpenPayment(order))
+    throw new AppError(
+      409,
+      'PAYMENT_RECONCILIATION_REQUIRED',
+      'Đơn còn giao dịch đang chờ. Hãy kiểm tra hoặc đóng phiên thanh toán trước khi hủy.',
+    );
+}
+
+export async function previewCancellation(
+  actor: AuthenticatedActor,
+  id: string,
+  source?: CancellationSource,
+) {
+  requireActor(actor);
+  const order = await prisma.rentalOrder.findUnique({ where: { id }, include: includeOrder() });
+  if (!order) throw new AppError(404, 'RENTAL_ORDER_NOT_FOUND', 'Rental order not found');
+  const effectiveSource = cancellationSource(actor, order, source);
+  assertNoOpenPayment(order);
+  return cancellationEstimate(order, effectiveSource);
+}
+
 export async function cancelOrder(
   actor: AuthenticatedActor,
   id: string,
   expectedVersion: number,
   reason: string,
+  options?: Pick<CancellationInput, 'source' | 'expectedCancellation'>,
 ) {
   requireActor(actor);
   return prisma.$transaction(async (tx) => {
     const order = await lockOrder(tx, id);
-    const isCustomer = canOwn(actor, 'manage', order.customerUserId);
-    if (isCustomer) {
-      assertStatus(order.status, ['PENDING_CONFIRMATION']);
-    } else {
-      requireEmployee(actor);
-      assertManage(actor, order);
-      assertStatus(order.status, [
-        'PENDING_CONFIRMATION',
-        'CONFIRMED',
-        'PREPARING',
-        'READY_FOR_PICKUP',
-      ]);
-    }
+    const source = cancellationSource(actor, order, options?.source);
     assertVersion(order.version, expectedVersion);
-    return finishOrder(tx, order, actor.id, 'CANCELLED', reason);
+    assertNoOpenPayment(order);
+    const estimate = cancellationEstimate(order, source);
+    const expected = options?.expectedCancellation;
+    if (
+      (estimate.feeVnd > 0n || expected) &&
+      (estimate.feeVnd !== expected?.feeVnd || estimate.refundVnd !== expected?.refundVnd)
+    )
+      throw new AppError(
+        409,
+        'CANCELLATION_QUOTE_CHANGED',
+        'Số tiền hủy đã thay đổi. Hãy xem lại số tiền trước khi xác nhận.',
+      );
+    return finishOrder(tx, order, actor.id, 'CANCELLED', reason, {
+      source,
+      estimate,
+    });
   }, transactionOptions);
 }
 export async function markNoShow(
@@ -1348,12 +1424,39 @@ export async function markNoShow(
     assertManage(actor, order);
     assertStatus(order.status, ['READY_FOR_PICKUP']);
     assertVersion(order.version, expectedVersion);
-    if (
-      new Date() <
-      new Date(order.plannedStartAt.getTime() + order.policyVersion.noShowGraceMinutes * 60_000)
-    )
+    if (!(await noShowGraceElapsed(tx, order, new Date())))
       throw new AppError(409, 'NO_SHOW_TOO_EARLY', 'No-show grace period has not elapsed');
-    return finishOrder(tx, order, actor.id, 'NO_SHOW', reason);
+    assertNoOpenPayment(order);
+    return finishOrder(tx, order, actor.id, 'NO_SHOW', reason, {
+      source: 'NO_SHOW',
+      estimate: cancellationEstimate(order, 'STUDIO'),
+    });
+  }, transactionOptions);
+}
+async function noShowGraceElapsed(tx: Prisma.TransactionClient, order: LockedOrder, now: Date) {
+  const readyEvent = await tx.rentalOrderEvent.findFirst({
+    where: { orderId: order.id, eventType: 'ORDER_READY' },
+    orderBy: { occurredAt: 'desc' },
+    select: { occurredAt: true },
+  });
+  const start = Math.max(order.plannedStartAt.getTime(), readyEvent?.occurredAt.getTime() ?? 0);
+  return now.getTime() >= start + order.policyVersion.noShowGraceMinutes * 60_000;
+}
+
+export async function markAutomaticNoShow(id: string, now: Date) {
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, id);
+    if (
+      order.status !== 'READY_FOR_PICKUP' ||
+      hasOpenPayment(order) ||
+      !(await noShowGraceElapsed(tx, order, now))
+    )
+      return false;
+    await finishOrder(tx, order, null, 'NO_SHOW', 'Đã quá thời gian chờ nhận đồ.', {
+      source: 'NO_SHOW',
+      estimate: cancellationEstimate(order, 'STUDIO', now.getTime()),
+    });
+    return true;
   }, transactionOptions);
 }
 async function endOrder(
@@ -1376,20 +1479,72 @@ async function endOrder(
 async function finishOrder(
   tx: Prisma.TransactionClient,
   order: Awaited<ReturnType<typeof lockOrder>>,
-  actorId: string,
+  actorId: string | null,
   status: 'REJECTED' | 'CANCELLED' | 'NO_SHOW',
   reason: string,
+  cancellation?: {
+    source: CancellationSource | 'NO_SHOW';
+    estimate: ReturnType<typeof cancellationEstimate>;
+  },
 ) {
   await tx.rentalOrderItem.updateMany({
     where: { orderId: order.id, unitId: { not: null } },
     data: { allocationStatus: 'RELEASED' },
   });
+  const estimate = cancellation?.estimate;
+  if (estimate && estimate.refundVnd > 0n) {
+    const remaining = { DEPOSIT: estimate.depositRefundVnd, RENTAL: estimate.rentalRefundVnd };
+    const sources = order.payments.flatMap((payment) =>
+      payment.status === 'SUCCEEDED' &&
+      (payment.purpose === 'DEPOSIT' || payment.purpose === 'RENTAL')
+        ? [
+            {
+              id: payment.id,
+              purpose: payment.purpose,
+              amount: payment.amountVnd,
+              reserved: committedRefundTotal(payment.refunds),
+            },
+          ]
+        : [],
+    );
+    for (const { purpose, reserved } of sources) remaining[purpose] -= reserved;
+    for (const { id, purpose, amount, reserved } of sources) {
+      const available = amount - reserved;
+      const amountVnd = available < remaining[purpose] ? available : remaining[purpose];
+      if (amountVnd <= 0n) continue;
+      remaining[purpose] -= amountVnd;
+      await tx.refund.create({
+        data: {
+          paymentId: id,
+          amountVnd,
+          reason,
+          requestedBy: actorId ?? order.createdBy,
+          idempotencyKey: `ending-refund:${order.id}:${id}`,
+        },
+      });
+    }
+  }
   const result = await tx.rentalOrder.update({
     where: { id: order.id },
-    data: { status, version: { increment: 1 } },
+    data: {
+      status,
+      version: { increment: 1 },
+      ...(estimate && {
+        depositHoldUntil: null,
+        otherFeeVnd: estimate.feeVnd,
+        depositDeductionVnd: estimate.depositDeductionVnd,
+      }),
+    },
     include: includeOrder(),
   });
-  await addEvent(tx, order.id, status, actorId, order.status, status, { reason });
+  await addEvent(tx, order.id, actorId ? status : 'AUTO_NO_SHOW', actorId, order.status, status, {
+    reason,
+    ...(cancellation && {
+      source: cancellation.source,
+      feeVnd: cancellation.estimate.feeVnd.toString(),
+      refundVnd: cancellation.estimate.refundVnd.toString(),
+    }),
+  });
   return result;
 }
 async function storeEvidence(
@@ -1500,6 +1655,16 @@ async function assertPickupUnitsReady(
   }
   return units;
 }
+function assertPickupWindow(order: { plannedStartAt: Date; plannedDueAt: Date }) {
+  const now = Date.now();
+  if (now < order.plannedStartAt.getTime())
+    throw new AppError(409, 'PICKUP_TOO_EARLY', 'Chưa đến giờ nhận đồ theo lịch hẹn.', {
+      plannedStartAt: order.plannedStartAt.toISOString(),
+    });
+  if (now >= order.plannedDueAt.getTime())
+    throw new AppError(409, 'PICKUP_WINDOW_ELAPSED', 'Kỳ thuê đã kết thúc. Hãy kiểm tra lại lịch.');
+}
+
 export async function validatePickupOrder(
   actor: AuthenticatedActor,
   id: string,
@@ -1511,6 +1676,7 @@ export async function validatePickupOrder(
     assertRentalAction(actor, order, 'handover');
     assertStatus(order.status, ['READY_FOR_PICKUP']);
     assertVersion(order.version, expectedVersion);
+    assertPickupWindow(order);
     await assertPickupUnitsReady(tx, order);
     return { ready: true, unitCount: order.items.length };
   }, transactionOptions);
@@ -1522,6 +1688,7 @@ export async function pickupOrder(actor: AuthenticatedActor, id: string, input: 
     assertRentalAction(actor, order, 'handover');
     assertStatus(order.status, ['READY_FOR_PICKUP']);
     assertVersion(order.version, input.expectedVersion);
+    assertPickupWindow(order);
     const rentalDue = rentalDueBeforeExtensionsVnd(
       order.items,
       order.promotionDiscountVnd,
@@ -2020,12 +2187,6 @@ export async function completeOrder(actor: AuthenticatedActor, id: string, input
       );
     const damage = damageDueVnd(order.items);
     const deposits = depositDueVnd(order.items);
-    if (input.depositDeductionVnd > deposits)
-      throw new AppError(
-        400,
-        'INVALID_DEPOSIT_DEDUCTION',
-        'Deposit deduction exceeds order deposit',
-      );
     const rentalDue = rentalDueBeforeExtensionsVnd(
       order.items,
       order.promotionDiscountVnd,
@@ -2035,13 +2196,10 @@ export async function completeOrder(actor: AuthenticatedActor, id: string, input
     const paidRental = successfulPaymentTotal(order.payments, 'RENTAL');
     const paidExtra = successfulPaymentTotal(order.payments, 'EXTRA');
     const paidDeposit = successfulPaymentTotal(order.payments, 'DEPOSIT');
+    assertDepositDeduction(input.depositDeductionVnd, deposits, paidDeposit, extraDue, paidExtra);
     const extraPaymentDue =
       extraDue > input.depositDeductionVnd ? extraDue - input.depositDeductionVnd : 0n;
-    if (
-      paidRental < rentalDue ||
-      input.depositDeductionVnd > paidDeposit ||
-      paidExtra !== extraPaymentDue
-    )
+    if (paidRental < rentalDue || paidExtra !== extraPaymentDue)
       throw new AppError(
         409,
         'SETTLEMENT_REQUIRED',

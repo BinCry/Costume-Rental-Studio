@@ -178,20 +178,21 @@ Không cho `ACTIVE → CANCELLED`, `COMPLETED → ACTIVE` hoặc `REJECTED → C
 
 ## 9. Gia hạn và sửa đơn
 
-- Gia hạn áp dụng cho toàn bộ đơn đang `ACTIVE`, không gia hạn riêng một item trong MVP.
-- Trước khi gia hạn phải kiểm tra lại availability của tất cả unit, lịch branch, policy và khoản phụ thu; chỉ cập nhật khi toàn bộ điều kiện đều hợp lệ.
+- Gia hạn áp dụng cùng một hạn mới cho các bộ còn ở khách. Bộ đã nhận trả giữ nguyên lịch và tiền thuê.
+- Khi gia hạn, kiểm lại khả dụng của từng bộ còn ở khách, lịch chi nhánh, chính sách và tiền thuê tăng thêm.
 - Đổi ngày, variant/size hoặc unit sau khi xác nhận chỉ được thực hiện trước khi giao (`ACTIVE`) và phải release/re-allocate atomically.
 - Mọi amendment phải tính lại tiền thuê, cọc, promotion và snapshot liên quan; người dùng phải thấy chênh lệch trước khi xác nhận.
 - Không đổi trực tiếp unit/size sau khi đơn đã `ACTIVE`; nếu cần, xử lý bằng flow trả và tạo đơn mới. Exchange sau khi giao để phase sau.
 
 ## 10. No-show, trả trễ và hủy
 
-- Đơn `READY_FOR_PICKUP` quá `planned_start_at + no_show_grace_minutes` có thể chuyển `NO_SHOW` và giải phóng unit.
+- Đơn `READY_FOR_PICKUP` có thể chuyển `NO_SHOW` sau thời gian ân hạn tính từ giờ hẹn hoặc giờ sẵn sàng, lấy mốc muộn hơn. Các đơn studio chưa chuẩn bị xong hiển thị trong nhóm lỡ lịch nhận.
 - Trả sau `planned_due_at + late_grace_minutes` phát sinh phí theo công thức ở mục 8, dựa trên policy snapshot. Ân hạn tính phí và đệm lịch nội bộ là hai cấu hình độc lập.
 - Đơn chưa xác nhận được hủy miễn phí.
-- Đơn đã xác nhận áp dụng `free_cancel_before_hours` và `late_cancel_fee_percent`.
+- Nếu khách hủy đơn đã xác nhận sau mốc miễn phí, phí hủy bằng tiền thuê sau ưu đãi nhân tỷ lệ trong chính sách của đơn, tối đa số đã thu.
+- Hoàn toàn bộ khoản đã thu khi studio hủy, khách hủy sau giờ hẹn vì đồ chưa sẵn sàng hoặc đơn kết thúc ở trạng thái không đến nhận. Giao dịch còn chờ cần đối soát trước khi kết thúc đơn.
 - Đơn đã `ACTIVE` không còn hủy; phải xử lý theo flow trả đồ.
-- Hủy đơn không đồng nghĩa hoàn tiền; refund là giao dịch riêng.
+- Khi kết thúc đơn trước lúc giao, hệ thống tạo yêu cầu hoàn trên các giao dịch nguồn đủ điều kiện. Nhân viên ghi nhận sau khi hoàn tiền thành công.
 
 ## 11. Policy và promotion
 

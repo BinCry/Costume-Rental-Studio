@@ -25,6 +25,7 @@ export function AdvanceDepositPanel({
   const [expired, setExpired] = useState(() => !(deadline > Date.now()));
   const [busy, setBusy] = useState('');
   const [issue, setIssue] = useState('');
+  const [paymentIssue, setPaymentIssue] = useState('');
   const returned = checkoutState === 'return' || checkoutState === 'cancel';
   const checkingPayment = checkoutState === 'return';
 
@@ -42,6 +43,10 @@ export function AdvanceDepositPanel({
         const result = await (attempt === 0
           ? refreshAdvanceDeposit(order.id)
           : getOrderSettlement(order.id));
+        if (active && result.advanceDepositIssue) {
+          setPaymentIssue(result.advanceDepositIssue);
+          return;
+        }
         if (active && result.status !== 'PENDING_DEPOSIT') {
           onOrderChanged();
           return;
@@ -63,6 +68,7 @@ export function AdvanceDepositPanel({
     setIssue('');
     try {
       const result = await refreshAdvanceDeposit(order.id);
+      setPaymentIssue(result.advanceDepositIssue ?? '');
       if (result.status !== 'PENDING_DEPOSIT') onOrderChanged();
     } catch (error) {
       setIssue(error instanceof Error ? error.message : 'Chưa cập nhật được trạng thái cọc.');
@@ -109,7 +115,12 @@ export function AdvanceDepositPanel({
             : []),
         ]}
       />
-      {(expired || checkingPayment || checkoutState === 'retry') && (
+      {paymentIssue && (
+        <Feedback tone="warning" title="Cọc đang được đối soát">
+          {paymentIssue}
+        </Feedback>
+      )}
+      {!paymentIssue && (expired || checkingPayment || checkoutState === 'retry') && (
         <Feedback
           tone="info"
           title={
@@ -130,7 +141,7 @@ export function AdvanceDepositPanel({
           {issue}
         </Feedback>
       )}
-      {!expired && !checkingPayment && amount > 0 && (
+      {!paymentIssue && !expired && !checkingPayment && amount > 0 && (
         <Button loading={busy === 'checkout'} disabled={Boolean(busy)} onClick={() => void pay()}>
           Đặt cọc {money(amount)}
         </Button>

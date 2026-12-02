@@ -3488,7 +3488,7 @@ function downloadReportCsv(report: ReportSnapshot, range: Pick<ReportRange, 'fro
       report.branch,
       range.from,
       range.to,
-      'Đã hoàn cọc',
+      'Đã hoàn tiền',
       '',
       report.completedRefund ?? 0,
     ],
@@ -3728,9 +3728,9 @@ export function ReportsPage({
                   </Panel>
                   <Panel title="Doanh thu tiền thuê">
                     <strong className="report-number">{money(report.rentalRevenue)}</strong>
-                    <p className="report-card-note">Không gồm tiền cọc</p>
+                    <p className="report-card-note">Sau khi trừ tiền thuê đã hoàn</p>
                   </Panel>
-                  <Panel title="Đã hoàn cọc">
+                  <Panel title="Đã hoàn tiền">
                     <strong className="report-number">{money(report.completedRefund ?? 0)}</strong>
                     <p className="report-card-note">Hoàn tất trong kỳ báo cáo</p>
                   </Panel>

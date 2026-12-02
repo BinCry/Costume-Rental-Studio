@@ -171,11 +171,18 @@ POST /:paymentId/refunds
 }
 ```
 
-Only successful deposit payments on orders in `RETURN_INSPECTION`, `CANCELLED`, or
-`NO_SHOW` can be refunded. In `RETURN_INSPECTION`, the return assessment must be complete.
-The requested amount cannot exceed the source payment or the available deposit refund after
-deductions, completed refunds, and pending requests. Refund idempotency follows the same rule
-as payment idempotency.
+After return assessment, refunds use successful deposit payments. When an order ends in
+`CANCELLED` or `NO_SHOW` before pickup, refunds can also use successful rental payments.
+The source payment and the refundable balance for that purpose both limit the amount.
+Completed refunds and pending requests reserve that balance. Refund idempotency follows
+the same rule as payment idempotency.
+
+The rental API previews cancellation at `GET /api/v1/rentals/orders/:orderId/cancellation`.
+Submit the displayed fee and refund amounts in `expectedCancellation` when confirming.
+A customer late-cancellation fee uses the booked net rental charge and is capped at the
+amount received. The cancellation transaction records the portion retained from the deposit,
+releases stock and creates refund requests on the original payments. Staff confirm the
+refunds after returning the money.
 
 ```text
 REQUESTED  -> COMPLETED  (POST /refunds/:refundId/complete)
@@ -195,7 +202,8 @@ the database enum but is not created by this MVP API.
 
 `GET /orders/:orderId/summary` returns computed balances and two guards:
 
-- `canPickup` is true only when successful `RENTAL` and `DEPOSIT` payments cover their dues.
+- `canPickup` checks whether successful `RENTAL` and `DEPOSIT` payments cover their dues.
+  The pickup endpoints also validate the booked pickup window and the unit's readiness.
 - `canComplete` is true only when rental payments cover rent, successful EXTRA payments equal
   the extra-fee balance after deposit deduction, and the remaining deposit refund is exactly
   zero.

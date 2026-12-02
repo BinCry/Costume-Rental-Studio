@@ -52,6 +52,7 @@ import { rentalPeriodIssues } from '../utils/rental-period';
 import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/date-format';
 import { CustomerOrderReviews, ProductReviews } from './ReviewFeatures';
 import { AdvanceDepositPanel } from './AdvanceDepositPanel';
+import { OrderCancelDialog } from './OrderCancelDialog';
 
 const loadCostumeDetails =
   (id: string) =>
@@ -778,7 +779,7 @@ export function MyRentalsPage({
                               setDialog(true);
                             }}
                           >
-                            Hủy yêu cầu
+                            {selected.status === 'PENDING_CONFIRMATION' ? 'Hủy yêu cầu' : 'Hủy đơn'}
                           </Button>
                         </div>
                       )}
@@ -793,6 +794,7 @@ export function MyRentalsPage({
                       rental={selected.rental}
                       deposit={selected.deposit}
                       extra={selected.extra}
+                      extraLabel={selected.status === 'CANCELLED' ? 'Phí hủy' : undefined}
                     />
                     {selected.refundStatus !== 'Chưa phát sinh' &&
                       selected.refundStatus !== 'Chưa có dữ liệu' && (
@@ -951,7 +953,19 @@ export function MyRentalsPage({
                 conflict={scenario === 'version' || scenario === 'cancelled'}
               />
             )}
-            {dialog && selected && (
+            {dialog && selected && realApiMode && (
+              <OrderCancelDialog
+                key={selected.id}
+                orderCode={selected.id}
+                onClose={() => setDialog(false)}
+                onCancelled={(cancelReason) => {
+                  setEndReason({ orderId: selected.id, text: cancelReason });
+                  setDialog(false);
+                  retry();
+                }}
+              />
+            )}
+            {dialog && selected && !realApiMode && (
               <ConfirmDialog
                 title="Hủy yêu cầu thuê"
                 confirmText="Xác nhận hủy"

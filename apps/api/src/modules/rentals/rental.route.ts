@@ -8,6 +8,8 @@ import {
   availabilitySchema,
   amendOrderItemSchema,
   assessmentSchema,
+  cancellationPreviewSchema,
+  cancellationSchema,
   completeSchema,
   clientRequestIdSchema,
   confirmSchema,
@@ -21,6 +23,7 @@ import {
   pickupSchema,
   reasonSchema,
   reallocateSchema,
+  rescheduleOrderSchema,
   returnSchema,
   updateOrderSchema,
   versionSchema,
@@ -263,8 +266,27 @@ rentalRouter.post('/orders/:orderId/complete', async (req, res) =>
     'Rental order completed',
   ),
 );
+rentalRouter.get('/orders/:orderId/cancellation', async (req, res) => {
+  const { source } = parse(cancellationPreviewSchema.safeParse(req.query), 'Invalid cancellation');
+  return sendSuccess(
+    res,
+    await service.previewCancellation(res.locals.actor, orderId(req.params), source),
+    'Cancellation estimate loaded',
+  );
+});
+rentalRouter.patch('/orders/:orderId/schedule', async (req, res) =>
+  sendSuccess(
+    res,
+    await service.reschedulePendingOrder(
+      res.locals.actor,
+      orderId(req.params),
+      parse(rescheduleOrderSchema.safeParse(req.body), 'Invalid rental schedule'),
+    ),
+    'Rental schedule updated',
+  ),
+);
 rentalRouter.post('/orders/:orderId/cancel', async (req, res) => {
-  const input = parse(reasonSchema.safeParse(req.body), 'Invalid cancellation');
+  const input = parse(cancellationSchema.safeParse(req.body), 'Invalid cancellation');
   return sendSuccess(
     res,
     await service.cancelOrder(
@@ -272,6 +294,7 @@ rentalRouter.post('/orders/:orderId/cancel', async (req, res) => {
       orderId(req.params),
       input.expectedVersion,
       input.reason,
+      input,
     ),
     'Rental order cancelled',
   );

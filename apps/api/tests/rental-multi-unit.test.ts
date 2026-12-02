@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({ transaction: vi.fn() }));
 
 vi.mock('../src/database/prisma.js', () => ({ prisma: { $transaction: mocks.transaction } }));
 vi.mock('../src/modules/branches/branch.service.js', () => ({
-  lockActiveBranch: vi.fn().mockResolvedValue({ status: 'ACTIVE' }),
+  lockActiveBranch: vi.fn().mockResolvedValue({ status: 'ACTIVE', timezone: 'Asia/Ho_Chi_Minh' }),
 }));
 
 const service = await import('../src/modules/rentals/rental.service.js');
@@ -43,7 +43,7 @@ function variant(id: string, price: bigint, deposit: bigint) {
   };
 }
 
-function transaction(availableUnits: Record<string, number>) {
+function transaction(availableUnits: Record<string, number>, billingDayMode = 'ROLLING_24_HOURS') {
   const tx = {
     customer: {
       findUnique: vi.fn().mockResolvedValue({
@@ -64,7 +64,7 @@ function transaction(availableUnits: Record<string, number>) {
       findFirst: vi.fn().mockResolvedValue({
         id: '10000000-0000-4000-8000-000000000007',
         versionCode: 'P1',
-        billingDayMode: 'ROLLING_24H',
+        billingDayMode,
         minRentalDays: 1,
         maxRentalDays: 14,
         quoteValidHours: 24,
@@ -113,6 +113,18 @@ afterEach(() => {
 });
 
 describe('renting several units of the same variant', () => {
+  it('prices calendar days in the pickup branch timezone', async () => {
+    transaction({ [variantId]: 2 }, 'CALENDAR_DAY');
+    const from = new Date('2026-12-01T06:30:00+07:00');
+    const due = new Date('2026-12-02T07:30:00+07:00');
+    const quote = await service.createQuote(actor, {
+      ...input([variantId]),
+      plannedStartAt: from,
+      plannedDueAt: due,
+    });
+    expect(quote.period.billableDays).toBe(1);
+    expect(quote.subtotalVnd).toBe(100_000n);
+  });
   it('quotes two units of one variant at twice the rental and deposit', async () => {
     transaction({ [variantId]: 2 });
 

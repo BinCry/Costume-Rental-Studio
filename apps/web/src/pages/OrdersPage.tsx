@@ -1,4 +1,8 @@
-import { formatLocalDateTime } from '../utils/date-format';
+import {
+  formatLocalDateTime,
+  minimumRentalDateTime,
+  minimumRentalReturnDateTime,
+} from '../utils/date-format';
 import { useEffect, useRef, useState } from 'react';
 import type { Navigate } from '../App';
 import { DataTable } from '../components/DataTable';
@@ -24,7 +28,6 @@ import type { DemoScenario, Order, OrderStatus } from '../fixtures/types';
 import type { Unit } from '../fixtures/studio';
 import {
   apiEnabled,
-  cancelOrder as cancelApiOrder,
   extendOrder as extendApiOrder,
   hasAccessToken,
   prepareAndReadyOrder,
@@ -32,7 +35,10 @@ import {
   reallocateOrder as reallocateApiOrder,
   readyOrder as readyApiOrder,
   rejectOrder as rejectApiOrder,
+  refreshAdvanceDeposit,
+  reschedulePendingOrder,
 } from '../api/client';
+import { OrderCancelDialog } from './OrderCancelDialog';
 
 const loadOrders = (scenario: DemoScenario) => fixtureAdapter.listOrders(scenario);
 const toDateTimeLocal = (value?: string) => {
@@ -45,6 +51,7 @@ const groupDefs: { label: string; statuses: OrderStatus[] }[] = [
   { label: 'Chờ xác nhận', statuses: ['PENDING_CONFIRMATION'] },
   { label: 'Chờ đặt cọc', statuses: ['PENDING_DEPOSIT'] },
   { label: 'Sắp giao', statuses: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'] },
+  { label: 'Lỡ lịch nhận', statuses: ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING'] },
   { label: 'Đang thuê', statuses: ['ACTIVE'] },
   { label: 'Quá hạn', statuses: ['ACTIVE'] },
   { label: 'Cần kiểm tra', statuses: ['RETURN_INSPECTION'] },
@@ -86,6 +93,12 @@ function isOverdueRental(order: Order) {
     order.status === 'ACTIVE' && orderTimestamp(order.apiPlannedDueAt, order.returnAt) < Date.now()
   );
 }
+function hasMissedPickup(order: Order, now: number) {
+  return (
+    ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING'].includes(order.status) &&
+    orderTimestamp(order.apiPlannedStartAt, order.pickup) <= now
+  );
+}
 
 export function OrdersPage({
   scenario,
@@ -98,6 +111,8 @@ export function OrdersPage({
   canPrepare,
   canHandover,
   canReturn,
+  canReadPayments = false,
+  canReconcilePayments = false,
 }: {
   scenario: DemoScenario;
   go: Navigate;
@@ -109,6 +124,8 @@ export function OrdersPage({
   canPrepare?: boolean;
   canHandover?: boolean;
   canReturn?: boolean;
+  canReadPayments?: boolean;
+  canReconcilePayments?: boolean;
 }) {
   const realApiMode = apiEnabled && hasAccessToken();
   const adminRoute = window.location.pathname.startsWith('/quan-tri/');
@@ -142,11 +159,16 @@ export function OrdersPage({
   const [replacementBusy, setReplacementBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [dialog, setDialog] = useState<'confirm' | 'reject' | 'cancel' | 'extend' | null>(null);
+  const [dialog, setDialog] = useState<
+    'confirm' | 'reject' | 'cancel' | 'extend' | 'schedule' | null
+  >(null);
   const [reason, setReason] = useState('');
   const [localConfirmed, setLocalConfirmed] = useState(false);
   const [localCancelled, setLocalCancelled] = useState(false);
   const [proposedDue, setProposedDue] = useState('');
+  const [proposedStart, setProposedStart] = useState('');
+  const [scheduleIssue, setScheduleIssue] = useState('');
+  const [observedAt, setObservedAt] = useState(Date.now);
   const [proposedVariant, setProposedVariant] = useState('');
   const [changeNote, setChangeNote] = useState('');
   const [preparedCodes, setPreparedCodes] = useState<string[]>([]);
@@ -154,6 +176,10 @@ export function OrdersPage({
   const { loading, data, error, retry } = useFixtureResource(scenario, loadOrders);
   const noticeRef = useRef<HTMLDivElement>(null);
   const unitSelectionRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const timer = window.setInterval(() => setObservedAt(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     const syncDetailRoute = () => {
       const match = /^\/(?:quan-tri|van-hanh)\/don-thue\/([^/]+)\/?$/.exec(
@@ -181,7 +207,11 @@ export function OrdersPage({
         (group === 'Tất cả' ||
           (group === 'Quá hạn'
             ? isOverdueRental(order)
-            : groupDefs.find((entry) => entry.label === group)?.statuses.includes(order.status))) &&
+            : group === 'Lỡ lịch nhận'
+              ? hasMissedPickup(order, observedAt)
+              : groupDefs
+                  .find((entry) => entry.label === group)
+                  ?.statuses.includes(order.status))) &&
         `${order.id} ${order.customer} ${order.phone} ${order.items.map((item) => item.unitCode).join(' ')}`
           .toLocaleLowerCase('vi')
           .includes(search.toLocaleLowerCase('vi')),
@@ -398,8 +428,7 @@ export function OrdersPage({
     setBusy(true);
     try {
       if (realApiMode) {
-        if (dialog === 'reject') await rejectApiOrder(order.id, order.version, reason.trim());
-        else await cancelApiOrder(order.id, order.version, reason.trim());
+        await rejectApiOrder(order.id, order.version, reason.trim());
       } else {
         await studioAdapter.decideOrder(
           order.id,
@@ -418,6 +447,44 @@ export function OrdersPage({
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : 'Không cập nhật được đơn.');
       setDialog(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const scheduleValid =
+    Date.parse(proposedStart) > observedAt && Date.parse(proposedDue) > Date.parse(proposedStart);
+  const updateSchedule = async () => {
+    if (!order || !scheduleValid || busy) return;
+    setBusy(true);
+    setScheduleIssue('');
+    try {
+      await reschedulePendingOrder(order.id, order.version, proposedStart, proposedDue);
+      setSelectedUnits([]);
+      setDialog(null);
+      setNotice('Đã cập nhật lịch và báo giá. Kiểm tra số tiền và chọn lại bộ trước khi xác nhận.');
+      retry();
+    } catch (error) {
+      setScheduleIssue(error instanceof Error ? error.message : 'Chưa cập nhật được lịch thuê.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const reconcileDeposit = async () => {
+    if (!order || busy) return;
+    setBusy(true);
+    try {
+      const updated = await refreshAdvanceDeposit(order.id);
+      setNotice(
+        updated.advanceDepositIssue ??
+          (updated.status === 'CONFIRMED'
+            ? 'Đã nhận đủ cọc và xác nhận đơn.'
+            : updated.status === 'CANCELLED'
+              ? 'Phiên cọc đã đóng và bộ đã được giải phóng.'
+              : 'Chưa ghi nhận đủ tiền cọc.'),
+      );
+      retry();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Chưa kiểm tra được giao dịch cọc.');
     } finally {
       setBusy(false);
     }
@@ -960,7 +1027,7 @@ export function OrdersPage({
                   footer={
                     <p className="money-note">
                       {realApiMode
-                        ? 'Thu và hoàn tiền ở màn giao/trả.'
+                        ? 'Xem giao dịch ở màn giao/trả.'
                         : 'Số tiền theo dữ liệu demo; thao tác thu/hoàn không ghi lên máy chủ.'}
                     </p>
                   }
@@ -972,9 +1039,37 @@ export function OrdersPage({
                     ref={unitSelectionRef}
                     tabIndex={-1}
                   >
-                    {order.pickupExpired ? (
-                      <Feedback tone="warning" title="Đã qua giờ nhận đồ">
-                        Cần lịch nhận mới để xác nhận đơn.
+                    {hasMissedPickup(order, observedAt) || order.quoteExpired ? (
+                      <Feedback
+                        tone="warning"
+                        title={
+                          hasMissedPickup(order, observedAt)
+                            ? 'Đã qua giờ nhận đồ'
+                            : 'Báo giá đã hết hạn'
+                        }
+                        action={
+                          realApiMode &&
+                          canManage && (
+                            <Button
+                              variant="secondary"
+                              onClick={() => {
+                                const missedPickup = hasMissedPickup(order, observedAt);
+                                setProposedStart(
+                                  missedPickup ? '' : toDateTimeLocal(order.apiPlannedStartAt),
+                                );
+                                setProposedDue(
+                                  missedPickup ? '' : toDateTimeLocal(order.apiPlannedDueAt),
+                                );
+                                setScheduleIssue('');
+                                setDialog('schedule');
+                              }}
+                            >
+                              Cập nhật lịch và giá
+                            </Button>
+                          )
+                        }
+                      >
+                        Chọn giờ nhận và trả trước khi xác nhận.
                       </Feedback>
                     ) : (
                       <>
@@ -1096,18 +1191,20 @@ export function OrdersPage({
                     )}
                     {(canManage || canConfirmAction) && (
                       <div className="detail-actions">
-                        {canConfirmAction && !order.pickupExpired && (
-                          <Button
-                            onClick={() => setDialog('confirm')}
-                            disabled={
-                              !selectionMatchesOrder ||
-                              scenario === 'permission' ||
-                              !!order.availabilityError
-                            }
-                          >
-                            Xác nhận và gán {order.items.length} bộ
-                          </Button>
-                        )}
+                        {canConfirmAction &&
+                          !hasMissedPickup(order, observedAt) &&
+                          !order.quoteExpired && (
+                            <Button
+                              onClick={() => setDialog('confirm')}
+                              disabled={
+                                !selectionMatchesOrder ||
+                                scenario === 'permission' ||
+                                !!order.availabilityError
+                              }
+                            >
+                              Xác nhận và gán {order.items.length} bộ
+                            </Button>
+                          )}
                         {canManage && (
                           <>
                             <Button
@@ -1136,6 +1233,48 @@ export function OrdersPage({
                     )}
                   </div>
                 )}
+                {realApiMode &&
+                  order.status !== 'PENDING_CONFIRMATION' &&
+                  hasMissedPickup(order, observedAt) && (
+                    <Feedback tone="warning" title="Đã qua lịch nhận, đồ chưa sẵn sàng">
+                      Kiểm tra với khách trước khi tiếp tục chuẩn bị hoặc hủy đơn.
+                    </Feedback>
+                  )}
+                {realApiMode &&
+                  canManage &&
+                  ['PENDING_DEPOSIT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(
+                    order.status,
+                  ) && (
+                    <div className="detail-actions">
+                      {order.status === 'PENDING_DEPOSIT' && canReconcilePayments && (
+                        <Button
+                          variant="secondary"
+                          loading={busy}
+                          onClick={() => void reconcileDeposit()}
+                        >
+                          Kiểm tra giao dịch cọc
+                        </Button>
+                      )}
+                      <Button variant="quiet" onClick={() => setDialog('cancel')}>
+                        Hủy đơn
+                      </Button>
+                    </div>
+                  )}
+                {realApiMode &&
+                  canReadPayments &&
+                  ['CANCELLED', 'NO_SHOW'].includes(order.status) &&
+                  order.apiPayments?.some((payment) => payment.status === 'SUCCEEDED') && (
+                    <div className="detail-actions">
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          go(adminRoute ? 'adminReturn' : 'return', { order: order.id })
+                        }
+                      >
+                        Hoàn tiền
+                      </Button>
+                    </div>
+                  )}
                 {canHandoverAction && order.status === 'READY_FOR_PICKUP' && (
                   <div className="detail-actions">
                     <Button
@@ -1339,16 +1478,23 @@ export function OrdersPage({
           </p>
         </ConfirmDialog>
       )}
-      {(dialog === 'reject' || dialog === 'cancel') && (
+      {dialog === 'cancel' && order && realApiMode && (
+        <OrderCancelDialog
+          key={order.id}
+          orderCode={order.id}
+          staff
+          onClose={() => setDialog(null)}
+          onCancelled={() => {
+            setDialog(null);
+            setNotice('Đã hủy đơn.');
+            retry();
+          }}
+        />
+      )}
+      {(dialog === 'reject' || (dialog === 'cancel' && !realApiMode)) && (
         <ConfirmDialog
           title={dialog === 'reject' ? 'Từ chối yêu cầu' : 'Hủy đơn'}
-          confirmText={
-            realApiMode
-              ? dialog === 'reject'
-                ? 'Từ chối đơn trên hệ thống'
-                : 'Hủy đơn trên hệ thống'
-              : 'Lưu xem trước trong phiên demo'
-          }
+          confirmText={realApiMode ? 'Từ chối đơn trên hệ thống' : 'Lưu xem trước trong phiên demo'}
           onConfirm={() => {
             void decideOrder();
           }}
@@ -1369,6 +1515,36 @@ export function OrdersPage({
           />
         </ConfirmDialog>
       )}
+      {dialog === 'schedule' && order && realApiMode && (
+        <ConfirmDialog
+          title="Cập nhật lịch và báo giá"
+          confirmText="Lưu lịch"
+          confirmDisabled={!scheduleValid}
+          onConfirm={() => void updateSchedule()}
+          onClose={() => setDialog(null)}
+          loading={busy}
+        >
+          <div className="two-fields">
+            <DateTimeField
+              label="Nhận đồ"
+              value={proposedStart}
+              min={minimumRentalDateTime(observedAt)}
+              onChange={setProposedStart}
+            />
+            <DateTimeField
+              label="Trả đồ"
+              value={proposedDue}
+              min={minimumRentalReturnDateTime(proposedStart, observedAt)}
+              onChange={setProposedDue}
+            />
+          </div>
+          {scheduleIssue && (
+            <Feedback tone="danger" title="Chưa cập nhật được lịch">
+              {scheduleIssue}
+            </Feedback>
+          )}
+        </ConfirmDialog>
+      )}
       {dialog === 'extend' && order && realApiMode && (
         <ConfirmDialog
           title={`Gia hạn đơn ${order.id}`}
@@ -1379,7 +1555,8 @@ export function OrdersPage({
         >
           <p>
             Cập nhật hạn trả đến <strong>{formatLocalDateTime(proposedDue)}</strong> cho{' '}
-            {order.items.length} bộ.
+            {order.items.filter((item) => item.apiAllocationStatus === 'ACTIVE').length} bộ đang ở
+            khách.
           </p>
           <p>
             Máy chủ kiểm tra chính sách, giới hạn thời gian và lịch của các bộ đang thuê. Nếu hợp

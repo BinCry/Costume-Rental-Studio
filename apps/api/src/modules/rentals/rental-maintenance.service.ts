@@ -1,6 +1,7 @@
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../database/prisma.js';
 import { processExpiredAdvanceDeposits } from '../payments/payment.service.js';
+import { markAutomaticNoShow } from './rental.service.js';
 
 /**
  * Automatically releases reservations that were prepared for pickup but were
@@ -11,7 +12,11 @@ import { processExpiredAdvanceDeposits } from '../payments/payment.service.js';
  */
 export async function processAutomaticNoShows(now = new Date(), limit = 50) {
   const candidates = await prisma.rentalOrder.findMany({
-    where: { status: 'READY_FOR_PICKUP', plannedStartAt: { lte: now } },
+    where: {
+      status: 'READY_FOR_PICKUP',
+      plannedStartAt: { lte: now },
+      payments: { none: { status: 'PENDING' } },
+    },
     select: { id: true },
     orderBy: { plannedStartAt: 'asc' },
     take: limit,
@@ -19,50 +24,7 @@ export async function processAutomaticNoShows(now = new Date(), limit = 50) {
   let processed = 0;
 
   for (const candidate of candidates) {
-    const changed = await prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM rental_orders WHERE id = ${candidate.id}::uuid FOR UPDATE
-      `;
-      if (rows.length === 0) return false;
-      const order = await tx.rentalOrder.findUnique({
-        where: { id: candidate.id },
-        select: {
-          id: true,
-          status: true,
-          orderCode: true,
-          plannedStartAt: true,
-          policyVersion: { select: { noShowGraceMinutes: true } },
-        },
-      });
-      if (!order) return false;
-      if (
-        order.status !== 'READY_FOR_PICKUP' ||
-        now.getTime() <
-          order.plannedStartAt.getTime() + order.policyVersion.noShowGraceMinutes * 60_000
-      )
-        return false;
-
-      await tx.rentalOrderItem.updateMany({
-        where: { orderId: order.id },
-        data: { allocationStatus: 'RELEASED' },
-      });
-      await tx.rentalOrder.update({
-        where: { id: order.id },
-        data: { status: 'NO_SHOW', version: { increment: 1 } },
-      });
-      await tx.rentalOrderEvent.create({
-        data: {
-          orderId: order.id,
-          eventType: 'AUTO_NO_SHOW',
-          fromStatus: 'READY_FOR_PICKUP',
-          toStatus: 'NO_SHOW',
-          actorUserId: null,
-          metadataJson: { reason: 'NO_SHOW_GRACE_ELAPSED', orderCode: order.orderCode },
-        },
-      });
-      return true;
-    });
-    if (changed) processed += 1;
+    if (await markAutomaticNoShow(candidate.id, now)) processed += 1;
   }
 
   return { scanned: candidates.length, processed };

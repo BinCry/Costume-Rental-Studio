@@ -342,14 +342,16 @@ describe('payment service settlement locking', () => {
       version: 3,
       customerUserId: customerId,
       pickupBranchId: 'branch-1',
-      items: [{
-        billableDays: 1,
-        unitDailyPriceVnd: 0n,
-        unitDepositVnd: 200_000n,
-        damageFeeVnd: 100_000n,
-        missingFeeVnd: 0n,
-        accessories: [],
-      }],
+      items: [
+        {
+          billableDays: 1,
+          unitDailyPriceVnd: 0n,
+          unitDepositVnd: 200_000n,
+          damageFeeVnd: 100_000n,
+          missingFeeVnd: 0n,
+          accessories: [],
+        },
+      ],
       promotionDiscountVnd: 0n,
       additionalRentalFeeVnd: 50_000n,
       lateFeeVnd: 0n,
@@ -365,6 +367,7 @@ describe('payment service settlement locking', () => {
           refunds: [],
         },
         {
+          id: 'paid-rental-deposit',
           purpose: 'DEPOSIT',
           amountVnd: 200_000n,
           status: 'SUCCEEDED',
@@ -381,11 +384,19 @@ describe('payment service settlement locking', () => {
   ] as const)('records a refund by $input.method', async ({ input, reference }) => {
     const refund = {
       id: '10000000-0000-4000-8000-000000000004',
+      paymentId: 'paid-rental-deposit',
       status: 'REQUESTED',
       amountVnd: 100_000n,
     };
-    const order = createOrder(new Date('2026-10-15T09:00:00.000Z'));
-    order.payments.find((payment) => payment.purpose === 'DEPOSIT')?.refunds.push(refund);
+    const original = createOrder(new Date('2026-10-15T09:00:00.000Z'));
+    const order = {
+      ...original,
+      payments: original.payments.map((payment) =>
+        payment.purpose === 'DEPOSIT'
+          ? { ...payment, refunds: [...payment.refunds, refund] }
+          : payment,
+      ),
+    };
     const completed = { status: 'COMPLETED', method: input.method, providerRefundId: reference };
     const tx = {
       $queryRaw: vi.fn().mockResolvedValue([{ id: orderId }]),
@@ -401,7 +412,9 @@ describe('payment service settlement locking', () => {
       callback(tx),
     );
 
-    await expect(service.completeRefund(managerActor, refund.id, input)).resolves.toEqual(completed);
+    await expect(service.completeRefund(managerActor, refund.id, input)).resolves.toEqual(
+      completed,
+    );
     expect(tx.refund.update).toHaveBeenCalledWith({
       where: { id: refund.id },
       data: expect.objectContaining(completed),
@@ -431,6 +444,31 @@ describe('payment service settlement locking', () => {
       }),
     ).resolves.toMatchObject({ version: 4, otherFeeVnd: 100_000n });
     expect(tx.rentalOrder.update).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a deduction larger than the fees still outstanding', async () => {
+    const order = createOrder(new Date('2026-10-15T09:00:00.000Z'));
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: orderId }]),
+      rentalOrder: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue(order),
+        update: vi.fn(),
+      },
+    };
+    mocks.transaction.mockImplementation((callback: (client: typeof tx) => Promise<unknown>) =>
+      callback(tx),
+    );
+    await expect(
+      service.prepareSettlement(managerActor, orderId, {
+        expectedVersion: 3,
+        otherFeeVnd: 0n,
+        depositDeductionVnd: 100_001n,
+      }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_DEPOSIT_DEDUCTION',
+      details: { maxDeductionVnd: '100000' },
+    });
+    expect(tx.rentalOrder.update).not.toHaveBeenCalled();
   });
 
   it('locks settlement changes after an EXTRA payment collected after return', async () => {

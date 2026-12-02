@@ -215,11 +215,13 @@ export function MoneySummary({
   rental,
   deposit,
   extra = 0,
+  extraLabel = 'Phụ phí',
   title = 'Chi tiết tiền',
 }: {
   rental: number;
   deposit: number;
   extra?: number;
+  extraLabel?: string;
   title?: string;
 }) {
   return (
@@ -228,7 +230,7 @@ export function MoneySummary({
         rows={[
           { label: 'Tiền thuê', value: money(rental) },
           ...(deposit > 0 ? [{ label: 'Tiền cọc', value: money(deposit) }] : []),
-          ...(extra > 0 ? [{ label: 'Phụ phí', value: money(extra) }] : []),
+          ...(extra > 0 ? [{ label: extraLabel, value: money(extra) }] : []),
         ]}
       />
     </Panel>

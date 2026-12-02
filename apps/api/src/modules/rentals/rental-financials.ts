@@ -1,3 +1,5 @@
+import { AppError } from '../../common/errors/app-error.js';
+
 export interface PricedRentalItem {
   billableDays: number;
   unitDailyPriceVnd: bigint;
@@ -53,4 +55,33 @@ export function successfulPaymentTotal(
   return payments
     .filter((payment) => payment.status === 'SUCCEEDED' && payment.purpose === purpose)
     .reduce((sum, payment) => sum + payment.amountVnd, 0n);
+}
+
+export function assertDepositDeduction(
+  deductionVnd: bigint,
+  depositVnd: bigint,
+  paidDepositVnd: bigint,
+  extraDueVnd: bigint,
+  paidExtraVnd: bigint,
+) {
+  if (deductionVnd > depositVnd || deductionVnd > paidDepositVnd)
+    throw new AppError(400, 'INVALID_DEPOSIT_DEDUCTION', 'Số tiền trừ vượt quá tiền cọc đã thu.');
+  const unpaidFeesVnd = extraDueVnd > paidExtraVnd ? extraDueVnd - paidExtraVnd : 0n;
+  if (deductionVnd > unpaidFeesVnd)
+    throw new AppError(
+      400,
+      'INVALID_DEPOSIT_DEDUCTION',
+      'Chỉ được trừ cọc để thanh toán khoản phí còn thiếu.',
+      { maxDeductionVnd: unpaidFeesVnd.toString() },
+    );
+}
+
+export function isClosedBeforePickup(status: string) {
+  return status === 'CANCELLED' || status === 'NO_SHOW';
+}
+
+export function committedRefundTotal(refunds: { status: string; amountVnd: bigint }[]) {
+  return refunds
+    .filter((refund) => ['REQUESTED', 'PROCESSING', 'COMPLETED'].includes(refund.status))
+    .reduce((total, refund) => total + refund.amountVnd, 0n);
 }

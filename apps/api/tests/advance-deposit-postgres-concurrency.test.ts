@@ -326,6 +326,25 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
     expect(gateway.cancelPayosCheckout).not.toHaveBeenCalled();
   });
 
+  it('flags a partial payment for reconciliation and keeps the hold', async () => {
+    const actor = customers[0]!;
+    const input = await booking(actor, 14);
+    const order = await rentals.createOrder(actor, input);
+    const { payment } = await checkout(actor, order.id);
+    gateway.findPayosCheckout.mockResolvedValue({
+      paymentLinkId: payment.providerPaymentId,
+      orderCode: Number(payment.providerOrderCode),
+      amountVnd: 200_000,
+      amountPaidVnd: 100_000,
+      status: 'PENDING',
+    });
+    const summary = await payments.refreshAdvanceDeposit(actor, order.id);
+    expect(summary.status).toBe('PENDING_DEPOSIT');
+    expect(summary.advanceDepositIssue).toContain('đối soát');
+    expect((await rentals.createQuote(actor, input)).available).toBe(false);
+    expect(gateway.cancelPayosCheckout).not.toHaveBeenCalled();
+  });
+
   it('confirms an available zero-deposit booking without calling the provider', async () => {
     const actor = customers[0]!;
     await prisma.costumeVariant.update({

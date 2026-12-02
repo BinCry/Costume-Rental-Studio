@@ -96,6 +96,17 @@ export const createOrderSchema = orderBase
 export const updateOrderSchema = orderBase.extend({
   expectedVersion: z.coerce.number().int().positive(),
 });
+export const rescheduleOrderSchema = z
+  .object({
+    expectedVersion: z.number().int().positive(),
+    plannedStartAt: rentalPickupDateSchema,
+    plannedDueAt: z.coerce.date(),
+  })
+  .strict()
+  .refine((v) => v.plannedDueAt > v.plannedStartAt, {
+    path: ['plannedDueAt'],
+    message: 'Thời điểm trả đồ phải sau thời điểm nhận.',
+  });
 export const listOrdersSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -127,6 +138,19 @@ export const versionSchema = z
 export const reasonSchema = versionSchema
   .extend({ reason: z.string().trim().min(1).max(10_000) })
   .strict();
+export const cancellationPreviewSchema = z.object({
+  source: z.enum(['CUSTOMER', 'STUDIO']).optional(),
+});
+export const cancellationSchema = reasonSchema.extend({
+  ...cancellationPreviewSchema.shape,
+  expectedCancellation: z
+    .object({
+      feeVnd: z.coerce.bigint().nonnegative(),
+      refundVnd: z.coerce.bigint().nonnegative(),
+    })
+    .strict()
+    .optional(),
+});
 export const confirmSchema = versionSchema
   .extend({
     allocations: z
@@ -283,6 +307,8 @@ export const eventListSchema = z.object({
 export { activeStatuses };
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 export type QuoteInput = z.infer<typeof quoteSchema>;
+export type CancellationInput = z.infer<typeof cancellationSchema>;
+export type RescheduleOrderInput = z.infer<typeof rescheduleOrderSchema>;
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
 export type ListOrdersInput = z.infer<typeof listOrdersSchema>;
 export type ConfirmInput = z.infer<typeof confirmSchema>;

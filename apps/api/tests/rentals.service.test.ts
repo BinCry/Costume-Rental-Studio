@@ -32,15 +32,20 @@ function activeOrder(overrides: Record<string, unknown> = {}) {
     id: orderId,
     customerUserId: '10000000-0000-4000-8000-000000000005',
     pickupBranchId: '10000000-0000-4000-8000-000000000006',
+    pickupBranch: { timezone: 'Asia/Ho_Chi_Minh' },
     status: 'ACTIVE',
     version: 7,
     plannedStartAt: new Date('2026-10-10T08:00:00.000Z'),
     plannedDueAt: new Date('2026-10-12T08:00:00.000Z'),
+    promotionDiscountVnd: 0n,
+    additionalRentalFeeVnd: 0n,
     policyVersion: {
       billingDayMode: 'ROLLING_24H',
       maxRentalDays: 14,
       lateReturnBufferMinutes: 720,
       defaultCleaningBufferMinutes: 720,
+      freeCancelBeforeHours: 48,
+      lateCancelFeePercent: 30,
     },
     payments: [],
     items: [
@@ -51,6 +56,7 @@ function activeOrder(overrides: Record<string, unknown> = {}) {
         occupiedFrom: new Date('2026-10-10T08:00:00.000Z'),
         occupiedUntil: new Date('2026-10-12T08:00:00.000Z'),
         billableDays: 2,
+        allocationStatus: 'ACTIVE',
         unitDailyPriceVnd: 100_000n,
         unitDepositVnd: 200_000n,
         accessories: [],
@@ -63,7 +69,7 @@ function activeOrder(overrides: Record<string, unknown> = {}) {
 
 function transactionFor(order: ReturnType<typeof activeOrder>) {
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: orderId }]),
+    $queryRaw: vi.fn().mockResolvedValue([{ id: orderId, status: 'ACTIVE' }]),
     rentalOrder: {
       findUniqueOrThrow: vi.fn().mockResolvedValue(order),
       update: vi.fn().mockResolvedValue(order),
@@ -85,6 +91,7 @@ function transactionFor(order: ReturnType<typeof activeOrder>) {
     unitBlock: { findFirst: vi.fn().mockResolvedValue(null) },
     stockTransferItem: { findFirst: vi.fn().mockResolvedValue(null) },
     rentalOrderEvent: { create: vi.fn().mockResolvedValue({}) },
+    refund: { create: vi.fn().mockResolvedValue({}) },
     costumeVariant: { findMany: vi.fn() },
   };
   mocks.transaction.mockImplementation((callback: (client: typeof tx) => Promise<unknown>) =>
@@ -273,6 +280,99 @@ describe('rental extension and amendment service', () => {
     });
   });
 
+  it('rechecks the cancellation fee and requests a refund against the original rental payment', async () => {
+    const order = activeOrder({
+      status: 'CONFIRMED',
+      plannedStartAt: new Date(Date.now() + 3_600_000),
+      promotionDiscountVnd: 50_000n,
+      payments: [
+        {
+          id: 'source-deposit',
+          status: 'SUCCEEDED',
+          purpose: 'DEPOSIT',
+          amountVnd: 30_000n,
+          refunds: [],
+        },
+        {
+          id: 'source-rent',
+          status: 'SUCCEEDED',
+          purpose: 'RENTAL',
+          amountVnd: 40_000n,
+          refunds: [],
+        },
+      ],
+    });
+    const customer = {
+      id: order.customerUserId,
+      status: 'ACTIVE',
+      employee: null,
+      roleAssignments: [
+        {
+          branchId: null,
+          role: {
+            isActive: true,
+            rolePermissions: [
+              { permission: { module: 'rentals', action: 'manage', scope: 'OWN' } },
+            ],
+          },
+        },
+      ],
+    } as never;
+    const tx = transactionFor(order);
+    await expect(service.cancelOrder(customer, orderId, 7, 'Khách đổi lịch')).rejects.toMatchObject(
+      { code: 'CANCELLATION_QUOTE_CHANGED' },
+    );
+    expect(tx.refund.create).not.toHaveBeenCalled();
+    await service.cancelOrder(customer, orderId, 7, 'Khách đổi lịch', {
+      expectedCancellation: { feeVnd: 45_000n, refundVnd: 25_000n },
+    });
+    expect(tx.refund.create).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({ paymentId: 'source-rent', amountVnd: 25_000n }),
+    });
+    expect(tx.rentalOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'CANCELLED',
+          otherFeeVnd: 45_000n,
+          depositDeductionVnd: 30_000n,
+        }),
+      }),
+    );
+  });
+
+  it('requests a full refund when the studio cancels a paid order', async () => {
+    const tx = transactionFor(
+      activeOrder({
+        status: 'READY_FOR_PICKUP',
+        plannedStartAt: new Date(Date.now() + 3_600_000),
+        payments: [
+          {
+            id: 'source-deposit',
+            status: 'SUCCEEDED',
+            purpose: 'DEPOSIT',
+            amountVnd: 30_000n,
+            refunds: [],
+          },
+          {
+            id: 'source-rent',
+            status: 'SUCCEEDED',
+            purpose: 'RENTAL',
+            amountVnd: 40_000n,
+            refunds: [],
+          },
+        ],
+      }),
+    );
+    await service.cancelOrder(actor, orderId, 7, 'Studio không giao được', { source: 'STUDIO' });
+    expect(tx.refund.create).toHaveBeenCalledTimes(2);
+    expect(tx.refund.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ paymentId: 'source-deposit', amountVnd: 30_000n }),
+    });
+    expect(tx.refund.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ paymentId: 'source-rent', amountVnd: 40_000n }),
+    });
+  });
+
   it('extends every allocation atomically and records the extension fee as EXTRA', async () => {
     const order = activeOrder();
     const tx = transactionFor(order);
@@ -308,6 +408,32 @@ describe('rental extension and amendment service', () => {
     );
   });
 
+  it('extends and charges only the garments remaining with the customer', async () => {
+    const order = activeOrder();
+    order.items.push({
+      ...order.items[0]!,
+      id: '10000000-0000-4000-8000-000000000021',
+      unitId: '10000000-0000-4000-8000-000000000022',
+      allocationStatus: 'COMPLETED',
+    });
+    const tx = transactionFor(order);
+    await service.extendOrder(actor, orderId, {
+      expectedVersion: 7,
+      newDueAt: new Date('2026-10-13T08:00:00.000Z'),
+      reason: 'Customer is keeping one garment',
+    });
+    expect(tx.rentalOrder.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          additionalRentalFeeVnd: { increment: 100_000n },
+          items: {
+            update: [{ where: { id: itemId }, data: expect.objectContaining({ billableDays: 3 }) }],
+          },
+        }),
+      }),
+    );
+  });
+
   it('rejects a stale extension version, preventing concurrent double extension', async () => {
     transactionFor(activeOrder());
     await expect(
@@ -336,6 +462,8 @@ describe('rental extension and amendment service', () => {
   it('blocks handover if the assigned unit is still allocated to an overdue customer', async () => {
     const order = activeOrder({
       status: 'READY_FOR_PICKUP',
+      plannedStartAt: new Date(Date.now() - 60_000),
+      plannedDueAt: new Date(Date.now() + 86_400_000),
       promotionDiscountVnd: 0n,
       additionalRentalFeeVnd: 0n,
       payments: [
@@ -355,6 +483,43 @@ describe('rental extension and amendment service', () => {
 
     expect(tx.rentalOrder.update).not.toHaveBeenCalled();
     expect(tx.rentalOrderEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects handover validation and pickup before the booked start', async () => {
+    const tx = transactionFor(
+      activeOrder({
+        status: 'READY_FOR_PICKUP',
+        plannedStartAt: new Date(Date.now() + 3_600_000),
+        plannedDueAt: new Date(Date.now() + 86_400_000),
+      }),
+    );
+    await expect(service.validatePickupOrder(actor, orderId, 7)).rejects.toMatchObject({
+      code: 'PICKUP_TOO_EARLY',
+    });
+    await expect(
+      service.pickupOrder(actor, orderId, {
+        expectedVersion: 7,
+        items: [],
+      }),
+    ).rejects.toMatchObject({ code: 'PICKUP_TOO_EARLY' });
+    expect(tx.rentalOrder.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects confirmation of a missed appointment even if the quote is valid', async () => {
+    const tx = transactionFor(
+      activeOrder({
+        status: 'PENDING_CONFIRMATION',
+        plannedStartAt: new Date(Date.now() - 60_000),
+        quoteExpiresAt: new Date(Date.now() + 3_600_000),
+      }),
+    );
+    await expect(
+      service.confirmOrder(actor, orderId, {
+        expectedVersion: 7,
+        allocations: [{ orderItemId: itemId, unitId }],
+      }),
+    ).rejects.toMatchObject({ code: 'RENTAL_START_IN_PAST' });
+    expect(tx.rentalOrder.update).not.toHaveBeenCalled();
   });
 
   it('requires cancellation of pending gateway payments before amendment', async () => {

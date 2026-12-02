@@ -9,6 +9,27 @@ export const occupiedOrderStatuses = [
   'RETURN_INSPECTION',
 ] satisfies OrderStatus[];
 
+export function conflictingRentalItems(
+  from: Date,
+  until: Date,
+  now = new Date(),
+): Prisma.RentalOrderItemWhereInput {
+  return {
+    OR: [
+      {
+        allocationStatus: { in: ['HELD', 'CONFIRMED', 'ACTIVE'] },
+        order: { status: { in: occupiedOrderStatuses } },
+        occupiedFrom: { lt: until },
+        occupiedUntil: { gt: from },
+      },
+      {
+        allocationStatus: 'ACTIVE',
+        order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] }, plannedDueAt: { lt: now } },
+      },
+    ],
+  };
+}
+
 export function availableRentalUnitsWhere(
   variantId: string,
   branchId: string,
@@ -20,19 +41,7 @@ export function availableRentalUnitsWhere(
     currentBranchId: branchId,
     operationalStatus: 'READY',
     orderItems: {
-      none: {
-        OR: [
-          {
-            order: { status: { in: occupiedOrderStatuses } },
-            occupiedFrom: { lt: until },
-            occupiedUntil: { gt: from },
-          },
-          {
-            allocationStatus: 'ACTIVE',
-            order: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } },
-          },
-        ],
-      },
+      none: conflictingRentalItems(from, until),
     },
     blocks: {
       none: {

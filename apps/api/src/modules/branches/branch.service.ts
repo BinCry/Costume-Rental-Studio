@@ -6,8 +6,10 @@ import { assertPermission, type AuthenticatedActor } from '../auth/authorization
 import type { BranchListInput, CreateBranchInput, UpdateBranchInput } from './branch.schema.js';
 
 export async function lockBranchForUpdate(transaction: Prisma.TransactionClient, branchId: string) {
-  const branches = await transaction.$queryRaw<{ id: string; status: 'ACTIVE' | 'INACTIVE' }[]>`
-    SELECT id, status
+  const branches = await transaction.$queryRaw<
+    { id: string; status: 'ACTIVE' | 'INACTIVE'; timezone: string }[]
+  >`
+    SELECT id, status, timezone
     FROM branches
     WHERE id = ${branchId}::uuid
     FOR UPDATE

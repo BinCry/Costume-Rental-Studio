@@ -106,18 +106,29 @@ async function payments(query: ReportQueryInput, scope: Scope) {
   })) as PaymentRow[];
 }
 
-function successfulRevenue(rows: PaymentRow[], query: ReportQueryInput) {
-  return rows.filter(
-    (row) => row.status === 'SUCCEEDED' && row.purpose !== 'DEPOSIT' && inRange(row.paidAt, query),
-  );
+function revenueEntries(rows: PaymentRow[], query: ReportQueryInput) {
+  return rows.flatMap((row) => {
+    if (
+      !row.paidAt ||
+      !inRange(row.paidAt, query) ||
+      row.status !== 'SUCCEEDED' ||
+      row.purpose === 'DEPOSIT'
+    )
+      return [];
+    const refunded = row.refunds
+      .filter((refund) => refund.status === 'COMPLETED')
+      .reduce((sum, refund) => sum + refund.amountVnd, 0n);
+    const netAmount = row.amountVnd - refunded;
+    return [{ ...row, paidAt: row.paidAt, amountVnd: netAmount > 0n ? netAmount : 0n }];
+  });
 }
 
 export async function getRevenue(actor: AuthenticatedActor, query: ReportQueryInput) {
   const scope = readScope(actor, query.branchId);
-  const rows = successfulRevenue(await payments(query, scope), query);
+  const rows = revenueEntries(await payments(query, scope), query);
   const periods = new Map<string, { rentalVnd: bigint; extraVnd: bigint; totalVnd: bigint }>();
   for (const row of rows) {
-    const key = timeKey(row.paidAt!, row.order.pickupBranch.timezone, query.groupBy);
+    const key = timeKey(row.paidAt, row.order.pickupBranch.timezone, query.groupBy);
     const current = periods.get(key) ?? { rentalVnd: zero(), extraVnd: zero(), totalVnd: zero() };
     if (row.purpose === 'RENTAL') current.rentalVnd += row.amountVnd;
     else current.extraVnd += row.amountVnd;
@@ -144,7 +155,7 @@ export async function getOverview(actor: AuthenticatedActor, query: ReportQueryI
       select: { id: true, status: true, plannedDueAt: true },
     }),
   ]);
-  const revenueRows = successfulRevenue(paymentRows, query);
+  const revenueRows = revenueEntries(paymentRows, query);
   const completedRefundVnd = paymentRows.reduce(
     (sum, payment) =>
       sum +

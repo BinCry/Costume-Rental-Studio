@@ -117,6 +117,7 @@ interface ApiOrder {
   version: number;
   plannedStartAt: string;
   plannedDueAt: string;
+  quoteExpiresAt?: string | null;
   advanceDepositVnd?: string | number | null;
   depositHoldUntil?: string | null;
   returnedAt?: string | null;
@@ -425,24 +426,28 @@ export interface RentalEvidence {
   capturedAt?: string;
 }
 
+interface RefundBalance {
+  refundedVnd: string;
+  refundRemainingVnd: string;
+  refundAvailableVnd?: string;
+  refundInProgressVnd?: string;
+}
+
 export interface SettlementSnapshot {
   orderId: string;
   status: string;
-  rental: { dueVnd: string; paidVnd: string; remainingVnd: string };
+  rental: { dueVnd: string; paidVnd: string; remainingVnd: string } & Partial<RefundBalance>;
   deposit: {
     dueVnd: string;
     paidVnd: string;
     remainingVnd?: string;
     deductionVnd: string;
-    refundedVnd: string;
-    refundRemainingVnd: string;
-    refundAvailableVnd?: string;
-    refundInProgressVnd?: string;
-  };
+  } & RefundBalance;
   extra: { dueVnd: string; paidVnd: string; remainingVnd: string };
   outstandingVnd: string;
   canPickup: boolean;
   canComplete: boolean;
+  advanceDepositIssue?: string | null;
 }
 
 export interface ReturnSettlementOrderDetails {
@@ -479,6 +484,7 @@ export type RefundConfirmation =
 export interface OrderRefundRecord {
   id: string;
   paymentId: string;
+  paymentPurpose?: string;
   amountVnd: string | number | bigint;
   status: string;
   reason?: string | null;
@@ -1519,9 +1525,14 @@ function mapOrder(order: ApiOrder): Order {
         tone: 'info',
       },
       {
-        label: 'Phụ phí / hoàn',
+        label: order.status === 'CANCELLED' ? 'Phí hủy' : 'Phụ phí / hoàn',
         amount: extra,
-        status: paymentStatus('EXTRA', extra),
+        status:
+          order.status === 'CANCELLED'
+            ? extra > 0
+              ? 'Đã khấu trừ'
+              : 'Miễn phí'
+            : paymentStatus('EXTRA', extra),
         tone: extra > 0 ? 'warning' : 'neutral',
       },
       {
@@ -1613,7 +1624,9 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
     let availabilityError: string | undefined;
     const pending = order.status === 'PENDING_CONFIRMATION';
     const pickupExpired = pending && Date.parse(order.plannedStartAt) <= Date.now();
-    if (loadPendingAvailability && pending && !pickupExpired) {
+    const quoteExpired =
+      pending && !!order.quoteExpiresAt && Date.parse(order.quoteExpiresAt) <= Date.now();
+    if (loadPendingAvailability && pending && !pickupExpired && !quoteExpired) {
       try {
         availableUnits = await availableForOrder(order);
       } catch (error) {
@@ -1625,6 +1638,7 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
     }
     const mapped = enrichOrder(order, availableUnits);
     if (pickupExpired) mapped.pickupExpired = true;
+    if (quoteExpired) mapped.quoteExpired = true;
     if (availabilityError) mapped.availabilityError = availabilityError;
     return mapped;
   });
@@ -1632,7 +1646,9 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
 function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrder {
   const rental = order.money.find((line) => line.label === 'Tiền thuê');
   const deposit = order.money.find((line) => line.label === 'Tiền cọc');
-  const extra = order.money.find((line) => line.label === 'Phụ phí / hoàn');
+  const extra = order.money.find(
+    (line) => line.label === 'Phụ phí / hoàn' || line.label === 'Phí hủy',
+  );
   const refund = order.money.find((line) => line.label === 'Đã hoàn');
   return {
     id: order.id,
@@ -1671,7 +1687,13 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
               ? 'Đơn đã kết thúc'
               : 'Chưa giao',
     history: order.history,
-    canCancel: order.status === 'PENDING_CONFIRMATION',
+    canCancel: [
+      'PENDING_CONFIRMATION',
+      'PENDING_DEPOSIT',
+      'CONFIRMED',
+      'PREPARING',
+      'READY_FOR_PICKUP',
+    ].includes(order.status),
     version: order.version,
     apiPayments: order.apiPayments,
   };
@@ -2184,15 +2206,55 @@ export async function rejectOrder(orderCode: string, version: number, reason: st
     },
   );
 }
-export async function cancelOrder(orderCode: string, version: number, reason: string) {
+export type CancellationSource = 'CUSTOMER' | 'STUDIO';
+export interface CancellationPreview {
+  version: number;
+  paidVnd: string;
+  feeVnd: string;
+  refundVnd: string;
+  refundSlaBusinessDays?: number | null;
+}
+
+export async function previewOrderCancellation(orderCode: string, source: CancellationSource) {
+  const reference = orderReference(orderCode);
+  return request<CancellationPreview>(
+    `/api/v1/rentals/orders/${encodeURIComponent(reference.id)}/cancellation?source=${source}`,
+  );
+}
+
+export async function cancelOrder(
+  orderCode: string,
+  version: number,
+  reason: string,
+  options?: {
+    source: CancellationSource;
+    expectedCancellation: Pick<CancellationPreview, 'feeVnd' | 'refundVnd'>;
+  },
+) {
   const reference = orderReference(orderCode);
   return request<ApiOrder>(
     '/api/v1/rentals/orders/' + encodeURIComponent(reference.id) + '/cancel',
     {
       method: 'POST',
-      body: JSON.stringify({ expectedVersion: version, reason }),
+      body: JSON.stringify({ expectedVersion: version, reason, ...options }),
     },
   );
+}
+export async function reschedulePendingOrder(
+  orderCode: string,
+  expectedVersion: number,
+  plannedStartAt: string,
+  plannedDueAt: string,
+) {
+  const reference = orderReference(orderCode);
+  return request<ApiOrder>(`/api/v1/rentals/orders/${encodeURIComponent(reference.id)}/schedule`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      expectedVersion,
+      plannedStartAt: new Date(plannedStartAt).toISOString(),
+      plannedDueAt: new Date(plannedDueAt).toISOString(),
+    }),
+  });
 }
 export async function extendOrder(
   orderCode: string,
@@ -4083,6 +4145,7 @@ export async function createDepositRefund(
   attempt:
     | { method: 'CASH'; attemptId: string }
     | Extract<RefundConfirmation, { method: 'BANK_TRANSFER' }>,
+  reason = 'Hoàn tiền cọc sau khi trả đồ',
 ) {
   // Bank transfers reuse a key across sessions. Cash retries reuse the current attempt ID.
   const source =
@@ -4096,7 +4159,7 @@ export async function createDepositRefund(
     method: 'POST',
     body: JSON.stringify({
       amountVnd: String(amountVnd),
-      reason: 'Hoàn tiền cọc sau khi trả đồ',
+      reason,
       idempotencyKey: `${prefix}-${key}`,
     }),
   });

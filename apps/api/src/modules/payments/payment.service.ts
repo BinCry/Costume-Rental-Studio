@@ -5,8 +5,11 @@ import { prisma } from '../../database/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { advanceDepositPaymentKey } from '../rentals/advance-deposit.js';
 import {
+  assertDepositDeduction,
+  committedRefundTotal,
   damageDueVnd,
   depositDueVnd,
+  isClosedBeforePickup,
   rentalDueBeforeExtensionsVnd,
   successfulPaymentTotal,
 } from '../rentals/rental-financials.js';
@@ -43,7 +46,6 @@ const paymentOrderStatuses = [
   'ACTIVE',
   'RETURN_INSPECTION',
 ];
-const refundableOrderStatuses = ['RETURN_INSPECTION', 'CANCELLED', 'NO_SHOW'];
 
 function orderInclude() {
   return {
@@ -263,59 +265,97 @@ function assertSameRefundRequest(
     idempotencyConflict();
 }
 
-function settlement(
-  order: Prisma.RentalOrderGetPayload<{ include: ReturnType<typeof orderInclude> }>,
-) {
-  const rentalDue = rentalDueBeforeExtensionsVnd(
-    order.items,
-    order.promotionDiscountVnd,
-    order.additionalRentalFeeVnd,
-  );
-  const depositDue = depositDueVnd(order.items);
+type SettlementOrder = Prisma.RentalOrderGetPayload<{ include: ReturnType<typeof orderInclude> }>;
+
+function refundBalance(order: SettlementOrder, purpose: 'DEPOSIT' | 'RENTAL') {
+  const refunds = order.payments
+    .filter((payment) => payment.purpose === purpose)
+    .flatMap((payment) => payment.refunds);
+  const refundedVnd = refunds
+    .filter((refund) => refund.status === 'COMPLETED')
+    .reduce((sum, refund) => sum + refund.amountVnd, 0n);
+  const refundInProgressVnd = committedRefundTotal(refunds) - refundedVnd;
+  const retainedVnd =
+    purpose === 'DEPOSIT'
+      ? order.depositDeductionVnd
+      : order.otherFeeVnd - order.depositDeductionVnd;
+  const refundRemainingVnd =
+    successfulPaymentTotal(order.payments, purpose) -
+    (retainedVnd > 0n ? retainedVnd : 0n) -
+    refundedVnd;
+  const availableVnd = refundRemainingVnd - refundInProgressVnd;
+  return {
+    refundedVnd,
+    refundInProgressVnd,
+    refundRemainingVnd,
+    refundAvailableVnd: availableVnd > 0n ? availableVnd : 0n,
+  };
+}
+
+function settlement(order: SettlementOrder) {
+  const closed = isClosedBeforePickup(order.status);
+  const rentalDue = closed
+    ? 0n
+    : rentalDueBeforeExtensionsVnd(
+        order.items,
+        order.promotionDiscountVnd,
+        order.additionalRentalFeeVnd,
+      );
+  const depositDue = closed ? 0n : depositDueVnd(order.items);
   const extraDue =
     order.additionalRentalFeeVnd + damageDueVnd(order.items) + order.lateFeeVnd + order.otherFeeVnd;
   const paidRental = successfulPaymentTotal(order.payments, 'RENTAL');
   const paidDeposit = successfulPaymentTotal(order.payments, 'DEPOSIT');
   const paidExtra = successfulPaymentTotal(order.payments, 'EXTRA');
-  const refunds = order.payments.flatMap((payment) => payment.refunds);
-  const completedRefund = refunds
-    .filter((refund) => refund.status === 'COMPLETED')
-    .reduce((sum, refund) => sum + refund.amountVnd, 0n);
-  const pendingRefund = refunds
-    .filter((refund) => ['REQUESTED', 'PROCESSING'].includes(refund.status))
-    .reduce((sum, refund) => sum + refund.amountVnd, 0n);
-  const refundableBeforeRefunds = paidDeposit - order.depositDeductionVnd;
-  const refundRemainingVnd = refundableBeforeRefunds - completedRefund;
-  const refundAvailableVnd = refundableBeforeRefunds - completedRefund - pendingRefund;
-  const rentalRemainingVnd = rentalDue - paidRental;
-  const depositRemainingVnd = depositDue - paidDeposit;
+  const depositRefund = refundBalance(order, 'DEPOSIT');
+  const rentalRemainingVnd = closed ? 0n : rentalDue - paidRental;
+  const depositRemainingVnd = closed ? 0n : depositDue - paidDeposit;
   const extraBalanceVnd = extraDue - paidExtra - order.depositDeductionVnd;
-  const extraRemainingVnd = extraBalanceVnd > 0n ? extraBalanceVnd : 0n;
+  const extraRemainingVnd = !closed && extraBalanceVnd > 0n ? extraBalanceVnd : 0n;
   const outstandingVnd =
     (rentalRemainingVnd > 0n ? rentalRemainingVnd : 0n) +
     (extraRemainingVnd > 0n ? extraRemainingVnd : 0n);
 
   return {
-    rental: { dueVnd: rentalDue, paidVnd: paidRental, remainingVnd: rentalRemainingVnd },
+    rental: {
+      dueVnd: rentalDue,
+      paidVnd: paidRental,
+      remainingVnd: rentalRemainingVnd,
+      ...(closed && refundBalance(order, 'RENTAL')),
+    },
     deposit: {
       dueVnd: depositDue,
       paidVnd: paidDeposit,
       deductionVnd: order.depositDeductionVnd,
-      refundedVnd: completedRefund,
-      refundRemainingVnd,
-      refundAvailableVnd: refundAvailableVnd > 0n ? refundAvailableVnd : 0n,
+      ...depositRefund,
     },
     extra: { dueVnd: extraDue, paidVnd: paidExtra, remainingVnd: extraRemainingVnd },
     outstandingVnd,
-    canPickup: rentalRemainingVnd <= 0n && depositRemainingVnd <= 0n,
-    canComplete: rentalRemainingVnd <= 0n && extraRemainingVnd <= 0n && refundRemainingVnd === 0n,
+    canPickup: !closed && rentalRemainingVnd <= 0n && depositRemainingVnd <= 0n,
+    canComplete:
+      !closed &&
+      rentalRemainingVnd <= 0n &&
+      extraRemainingVnd <= 0n &&
+      depositRefund.refundRemainingVnd === 0n,
   };
 }
 
 export async function getSettlement(actor: AuthenticatedActor, orderId: string) {
   const order = await findOrder(orderId);
   assertRead(actor, order);
-  return { orderId: order.id, status: order.status, ...settlement(order) };
+  const advancePayment =
+    order.status === 'PENDING_DEPOSIT'
+      ? order.payments.find(
+          (payment) => payment.idempotencyKey === advanceDepositPaymentKey(order.id),
+        )
+      : undefined;
+  return {
+    orderId: order.id,
+    status: order.status,
+    ...settlement(order),
+    advanceDepositIssue:
+      advancePayment?.status === 'PENDING' ? advancePayment.failureReason : undefined,
+  };
 }
 
 export async function listPayments(actor: AuthenticatedActor, orderId: string) {
@@ -328,7 +368,11 @@ export async function listRefunds(actor: AuthenticatedActor, orderId: string) {
   const order = await findOrder(orderId);
   assertRead(actor, order);
   return order.payments.flatMap((payment) =>
-    payment.refunds.map((refund) => ({ ...refund, paymentId: payment.id })),
+    payment.refunds.map((refund) => ({
+      ...refund,
+      paymentId: payment.id,
+      paymentPurpose: payment.purpose,
+    })),
   );
 }
 
@@ -816,6 +860,13 @@ async function reconcileAdvanceDeposit(snapshot: PaymentOrder, now: Date) {
           await settleGatewayPayment(tx, order, payment.id, provider.paymentLinkId);
           return true;
         }
+        if ((provider.amountPaidVnd ?? 0) > 0) {
+          const failureReason =
+            'Khoản chuyển chưa khớp số tiền cọc. Studio cần đối soát trước khi xác nhận.';
+          if (payment.failureReason !== failureReason)
+            await tx.payment.update({ where: { id: payment.id }, data: { failureReason } });
+          return false;
+        }
         if (
           !['CANCELLED', 'EXPIRED', 'FAILED'].includes(provider.status) ||
           provider.amountPaidVnd !== 0
@@ -914,12 +965,13 @@ export async function prepareSettlement(
     assertVersion(order.version, input.expectedVersion);
     const deposits = depositDueVnd(order.items);
     const paidDeposit = successfulPaymentTotal(order.payments, 'DEPOSIT');
-    if (input.depositDeductionVnd > deposits || input.depositDeductionVnd > paidDeposit)
-      throw new AppError(
-        400,
-        'INVALID_DEPOSIT_DEDUCTION',
-        'Deposit deduction exceeds the paid deposit',
-      );
+    const extraDue =
+      order.additionalRentalFeeVnd +
+      damageDueVnd(order.items) +
+      order.lateFeeVnd +
+      input.otherFeeVnd;
+    const paidExtra = successfulPaymentTotal(order.payments, 'EXTRA');
+    assertDepositDeduction(input.depositDeductionVnd, deposits, paidDeposit, extraDue, paidExtra);
     const hasFinancialActivity =
       order.payments.some(
         (payment) =>
@@ -1182,6 +1234,23 @@ export async function handlePayosWebhook(payload: unknown) {
   }
 }
 
+function assertRefundable(order: SettlementOrder, payment: SettlementOrder['payments'][number]) {
+  const closed = isClosedBeforePickup(order.status);
+  if (
+    payment.status !== 'SUCCEEDED' ||
+    (payment.purpose !== 'DEPOSIT' && !(closed && payment.purpose === 'RENTAL')) ||
+    (!closed && order.status !== 'RETURN_INSPECTION')
+  )
+    throw new AppError(
+      409,
+      'REFUND_NOT_ALLOWED',
+      'Khoản thu hoặc trạng thái đơn chưa đủ điều kiện hoàn tiền.',
+    );
+  if (order.status === 'RETURN_INSPECTION' && order.inspectionStatus === 'PENDING_ASSESSMENT')
+    throw new AppError(409, 'REFUND_NOT_ALLOWED', 'Cần kiểm tra đồ trả trước khi hoàn cọc.');
+  return payment.purpose;
+}
+
 export async function createRefund(
   actor: AuthenticatedActor,
   paymentId: string,
@@ -1208,32 +1277,11 @@ export async function createRefund(
       assertManage(actor, order.pickupBranchId);
       const payment = order.payments.find((candidate) => candidate.id === paymentId);
       if (!payment) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Payment not found');
-      if (payment.status !== 'SUCCEEDED' || payment.purpose !== 'DEPOSIT')
-        throw new AppError(
-          409,
-          'REFUND_NOT_ALLOWED',
-          'Only successful deposit payments can be refunded',
-        );
-      if (!refundableOrderStatuses.includes(order.status))
-        throw new AppError(
-          409,
-          'REFUND_NOT_ALLOWED',
-          'The rental order is not eligible for a refund',
-        );
-      if (order.status === 'RETURN_INSPECTION' && order.inspectionStatus === 'PENDING_ASSESSMENT')
-        throw new AppError(
-          409,
-          'REFUND_NOT_ALLOWED',
-          'Deposit refunds must wait until the return assessment is complete',
-        );
-      const orderSettlement = settlement(order);
-      const sourceRefunded = payment.refunds
-        .filter((refund) => ['REQUESTED', 'PROCESSING', 'COMPLETED'].includes(refund.status))
-        .reduce((sum, refund) => sum + refund.amountVnd, 0n);
-      const sourceAvailable = payment.amountVnd - sourceRefunded;
+      const purpose = assertRefundable(order, payment);
+      const sourceAvailable = payment.amountVnd - committedRefundTotal(payment.refunds);
       if (
         input.amountVnd > sourceAvailable ||
-        input.amountVnd > orderSettlement.deposit.refundAvailableVnd
+        input.amountVnd > refundBalance(order, purpose).refundAvailableVnd
       )
         throw new AppError(
           409,
@@ -1301,10 +1349,14 @@ export async function completeRefund(
           'Refund transaction reference already exists',
         );
     }
-    const summary = settlement(order);
-    const availableAfterReleasingCurrentRequest =
-      summary.deposit.refundAvailableVnd + refund.amountVnd;
-    if (refund.amountVnd > availableAfterReleasingCurrentRequest)
+    const payment = order.payments.find((candidate) => candidate.id === refund.paymentId);
+    if (!payment) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Payment not found');
+    const purpose = assertRefundable(order, payment);
+    const balance = refundBalance(order, purpose);
+    if (
+      balance.refundRemainingVnd < balance.refundInProgressVnd ||
+      payment.amountVnd < committedRefundTotal(payment.refunds)
+    )
       throw new AppError(
         409,
         'REFUND_AMOUNT_EXCEEDS_BALANCE',

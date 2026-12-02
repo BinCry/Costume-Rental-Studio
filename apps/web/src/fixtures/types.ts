@@ -130,6 +130,7 @@ export interface Order {
   eligibleUnits: UnitOption[];
   availabilityError?: string;
   pickupExpired?: boolean;
+  quoteExpired?: boolean;
 }
 
 export interface QueueTask {

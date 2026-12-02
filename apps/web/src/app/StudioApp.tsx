@@ -1448,6 +1448,8 @@ export default function StudioApp() {
                   'rentals.manage.branch',
                   'rentals.manage.all',
                 ].some((permission) => effectivePermissions.includes(permission))}
+                canReadPayments={canReadPayments}
+                canReconcilePayments={canPrepareSettlement}
                 initialOrderId={p.get('order') ?? undefined}
                 initialFilter={
                   p.get('filter') ??
