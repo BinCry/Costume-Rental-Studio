@@ -60,7 +60,7 @@ describe('role-specific portal routing', () => {
   it('sends each account type to its own home page', () => {
     expect(defaultPathForActor('ADMIN')).toBe('/quan-tri/bao-cao');
     expect(defaultPathForActor('STAFF')).toBe('/van-hanh/tong-quan');
-    expect(defaultPathForActor('CUSTOMER')).toBe('/don-cua-toi');
+    expect(defaultPathForActor('CUSTOMER')).toBe('/');
   });
 
   it('uses the most privileged actor group when an identity has multiple groups', () => {

@@ -350,7 +350,6 @@ function CostumeCard({
             )}
           </div>
         ) : null}
-        {item.description.trim() && <p className="costume-description">{item.description}</p>}
         <p className="costume-variant">
           {item.sizes.join(', ')} <span>·</span> {item.colors.join(', ')}
         </p>
@@ -990,7 +989,9 @@ export function CatalogPage({
                       </button>
                     </div>
                     <h3>{selectedItem.name}</h3>
-                    {selectedItem.description.trim() && <p>{selectedItem.description}</p>}
+                    {selectedItem.description.trim() && (
+                      <p className="preview-description">{selectedItem.description}</p>
+                    )}
                     <p>
                       <strong>Size:</strong> {selectedItem.sizes.join(', ')} · <strong>Màu:</strong>{' '}
                       {selectedItem.colors.join(', ')}

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const customerRoutes = [
   '/',
@@ -13,16 +13,22 @@ const customerRoutes = [
 
 const viewportWidths = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440];
 
-test('public footer shows all social channels while links are pending', async ({ page }) => {
+test('public footer links to each social channel', async ({ page }) => {
   await page.goto('/');
   const footer = page.getByRole('contentinfo', { name: 'Thông tin Studio' });
   const social = footer.getByRole('region', { name: 'Kết nối với Studio' });
-  await expect(social.getByRole('listitem')).toHaveText([
-    'Facebook',
-    'Instagram',
-    'TikTok',
-    'Zalo',
-  ]);
+  const destinations = {
+    Facebook: 'https://www.facebook.com/yody.vn',
+    Instagram: 'https://www.instagram.com/yody.official/',
+    TikTok: 'https://www.tiktok.com/@yodyofficial.studio',
+    Zalo: 'https://zalo.me/330373955557900892',
+  };
+  await expect(social.getByRole('link')).toHaveCount(4);
+  for (const [name, url] of Object.entries(destinations)) {
+    const link = social.getByRole('link', { name, exact: true });
+    await expect(link).toHaveAttribute('href', url);
+    await expect(link).toHaveAttribute('target', '_blank');
+  }
   await expect(footer.getByRole('link', { name: /về trang chủ/i })).toHaveAttribute('href', '/');
 });
 
@@ -145,56 +151,88 @@ test('guest navigation keeps private destinations out and shows one desktop auth
   await expect(page.getByRole('link', { name: 'Tạo tài khoản', exact: true })).toHaveCount(1);
 });
 
-test('login from a costume detail page returns to the same detail after authentication', async ({
-  page,
-}) => {
-  await page.route('**/api/v1/auth/refresh', async (route) => {
-    await route.fulfill({ status: 401, body: 'unauthorized' });
+test.describe('customer login navigation', () => {
+  const accessToken = 'e2e-login-token';
+  const customer = {
+    id: 'e2e-customer',
+    displayName: 'Khách thử nghiệm',
+    email: 'customer@example.test',
+    roles: [
+      {
+        roleCode: 'CUSTOMER',
+        name: 'Khách hàng',
+        actorGroup: 'CUSTOMER',
+        branchId: null,
+        permissions: [],
+      },
+    ],
+  };
+
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 401 }));
+    await page.route('**/api/v1/auth/me', (route) => {
+      if (route.request().headers().authorization !== `Bearer ${accessToken}`) {
+        return route.fulfill({ status: 401 });
+      }
+      return route.fulfill({ json: { success: true, data: customer } });
+    });
   });
 
-  await page.goto('/trang-phuc/ao-dai-lina');
-  const loginLink = page.getByRole('link', { name: 'Đăng nhập', exact: true });
-  const loginHref = await loginLink.getAttribute('href');
-  expect(loginHref).toBeTruthy();
-  expect(new URL(loginHref!, page.url()).searchParams.get('next')).toBe('/trang-phuc/ao-dai-lina');
+  const submitPasswordLogin = async (page: Page) => {
+    await page.route('**/api/v1/auth/login', (route) =>
+      route.fulfill({
+        json: { success: true, data: { accessToken, user: { id: customer.id } } },
+      }),
+    );
+    await page.getByLabel('Email', { exact: true }).fill(customer.email);
+    await page.getByLabel('Mật khẩu', { exact: true }).fill('test-password');
+    await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
+  };
 
-  await loginLink.click();
-  await expect(page).toHaveURL(/dang-nhap/);
-  expect(new URL(page.url()).searchParams.get('next')).toBe('/trang-phuc/ao-dai-lina');
+  test('direct password login opens the home page', async ({ page }) => {
+    await page.goto('/dang-nhap');
+    await submitPasswordLogin(page);
+    await expect(page).toHaveURL('/');
+    await expect(page.getByRole('link', { name: 'Trang chủ', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
 
-  await page.route('**/api/v1/auth/login', (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        data: { accessToken: 'e2e-login-token', user: { id: 'e2e-customer' } },
-      },
-    }),
-  );
-  await page.route('**/api/v1/auth/me', (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        data: {
-          id: 'e2e-customer',
-          displayName: 'Khách thử nghiệm',
-          email: 'customer@example.test',
-          roles: [
-            {
-              roleCode: 'CUSTOMER',
-              name: 'Khách hàng',
-              actorGroup: 'CUSTOMER',
-              branchId: null,
-              permissions: [],
-            },
-          ],
-        },
-      },
-    }),
-  );
-  await page.getByLabel('Email', { exact: true }).fill('customer@example.test');
-  await page.getByLabel('Mật khẩu', { exact: true }).fill('test-password');
-  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page).toHaveURL(/\/trang-phuc\/ao-dai-lina/);
+  test('login from a costume detail page returns to the same detail', async ({ page }) => {
+    const detailPath = '/trang-phuc/ao-dai-lina';
+    await page.goto(detailPath);
+    await page.getByRole('link', { name: 'Đăng nhập', exact: true }).click();
+    await expect(page).toHaveURL(`/dang-nhap?next=${encodeURIComponent(detailPath)}`);
+
+    await submitPasswordLogin(page);
+    await expect(page).toHaveURL(detailPath);
+  });
+
+  for (const { label, next } of [
+    { label: 'opens the home page without a return path', next: '' },
+    { label: 'returns to an in-progress booking', next: '/dat-thue?source=catalog' },
+  ]) {
+    test(`Google login ${label}`, async ({ page }) => {
+      let googleSignedIn = false;
+      await page.route('**/api/v1/auth/google', (route) => {
+        googleSignedIn = true;
+        return route.fulfill({
+          status: 302,
+          headers: { location: '/auth/google/callback?status=success' },
+        });
+      });
+      await page.route('**/api/v1/auth/refresh', (route) => {
+        if (!googleSignedIn) return route.fallback();
+        return route.fulfill({ json: { success: true, data: { accessToken } } });
+      });
+
+      await page.goto(next ? `/dang-nhap?next=${encodeURIComponent(next)}` : '/dang-nhap');
+      await page.getByRole('link', { name: 'Google', exact: true }).click();
+      await expect(page).toHaveURL(next || '/');
+      await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
+    });
+  }
 });
 
 test('signed-in desktop navigation removes auth calls to action', async ({ page }) => {

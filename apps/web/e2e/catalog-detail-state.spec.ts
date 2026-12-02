@@ -87,6 +87,99 @@ test('catalog results use the full width with filters above the grid', async ({ 
   await expect(sort).toHaveValue('price-asc');
 });
 
+test('aligns catalog cards and shows descriptions in preview and detail', async ({ page }) => {
+  const shortDescription = 'Áo dài gấm dành cho lễ cưới và sự kiện.';
+  const fullDescription = 'Vest màu kem cát hai hàng nút, kèm quần suông cùng màu.';
+  const models = [
+    { id: '00000000-0000-4000-8000-000000000101', name: 'Áo dài Gấm Đào' },
+    {
+      id: '00000000-0000-4000-8000-000000000102',
+      name: 'Áo dài Ngọc Trai',
+      shortDescription,
+      rentalCount: 3,
+    },
+    {
+      id: '00000000-0000-4000-8000-000000000103',
+      name: 'Vest Kem Cát',
+      shortDescription: ' ',
+      description: fullDescription,
+      material: 'Linen pha viscose',
+    },
+  ];
+  const variants = models.map((model, index) => ({
+    id: `variant-${index + 1}`,
+    modelId: model.id,
+    model,
+    variantCode: `TEST-${index + 1}-M`,
+    sizeCode: 'M',
+    colorCode: 'Đỏ',
+    dailyRentalPriceVnd: 420000,
+    depositAmountVnd: 1100000,
+  }));
+  const respond = (data: unknown) => ({ json: { success: true, data } });
+  await page.addInitScript(() =>
+    sessionStorage.setItem('costume-rental.access-token', 'catalog-card-layout-test'),
+  );
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill(
+      respond({
+        id: 'customer-layout',
+        roles: [{ roleCode: 'CUSTOMER', actorGroup: 'CUSTOMER', permissions: [] }],
+      }),
+    ),
+  );
+  await page.route('**/api/v1/public/branches**', (route) => route.fulfill(respond({ items: [] })));
+  await page.route('**/api/v1/public/catalog/variants?**', (route) => {
+    const modelId = new URL(route.request().url()).searchParams.get('modelId');
+    const items = modelId ? variants.filter((variant) => variant.modelId === modelId) : variants;
+    return route.fulfill(respond({ items }));
+  });
+  await page.route('**/api/v1/reviews/catalog/**', (route) =>
+    route.fulfill(
+      respond({
+        items: [],
+        summary: { average: 0, count: 0, distribution: [] },
+        pagination: { page: 1, pageSize: 8, totalItems: 0, totalPages: 1 },
+      }),
+    ),
+  );
+
+  await page.goto('/');
+  const cards = page.locator('.catalog-grid').getByRole('article');
+  const card = (name: string) => cards.filter({ has: page.getByRole('heading', { name }) });
+  await expect(cards).toHaveCount(3);
+  await expect(cards.getByText(shortDescription, { exact: true })).toHaveCount(0);
+  await expect(cards.getByText(fullDescription, { exact: true })).toHaveCount(0);
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [first, second] = await cards.evaluateAll((nodes) => {
+      const fields = ['.costume-variant', '.costume-price', '.card-button'];
+      return nodes.slice(0, 2).map((node) =>
+        fields.map((field) => {
+          const element = node.querySelector(field);
+          if (!element) throw new Error(`Missing card field ${field}`);
+          return element.getBoundingClientRect().top;
+        }),
+      );
+    });
+    first.forEach((top, index) => expect(top).toBeCloseTo(second[index], 0));
+  }
+
+  await card(models[1].name).getByRole('button', { name: 'Xem nhanh' }).click();
+  const firstPreview = page.getByRole('region', { name: `Chi tiết ${models[1].name}` });
+  await expect(firstPreview.getByText(shortDescription, { exact: true })).toBeVisible();
+  await firstPreview.getByRole('button', { name: 'Đóng chi tiết trang phục' }).click();
+
+  await card(models[2].name).getByRole('button', { name: 'Xem nhanh' }).click();
+  const secondPreview = page.getByRole('region', { name: `Chi tiết ${models[2].name}` });
+  await expect(secondPreview.getByText(fullDescription, { exact: true })).toBeVisible();
+  await secondPreview.getByRole('button', { name: 'Xem đầy đủ' }).click();
+  await expect(page.getByRole('heading', { name: models[2].name, level: 1 })).toBeVisible();
+  await expect(page.getByText(fullDescription, { exact: true })).toBeVisible();
+  await expect(page.getByText(fullDescription, { exact: true })).toHaveCount(1);
+});
+
 test('ranks all catalog models before displaying twelve per page', async ({ page }) => {
   const metrics = new Map([
     [25, { rentalCount: 12, reviewSummary: { average: 4.5, count: 2 } }],

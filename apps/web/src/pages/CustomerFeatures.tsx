@@ -66,12 +66,15 @@ const loadCostumeDetails =
     const modelImages = (first.model?.media ?? []).flatMap((media) =>
       media.mediaUrl ? [{ url: media.mediaUrl, alt: media.altText ?? undefined }] : [],
     );
+    const description = [first.model?.description, first.model?.shortDescription]
+      .find((text) => text?.trim())
+      ?.trim();
     return [
       {
         id,
         name: first.model?.name ?? first.variantCode,
         category: first.model?.category?.name ?? 'Trang phục',
-        description: first.model?.shortDescription ?? '',
+        description: description ?? '',
         material: first.model?.material ?? '',
         accessories: [],
         imagePosition: modelImages.length ? 'center' : 'missing',
@@ -328,6 +331,10 @@ export function CostumeDetailPage({
         const available = usePublicApi
           ? availability === 'available'
           : fixtureKnown && item.id !== 'dam-rouge' && scenario !== 'conflict';
+        const fit = variant.fit.trim();
+        const hasExtraDetails = Boolean(
+          item.material || fit || item.accessories.length || variant.replacement,
+        );
         return (
           <div className="page">
             <button
@@ -497,30 +504,31 @@ export function CostumeDetailPage({
                   Thanh toán online hoặc tại chi nhánh sau khi studio xác nhận. Cọc quyết toán khi
                   trả đồ.
                 </p>
-                <details className="costume-detail-extra">
-                  <summary>Chi tiết trang phục</summary>
-                  {item.description && <p>{item.description}</p>}
-                  {item.material && (
-                    <p>
-                      <strong>Chất liệu:</strong> {item.material}
-                    </p>
-                  )}
-                  {variant.fit.trim() && (
-                    <p>
-                      <strong>Phom dáng:</strong> {variant.fit}
-                    </p>
-                  )}
-                  {item.accessories.length > 0 && (
-                    <p>
-                      <strong>Phụ kiện:</strong> {item.accessories.join(' · ')}
-                    </p>
-                  )}
-                  {variant.replacement && (
-                    <p>
-                      <strong>Giá thay thế:</strong> {money(variant.replacement)}
-                    </p>
-                  )}
-                </details>
+                {hasExtraDetails && (
+                  <details className="costume-detail-extra">
+                    <summary>Chi tiết trang phục</summary>
+                    {item.material && (
+                      <p>
+                        <strong>Chất liệu:</strong> {item.material}
+                      </p>
+                    )}
+                    {fit && (
+                      <p>
+                        <strong>Phom dáng:</strong> {fit}
+                      </p>
+                    )}
+                    {item.accessories.length > 0 && (
+                      <p>
+                        <strong>Phụ kiện:</strong> {item.accessories.join(' · ')}
+                      </p>
+                    )}
+                    {variant.replacement ? (
+                      <p>
+                        <strong>Giá thay thế:</strong> {money(variant.replacement)}
+                      </p>
+                    ) : null}
+                  </details>
+                )}
               </div>
             </div>
             <ProductReviews modelId={id} enabled={usePublicApi} />

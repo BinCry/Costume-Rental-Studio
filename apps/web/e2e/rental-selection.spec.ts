@@ -9,6 +9,7 @@ test('desktop booking panels stay aligned when either side reaches its scroll li
 
   const form = page.getByRole('region', { name: 'Chọn bộ, lịch & báo giá' });
   const catalog = page.getByRole('complementary', { name: 'Trang phục thuê' });
+  const quoteAction = form.getByRole('button', { name: 'Xem báo giá', exact: true });
   const top = (pane: typeof form) => pane.evaluate((el) => el.scrollTop);
   const geometry = async () => ({
     form: await form.boundingBox(),
@@ -21,13 +22,24 @@ test('desktop booking panels stay aligned when either side reaches its scroll li
   expect(initial.form.y).toBe(initial.catalog.y);
   expect(initial.form.height).toBe(initial.catalog.height);
   expect(initial.form.y + initial.form.height).toBeLessThanOrEqual(600);
+  await expect(quoteAction).toBeInViewport({ ratio: 1 });
+  await expect(form.getByRole('heading', { name: 'Báo giá', exact: true })).toHaveCount(0);
+
+  const unselected = catalog.locator('.booking-costume[aria-pressed="false"]');
+  const unselectedCount = await unselected.count();
+  for (let i = 0; i < unselectedCount; i++) {
+    await unselected.first().click();
+  }
+  await catalog.evaluate((el) => {
+    el.scrollTop = 0;
+  });
 
   for (const [pane, other] of [
     [form, catalog],
     [catalog, form],
   ]) {
     const otherTop = await top(other);
-    await pane.hover();
+    await pane.hover({ position: { x: 8, y: 110 } });
     await page.mouse.wheel(0, 200);
     await expect.poll(() => top(pane)).toBeGreaterThan(0);
     await pane.evaluate((el) => {
@@ -38,6 +50,7 @@ test('desktop booking panels stay aligned when either side reaches its scroll li
     await page.waitForTimeout(150);
     expect(await top(other)).toBe(otherTop);
     expect(await geometry()).toEqual(initial);
+    await expect(quoteAction).toBeInViewport({ ratio: 1 });
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -45,7 +58,10 @@ test('desktop booking panels stay aligned when either side reaches its scroll li
   await expect(catalog).toHaveCSS('overflow-y', 'visible');
 });
 
-test('rental costume selection can be removed and selected again', async ({ page }) => {
+test('a customer can remove one size or remove and reselect a costume on mobile', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/dat-thue');
   await expect(page.getByRole('heading', { name: 'Gửi yêu cầu thuê' })).toBeVisible();
 
@@ -55,6 +71,19 @@ test('rental costume selection can be removed and selected again', async ({ page
   const selectedCostumeLabel = await selectedCostume.getAttribute('aria-label');
   const costumeName = selectedCostumeLabel?.replace(/^Bỏ /, '').replace(/ khỏi yêu cầu thuê$/, '');
   expect(costumeName).toBeTruthy();
+
+  const sizes = page.getByRole('group', { name: costumeName, exact: true });
+  const firstSize = sizes.getByLabel('Size / màu · dòng 1');
+  const initialSize = await firstSize.inputValue();
+  await sizes.getByRole('button', { name: /Thêm size\/màu/ }).click();
+  await expect(page.getByRole('heading', { name: 'Bộ đã chọn · 2' })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+    .toBeLessThanOrEqual(321);
+  await sizes.getByRole('button', { name: /^Xóa / }).last().click();
+  await expect(firstSize).toHaveValue(initialSize);
+  await expect(sizes.getByLabel('Size / màu · dòng 2')).toHaveCount(0);
+  await expect(selectedCostume).toHaveAttribute('aria-pressed', 'true');
 
   await selectedCostume.click();
   const deselectedCostume = page.getByRole('button', {

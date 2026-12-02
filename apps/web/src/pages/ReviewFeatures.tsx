@@ -367,12 +367,15 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
   const [page, setPage] = useState(1);
   const [rating, setRating] = useState(0);
   const [hasPhotos, setHasPhotos] = useState(false);
-  const [data, setData] = useState<ModelReviewPage>();
   const [reloadKey, setReloadKey] = useState(0);
-  const [loadedQueryKey, setLoadedQueryKey] = useState('');
+  const [loaded, setLoaded] = useState<{
+    modelId: string;
+    queryKey: string;
+    data: ModelReviewPage;
+  }>();
   const [errorState, setErrorState] = useState<{ queryKey: string; message: string }>();
   const queryKey = `${modelId}:${page}:${rating}:${Number(hasPhotos)}:${reloadKey}`;
-  const loading = enabled && loadedQueryKey !== queryKey;
+  const loading = enabled && loaded?.queryKey !== queryKey && errorState?.queryKey !== queryKey;
   const error = errorState?.queryKey === queryKey ? errorState.message : '';
   const [gallery, setGallery] = useState<{
     images: { url: string; alt: string }[];
@@ -390,13 +393,11 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
     })
       .then((result) => {
         if (!active) return;
-        setData(result);
-        setLoadedQueryKey(queryKey);
+        setLoaded({ modelId, queryKey, data: result });
         setErrorState(undefined);
       })
       .catch((cause: unknown) => {
         if (!active) return;
-        setLoadedQueryKey(queryKey);
         setErrorState({
           queryKey,
           message: cause instanceof Error ? cause.message : 'Không tải được đánh giá.',
@@ -408,31 +409,60 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
   }, [enabled, hasPhotos, modelId, page, queryKey, rating]);
 
   const galleryImages = useMemo(() => gallery?.images ?? [], [gallery]);
-  const currentData = loadedQueryKey === queryKey ? data : undefined;
+  const currentData = loaded?.queryKey === queryKey ? loaded.data : undefined;
+  const summary = loaded?.modelId === modelId ? loaded.data.summary : undefined;
   if (!enabled) return null;
   return (
     <section className="product-reviews" aria-labelledby="product-reviews-title">
       <header className="product-reviews-header">
-        <div>
-          <p className="eyebrow">TRẢI NGHIỆM THỰC TẾ</p>
+        <div className="product-reviews-heading">
           <h2 id="product-reviews-title">Đánh giá từ khách thuê</h2>
+          {summary?.count ? (
+            <div className="review-summary">
+              <StarRow
+                value={Math.round(summary.average)}
+                label={`${summary.average.toFixed(1)} trên 5 sao`}
+              />
+              <strong>{summary.average.toFixed(1)}</strong>
+              <span>{summary.count} đánh giá</span>
+            </div>
+          ) : null}
         </div>
-        {currentData && currentData.summary.count > 0 ? (
-          <div className="review-summary">
-            <StarRow
-              value={Math.round(currentData.summary.average)}
-              label={`${currentData.summary.average.toFixed(1)} trên 5 sao`}
-            />
-            <strong>{currentData.summary.average.toFixed(1)}</strong>
-            <span>{currentData.summary.count} đánh giá</span>
+        {summary?.count ? (
+          <div className="review-filters" role="group" aria-label="Lọc đánh giá">
+            <select
+              aria-label="Số sao"
+              value={rating || ''}
+              onChange={(event) => {
+                setRating(Number(event.target.value));
+                setPage(1);
+              }}
+            >
+              <option value="">Tất cả sao</option>
+              {[5, 4, 3, 2, 1].map((value) => (
+                <option key={value} value={value}>
+                  {value} sao
+                </option>
+              ))}
+            </select>
+            <label className="review-photo-filter">
+              <input
+                type="checkbox"
+                checked={hasPhotos}
+                onChange={(event) => {
+                  setHasPhotos(event.target.checked);
+                  setPage(1);
+                }}
+              />
+              Có ảnh
+            </label>
           </div>
         ) : null}
       </header>
-      {currentData?.summary.count ? (
+      {summary?.count ? (
         <div className="review-distribution" aria-label="Phân bố đánh giá">
           {[5, 4, 3, 2, 1].map((stars) => {
-            const count =
-              currentData.summary.distribution.find((entry) => entry.stars === stars)?.count ?? 0;
+            const count = summary.distribution.find((entry) => entry.stars === stars)?.count ?? 0;
             return (
               <button
                 type="button"
@@ -441,15 +471,12 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
                   setRating(rating === stars ? 0 : stars);
                   setPage(1);
                 }}
+                aria-label={`${stars} sao, ${count} đánh giá`}
                 aria-pressed={rating === stars}
               >
                 <span>{stars} ★</span>
                 <span className="review-meter">
-                  <i
-                    style={{
-                      width: `${currentData.summary.count ? (count / currentData.summary.count) * 100 : 0}%`,
-                    }}
-                  />
+                  <i style={{ width: `${(count / summary.count) * 100}%` }} />
                 </span>
                 <small>{count}</small>
               </button>
@@ -457,37 +484,11 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
           })}
         </div>
       ) : null}
-      <div className="review-filters">
-        <label>
-          Đánh giá
-          <select
-            value={rating || ''}
-            onChange={(event) => {
-              setRating(Number(event.target.value));
-              setPage(1);
-            }}
-          >
-            <option value="">Tất cả</option>
-            {[5, 4, 3, 2, 1].map((value) => (
-              <option key={value} value={value}>
-                {value} sao
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="review-photo-filter">
-          <input
-            type="checkbox"
-            checked={hasPhotos}
-            onChange={(event) => {
-              setHasPhotos(event.target.checked);
-              setPage(1);
-            }}
-          />{' '}
-          Có ảnh
-        </label>
-      </div>
-      {loading ? <p role="status">Đang tải đánh giá…</p> : null}
+      {loading ? (
+        <p className="product-review-message" role="status">
+          Đang tải đánh giá…
+        </p>
+      ) : null}
       {error ? (
         <Feedback
           tone="warning"
@@ -569,14 +570,24 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
             </nav>
           ) : null}
         </div>
-      ) : !loading && !error ? (
-        <EmptyState
-          title={currentData?.summary.count ? 'Không có đánh giá phù hợp' : 'Chưa có đánh giá'}
-        >
-          {currentData?.summary.count
-            ? 'Hãy thử đổi bộ lọc.'
-            : 'Bạn có thể là người đầu tiên đánh giá mẫu này sau khi thuê.'}
-        </EmptyState>
+      ) : !loading && !error && currentData ? (
+        <div className="product-review-empty">
+          <p className="product-review-message" role="status">
+            {summary?.count ? 'Không có đánh giá phù hợp.' : 'Chưa có đánh giá.'}
+          </p>
+          {summary?.count && (rating > 0 || hasPhotos) ? (
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setRating(0);
+                setHasPhotos(false);
+                setPage(1);
+              }}
+            >
+              Xóa bộ lọc
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {gallery && galleryImages.length ? (
         <DetailDialog

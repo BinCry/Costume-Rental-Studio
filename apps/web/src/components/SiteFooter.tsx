@@ -13,11 +13,27 @@ interface SiteFooterProps {
 
 type SocialNetwork = 'Facebook' | 'Instagram' | 'TikTok' | 'Zalo';
 
-const socialNetworks: { name: SocialNetwork; url?: string }[] = [
-  { name: 'Facebook', url: import.meta.env.VITE_SOCIAL_FACEBOOK_URL as string | undefined },
-  { name: 'Instagram', url: import.meta.env.VITE_SOCIAL_INSTAGRAM_URL as string | undefined },
-  { name: 'TikTok', url: import.meta.env.VITE_SOCIAL_TIKTOK_URL as string | undefined },
-  { name: 'Zalo', url: import.meta.env.VITE_SOCIAL_ZALO_URL as string | undefined },
+const socialNetworks: { name: SocialNetwork; url: string; configuredUrl?: string }[] = [
+  {
+    name: 'Facebook',
+    url: 'https://www.facebook.com/yody.vn',
+    configuredUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL as string | undefined,
+  },
+  {
+    name: 'Instagram',
+    url: 'https://www.instagram.com/yody.official/',
+    configuredUrl: import.meta.env.VITE_SOCIAL_INSTAGRAM_URL as string | undefined,
+  },
+  {
+    name: 'TikTok',
+    url: 'https://www.tiktok.com/@yodyofficial.studio',
+    configuredUrl: import.meta.env.VITE_SOCIAL_TIKTOK_URL as string | undefined,
+  },
+  {
+    name: 'Zalo',
+    url: 'https://zalo.me/330373955557900892',
+    configuredUrl: import.meta.env.VITE_SOCIAL_ZALO_URL as string | undefined,
+  },
 ];
 
 function safeSocialUrl(name: SocialNetwork, value?: string) {
@@ -133,32 +149,21 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
         <section className="site-footer-social" aria-labelledby="site-footer-social-title">
           <h2 id="site-footer-social-title">Kết nối với Studio</h2>
           <ul>
-            {socialNetworks.map(({ name, url }) => {
-              const href = safeSocialUrl(name, url);
-              const className = [
-                'site-footer-social-link',
-                `site-footer-social-link-${name.toLowerCase()}`,
-                !href && 'site-footer-social-pending',
-              ]
-                .filter(Boolean)
-                .join(' ');
-              return (
-                <li key={name}>
-                  <a
-                    className={className}
-                    href={href}
-                    target={href ? '_blank' : undefined}
-                    rel={href ? 'noopener noreferrer' : undefined}
-                    aria-disabled={href ? undefined : true}
-                  >
-                    <span className="site-footer-social-icon" aria-hidden="true">
-                      <SocialIcon network={name} />
-                    </span>
-                    {name}
-                  </a>
-                </li>
-              );
-            })}
+            {socialNetworks.map(({ name, url, configuredUrl }) => (
+              <li key={name}>
+                <a
+                  className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
+                  href={safeSocialUrl(name, configuredUrl) ?? url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span className="site-footer-social-icon" aria-hidden="true">
+                    <SocialIcon network={name} />
+                  </span>
+                  {name}
+                </a>
+              </li>
+            ))}
           </ul>
         </section>
       </div>

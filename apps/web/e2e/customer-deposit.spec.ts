@@ -29,14 +29,31 @@ for (const advance of [false, true]) {
         variantCode: 'AO-DAI-M-RED',
         sizeCode: 'M',
         colorCode: 'RED',
-        dailyRentalPriceVnd: '100000',
-        depositAmountVnd: '300000',
+        dailyRentalPriceVnd: '25000',
+        depositAmountVnd: '50000',
         model: {
           id: 'model-1',
           name: 'Áo dài mẫu',
           category: { id: 'category-1', name: 'Áo dài' },
         },
       };
+      const largeVariant = {
+        ...variant,
+        id: 'variant-2',
+        variantCode: 'AO-DAI-L-RED',
+        sizeCode: 'L',
+        dailyRentalPriceVnd: '50000',
+        depositAmountVnd: '200000',
+      };
+      const extraLargeVariant = {
+        ...largeVariant,
+        id: 'variant-3',
+        variantCode: 'AO-DAI-XL-RED',
+        sizeCode: 'XL',
+      };
+      const orderedVariants = [variant, variant, largeVariant];
+      const expectedItems = orderedVariants.map(({ id }) => ({ variantId: id, accessories: [] }));
+      const totalDeposit = '300000';
       const dateIn = (days: number) =>
         new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
       const pickup = `${dateIn(5)}T10:00`;
@@ -46,7 +63,7 @@ for (const advance of [false, true]) {
       const checkoutUrl = 'https://payos.example.test/checkout/deposit';
       const paymentPath = `/api/v1/payments/orders/${orderId}`;
       const advanceAmount = '75000';
-      const paidAmount = advance ? advanceAmount : variant.depositAmountVnd;
+      const paidAmount = advance ? advanceAmount : totalDeposit;
       const holdUntil = new Date(Date.now() + 15 * 60_000).toISOString();
       const checkoutRequests: unknown[] = [];
       let orderStatus: string | undefined;
@@ -71,23 +88,23 @@ for (const advance of [false, true]) {
         plannedStartAt: new Date(pickup).toISOString(),
         plannedDueAt: new Date(returnAt).toISOString(),
         pickupBranch: branch,
-        items: [
-          {
-            id: 'item-1',
-            variantId: variant.id,
-            variant,
-            billableDays: 2,
-            unitDailyPriceVnd: variant.dailyRentalPriceVnd,
-            unitDepositVnd: variant.depositAmountVnd,
-          },
-        ],
+        items: orderedVariants.map((selected, index) => ({
+          id: `item-${index + 1}`,
+          variantId: selected.id,
+          variant: selected,
+          billableDays: 2,
+          unitDailyPriceVnd: selected.dailyRentalPriceVnd,
+          unitDepositVnd: selected.depositAmountVnd,
+        })),
         payments: payments(),
       });
       const responses: Record<string, () => unknown> = {
         '/api/v1/auth/me': () => customer,
         '/api/v1/customers/me': () => customer,
         '/api/v1/public/branches': () => ({ items: [branch] }),
-        '/api/v1/public/catalog/variants': () => ({ items: [variant] }),
+        '/api/v1/public/catalog/variants': () => ({
+          items: [variant, largeVariant, extraLargeVariant],
+        }),
         '/api/v1/rentals/quotes': () => ({
           quoteExpiresAt: `${dateIn(1)}T14:00:00Z`,
           policy: { id: 'policy-1', versionCode: 'E2E', billingDayMode: 'ROLLING_24_HOURS' },
@@ -97,14 +114,21 @@ for (const advance of [false, true]) {
               variantId: variant.id,
               dailyRentalPriceVnd: variant.dailyRentalPriceVnd,
               depositAmountVnd: variant.depositAmountVnd,
-              rentalAmountVnd: '200000',
+              rentalAmountVnd: '100000',
+              availableUnits: 2,
+            },
+            {
+              variantId: largeVariant.id,
+              dailyRentalPriceVnd: largeVariant.dailyRentalPriceVnd,
+              depositAmountVnd: largeVariant.depositAmountVnd,
+              rentalAmountVnd: '100000',
               availableUnits: 1,
             },
           ],
           subtotalVnd: '200000',
           discountVnd: '0',
           rentalAmountVnd: '200000',
-          depositVnd: variant.depositAmountVnd,
+          depositVnd: totalDeposit,
           advanceDepositVnd: advance ? advanceAmount : undefined,
           totalDueVnd: '500000',
           available: true,
@@ -116,7 +140,7 @@ for (const advance of [false, true]) {
           status: orderStatus,
           rental: { dueVnd: '200000', paidVnd: '0', remainingVnd: '200000' },
           deposit: {
-            dueVnd: variant.depositAmountVnd,
+            dueVnd: totalDeposit,
             paidVnd: paymentStatus === 'SUCCEEDED' ? paidAmount : '0',
           },
           extra: { dueVnd: '0', paidVnd: '0', remainingVnd: '0' },
@@ -126,11 +150,17 @@ for (const advance of [false, true]) {
         const { pathname } = new URL(route.request().url());
         const json = (data: unknown, status = 200) =>
           route.fulfill({ status, json: { success: true, data } });
+        if (pathname === '/api/v1/rentals/quotes') {
+          const body = route.request().postDataJSON() as { items: unknown };
+          expect(body.items).toEqual(expectedItems);
+        }
         if (pathname === '/api/v1/rentals/orders' && route.request().method() === 'POST') {
           const body = route.request().postDataJSON() as {
+            items: unknown;
             onlineDeposit?: boolean;
             expectedQuote: { advanceDepositVnd?: number };
           };
+          expect(body.items).toEqual(expectedItems);
           expect(body.onlineDeposit).toBe(advance ? true : undefined);
           if (advance) expect(body.expectedQuote.advanceDepositVnd).toBe(75_000);
           orderStatus = advance ? 'PENDING_DEPOSIT' : 'PENDING_CONFIRMATION';
@@ -172,7 +202,19 @@ for (const advance of [false, true]) {
       });
       await page.goto(`/dat-thue?${params}`);
       await page.getByLabel('Size / màu · dòng 1').selectOption(variant.variantCode);
+      const costume = page.getByRole('group', { name: variant.model.name, exact: true });
+      await costume.getByRole('button', { name: /Thêm size\/màu/ }).click();
+      const secondSize = costume.getByLabel('Size / màu · dòng 2');
+      await expect(secondSize).toHaveValue('');
+      await expect(secondSize).toBeFocused();
+      await expect(secondSize.locator(`option[value="${variant.variantCode}"]`)).toHaveCount(0);
+      await secondSize.selectOption(largeVariant.variantCode);
+      await costume.getByLabel('Số bộ', { exact: true }).first().fill('2');
+      await expect(page.getByRole('heading', { name: 'Bộ đã chọn · 3' })).toBeVisible();
       await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toBeFocused();
+      await expect(page.getByText('Áo dài mẫu · M / RED · 2 bộ', { exact: true })).toBeVisible();
+      await expect(page.getByText('Áo dài mẫu · L / RED · 1 bộ', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Liên hệ & gửi', exact: true }).click();
       const estimate = page.locator('.confirm-summary');
       await expect(estimate.getByText('Tiền thuê', { exact: true })).toBeVisible();

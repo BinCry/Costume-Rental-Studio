@@ -1,0 +1,135 @@
+import { expect, test } from '@playwright/test';
+
+const modelId = '00000000-0000-4000-8000-000000000101';
+const detailPath = `/trang-phuc/${modelId}`;
+const reviewsUrl = `**/api/v1/reviews/catalog/${modelId}?**`;
+const ok = (data: unknown) => ({ json: { success: true, data } });
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('costume-rental.access-token', 'product-reviews-test-token');
+  });
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill(
+      ok({
+        id: 'customer-1',
+        displayName: 'Khách thử',
+        roles: [{ roleCode: 'CUSTOMER', actorGroup: 'CUSTOMER', permissions: [] }],
+      }),
+    ),
+  );
+  await page.route('**/api/v1/public/branches**', (route) =>
+    route.fulfill(ok({ items: [{ id: 'branch-1', name: 'Chi nhánh Quận 1' }] })),
+  );
+  await page.route('**/api/v1/public/catalog/variants?**', (route) =>
+    route.fulfill(
+      ok({
+        items: [
+          {
+            id: 'variant-1',
+            modelId,
+            model: { name: 'Áo dài Lina' },
+            variantCode: 'LINA-M',
+            sizeCode: 'M',
+            colorCode: 'Hồng',
+            dailyRentalPriceVnd: 320000,
+            depositAmountVnd: 500000,
+          },
+        ],
+      }),
+    ),
+  );
+});
+
+test('product without reviews shows a compact message without filters', async ({ page }) => {
+  await page.route(reviewsUrl, (route) =>
+    route.fulfill(
+      ok({
+        items: [],
+        summary: { average: 0, count: 0, distribution: [] },
+        pagination: { page: 1, pageSize: 8, totalItems: 0, totalPages: 1 },
+      }),
+    ),
+  );
+  const section = page.getByRole('region', { name: 'Đánh giá từ khách thuê' });
+  await page.goto(detailPath);
+  await expect(section.getByRole('status')).toHaveText('Chưa có đánh giá.');
+  await expect(section.getByRole('group', { name: 'Lọc đánh giá' })).toHaveCount(0);
+
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = await section.boundingBox();
+    expect(box?.height).toBeLessThan(120);
+  }
+});
+
+test('review filters align and stay usable when a filter returns no results', async ({ page }) => {
+  const summary = { average: 5, count: 1, distribution: [{ stars: 5, count: 1 }] };
+  const review = {
+    id: 'review-1',
+    stars: 5,
+    content: 'Vải mềm và đúng size.',
+    authorName: 'Khách thuê',
+    createdAt: '2026-11-24T10:00:00Z',
+    variant: { variantCode: 'LINA-M', sizeCode: 'M', colorCode: 'Hồng' },
+    media: [],
+  };
+  let finishFiltering: (() => void) | undefined;
+  const filtering = new Promise<void>((resolve) => {
+    finishFiltering = resolve;
+  });
+  await page.route(reviewsUrl, async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.get('rating') === '2') await filtering;
+    const items = query.has('rating') || query.has('hasPhotos') ? [] : [review];
+    await route.fulfill(
+      ok({
+        items,
+        summary,
+        pagination: { page: 1, pageSize: 8, totalItems: items.length, totalPages: 1 },
+      }),
+    );
+  });
+  const section = page.getByRole('region', { name: 'Đánh giá từ khách thuê' });
+  const filter = section.getByRole('group', { name: 'Lọc đánh giá' });
+  const stars = filter.getByRole('combobox', { name: 'Số sao' });
+  const photoLabel = filter.getByText('Có ảnh', { exact: true });
+  const photos = filter.getByRole('checkbox', { name: 'Có ảnh' });
+  const article = section.getByRole('article');
+  await page.goto(detailPath);
+  await expect(article).toContainText(review.content);
+
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [sectionBox, starsBox, photosBox] = await Promise.all([
+      section.boundingBox(),
+      stars.boundingBox(),
+      photoLabel.boundingBox(),
+    ]);
+    if (!sectionBox || !starsBox || !photosBox) throw new Error('Review filters must be visible.');
+    expect(photosBox.y).toBeCloseTo(starsBox.y, 0);
+    expect(photosBox.height).toBeCloseTo(starsBox.height, 0);
+    expect(photosBox.height).toBeGreaterThanOrEqual(44);
+    expect(photosBox.x + photosBox.width).toBeLessThan(sectionBox.x + sectionBox.width);
+    expect(await section.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+
+  await photos.check();
+  await expect(section.getByRole('status')).toHaveText('Không có đánh giá phù hợp.');
+  try {
+    await stars.focus();
+    await stars.selectOption('2');
+    await expect(section.getByRole('status')).toHaveText('Đang tải đánh giá…');
+    await expect(stars).toBeFocused();
+    await expect(photos).toBeChecked();
+    await expect(section.getByText('1 đánh giá', { exact: true })).toBeVisible();
+  } finally {
+    finishFiltering?.();
+  }
+
+  await expect(section.getByRole('status')).toHaveText('Không có đánh giá phù hợp.');
+  await section.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await expect(stars).toHaveValue('');
+  await expect(photos).not.toBeChecked();
+  await expect(article).toContainText(review.content);
+});

@@ -1121,7 +1121,10 @@ export async function listCatalog(): Promise<CatalogItem[]> {
       ...group.variants.map((variant) => numberValue(variant.depositAmountVnd)),
     ),
     availableAtFixturePeriod: true,
-    description: group.model?.shortDescription ?? '',
+    description:
+      optionalText(group.model?.shortDescription?.trim()) ??
+      optionalText(group.model?.description?.trim()) ??
+      '',
   }));
 }
 function variantFromAdminApi(variant: ApiVariant): Variant {

@@ -482,7 +482,7 @@ export const fixtureAdapter = {
     return {
       id: `Q-DEMO-${Date.now()}`,
       expiresAt: formatVietnamDateTime(expiresAt),
-      daysLabel: '2 ngày · theo kỳ mẫu',
+      daysLabel: '2 ngày · theo thời gian đã chọn',
       quantity,
       available: lines.every((line) => line.availableUnits >= line.quantity),
       lines,

@@ -97,7 +97,7 @@ export function actorGroupFromRoleCode(roleCode: string): ActorGroup {
 export function defaultPathForActor(actorGroup: ActorGroup) {
   if (actorGroup === 'ADMIN') return paths.reports;
   if (actorGroup === 'STAFF') return paths.dashboard;
-  if (actorGroup === 'CUSTOMER') return paths.myRentals;
+  if (actorGroup === 'CUSTOMER') return paths.catalog;
   return paths.account;
 }
 
