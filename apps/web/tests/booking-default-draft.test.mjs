@@ -48,7 +48,8 @@ describe('booking form before a costume is chosen (live API mode)', () => {
   it('does not preselect the sample costume that is not in the catalog', async () => {
     const html = await renderBooking(undefined);
 
-    expect(html).toContain('Chưa chọn mẫu');
+    expect(html).toContain('Đang tải danh sách trang phục');
+    expect(html).not.toContain('booking-mobile-summary');
     expect(html).toMatch(/<button[^>]*disabled[^>]*>Xem báo giá/);
     expect(html).not.toContain('Áo dài Lina');
     expect(html).not.toContain('Hồng phấn');

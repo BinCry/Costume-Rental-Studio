@@ -10933,12 +10933,18 @@ small {
 }
 .review-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+}
+.review-form input[type='file'] {
+  width: 100%;
+  min-width: 0;
 }
 .review-product-name {
   display: grid;
   gap: 4px;
   margin: 0;
+  overflow-wrap: anywhere;
 }
 .review-product-name > span,
 .review-field-label > span {
@@ -10947,8 +10953,11 @@ small {
 }
 .review-rating-picker {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
   padding: 0;
   border: 0;
 }
@@ -10958,9 +10967,12 @@ small {
 }
 .review-rating-picker > div {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 .review-rating-picker button {
+  min-width: 44px;
+  min-height: 44px;
   padding: 2px 4px;
   border: 0;
   background: transparent;

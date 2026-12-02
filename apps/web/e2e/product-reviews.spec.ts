@@ -41,6 +41,59 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test('the review form keeps its fields and actions within a 320px viewport', async ({ page }) => {
+  const orderCode = 'ORD-REVIEW-001';
+  const orderId = '00000000-0000-4000-8000-000000000102';
+  const returnedAt = '2026-11-24T10:00:00Z';
+  const variant = {
+    id: 'variant-1',
+    variantCode: 'LINA-M',
+    sizeCode: 'M',
+    colorCode: 'Hồng',
+    model: { id: modelId, name: 'Áo dài Lina thêu tay dành cho lễ cưới và sự kiện đặc biệt' },
+  };
+  await page.route('**/api/v1/customers/me', (route) =>
+    route.fulfill(ok({ customerCode: 'CUST-001' })),
+  );
+  await page.route('**/api/v1/rentals/orders**', (route) =>
+    route.fulfill(
+      ok({
+        items: [
+          {
+            id: orderId,
+            orderCode,
+            status: 'COMPLETED',
+            returnedAt,
+            plannedStartAt: '2026-11-23T10:00:00Z',
+            plannedDueAt: returnedAt,
+            items: [{ id: 'item-1', variantId: variant.id, variant }],
+            payments: [],
+          },
+        ],
+      }),
+    ),
+  );
+  await page.route(`**/api/v1/reviews/orders/${orderId}/eligibility`, (route) =>
+    route.fulfill(ok({ orderId, orderCode, returnedAt, items: [{ variant, review: null }] })),
+  );
+
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto(`/don-cua-toi/${orderCode}`);
+  const write = page.getByRole('button', { name: 'Viết đánh giá', exact: true });
+  await write.click();
+  const dialog = page.getByRole('dialog', { name: 'Đánh giá trang phục' });
+  const content = dialog.getByRole('region', { name: 'Nội dung chi tiết' });
+  await expect(dialog.getByRole('radio', { name: '5 sao' })).toBeInViewport();
+  const save = dialog.getByRole('button', { name: 'Lưu đánh giá' });
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  expect(await content.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(
+    1,
+  );
+  await page.keyboard.press('Escape');
+  await expect(write).toBeFocused();
+});
+
 test('product without reviews shows a compact message without filters', async ({ page }) => {
   await page.route(reviewsUrl, (route) =>
     route.fulfill(
