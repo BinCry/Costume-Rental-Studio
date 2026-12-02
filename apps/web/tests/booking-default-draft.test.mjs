@@ -33,8 +33,17 @@ async function renderBooking(costumeId, customerAuthenticated = false) {
   const React = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { BookingPage } = await import('../src/pages/BookingPage.tsx');
+  const { BranchDirectoryContext, useBranchDirectory } =
+    await import('../src/components/useBranchOptions.ts');
+  function BookingWithBranches(props) {
+    return React.createElement(
+      BranchDirectoryContext,
+      { value: useBranchDirectory() },
+      React.createElement(BookingPage, props),
+    );
+  }
   return renderToStaticMarkup(
-    React.createElement(BookingPage, {
+    React.createElement(BookingWithBranches, {
       scenario: 'normal',
       go: () => undefined,
       costumeId,

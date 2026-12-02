@@ -17,6 +17,7 @@ export type Screen =
   | 'inventory'
   | 'transfers'
   | 'crm'
+  | 'chatInbox'
   | 'adminCatalog'
   | 'employees'
   | 'roles'
@@ -32,6 +33,7 @@ export type Screen =
   | 'adminInventory'
   | 'adminTransfers'
   | 'adminCrm'
+  | 'adminChatInbox'
   | 'adminReviews'
   | 'staffReports'
   | 'notFound';
@@ -61,6 +63,7 @@ export const paths: Record<Screen, string> = {
   inventory: '/van-hanh/kho',
   transfers: '/van-hanh/dieu-chuyen',
   crm: '/van-hanh/khach-hang',
+  chatInbox: '/van-hanh/tin-nhan',
   adminCatalog: '/quan-tri/danh-muc',
   employees: '/quan-tri/nhan-vien',
   roles: '/quan-tri/vai-tro',
@@ -76,6 +79,7 @@ export const paths: Record<Screen, string> = {
   adminInventory: '/quan-tri/kho',
   adminTransfers: '/quan-tri/dieu-chuyen',
   adminCrm: '/quan-tri/khach-hang',
+  adminChatInbox: '/quan-tri/tin-nhan',
   adminReviews: '/quan-tri/danh-gia',
   staffReports: '/van-hanh/bao-cao',
   notFound: '/khong-tim-thay-trang',
@@ -122,6 +126,7 @@ export function portalAreaForScreen(screen: Screen): PortalArea {
       'adminInventory',
       'adminTransfers',
       'adminCrm',
+      'adminChatInbox',
       'adminReviews',
     ].includes(screen)
   )

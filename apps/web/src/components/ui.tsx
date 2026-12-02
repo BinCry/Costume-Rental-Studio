@@ -28,6 +28,7 @@ export function Icon({
     | 'scan'
     | 'bag'
     | 'clock'
+    | 'message'
     | 'menu';
   size?: number;
 }) {
@@ -101,6 +102,7 @@ export function Icon({
         <path d="M12 7v5l3 2" />
       </>
     ),
+    message: <path d="M7 18H4l1.6-4A7 7 0 1 1 12 20c-1.9 0-3.7-.8-5-2Z" />,
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   };
   return <svg {...shared}>{paths[name]}</svg>;

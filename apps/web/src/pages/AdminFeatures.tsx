@@ -2211,6 +2211,11 @@ export function BranchesPage({
   const { loading, error, data, retry } = useFixtureResource(scenario, studioAdapter.branches);
   const [selected, setSelected] = useState('HCM-Q1');
   const [editing, setEditing] = useState<Branch>();
+  const [coordinateEdit, setCoordinateEdit] = useState<{
+    code: string;
+    latitude: string;
+    longitude: string;
+  }>();
   const [pendingBranch, setPendingBranch] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -2238,6 +2243,17 @@ export function BranchesPage({
         const existingBranch = items.find((x) => x.code === selected);
         const current = existingBranch ?? items[0];
         const branch = editing?.code === selected ? editing : current;
+        const coordinates =
+          coordinateEdit?.code === branch.code
+            ? coordinateEdit
+            : {
+                code: branch.code,
+                latitude: String(branch.latitude ?? ''),
+                longitude: String(branch.longitude ?? ''),
+              };
+        const coordinatesChanged =
+          coordinates.latitude !== String(branch.latitude ?? '') ||
+          coordinates.longitude !== String(branch.longitude ?? '');
         const obligations =
           existingBranch && !realApiMode
             ? studioAdapter.branchObligations(existingBranch.name)
@@ -2245,14 +2261,15 @@ export function BranchesPage({
         const hasObligations = obligations.orders + obligations.units + obligations.transfers > 0;
         const closingExisting = existingBranch?.status === 'ACTIVE' && branch.status === 'INACTIVE';
         const branchHasUnsavedChanges =
-          !!editing &&
-          !!branch &&
-          (existingBranch
-            ? JSON.stringify(branch) !== JSON.stringify(existingBranch)
-            : !!branch.name.trim() ||
-              !!branch.address.trim() ||
-              branch.timezone !== 'Asia/Ho_Chi_Minh' ||
-              branch.status !== 'ACTIVE');
+          coordinatesChanged ||
+          (!!editing &&
+            (existingBranch
+              ? JSON.stringify(branch) !== JSON.stringify(existingBranch)
+              : !!branch.name.trim() ||
+                !!branch.address.trim() ||
+                !!branch.phone?.trim() ||
+                branch.timezone !== 'Asia/Ho_Chi_Minh' ||
+                branch.status !== 'ACTIVE'));
         const startNewBranch = () => {
           const suffix =
             globalThis.crypto?.randomUUID?.().replace(/-/g, '').slice(0, 8).toUpperCase() ??
@@ -2267,6 +2284,7 @@ export function BranchesPage({
           };
           setSelected(code);
           setEditing(draft);
+          setCoordinateEdit(undefined);
           setIssue('');
           revealBranchEditor(true);
         };
@@ -2279,7 +2297,7 @@ export function BranchesPage({
                   <Button
                     variant="secondary"
                     onClick={() => {
-                      if (editing) setPendingBranch('__new__');
+                      if (branchHasUnsavedChanges) setPendingBranch('__new__');
                       else startNewBranch();
                     }}
                   >
@@ -2296,12 +2314,13 @@ export function BranchesPage({
                       className={`feature-list-row selectable ${selected === x.code ? 'selected' : ''}`}
                       key={x.code}
                       onClick={() => {
-                        if (editing && selected !== x.code) {
+                        if (branchHasUnsavedChanges && selected !== x.code) {
                           setPendingBranch(x.code);
                           return;
                         }
                         setSelected(x.code);
                         setEditing(undefined);
+                        setCoordinateEdit(undefined);
                         setIssue('');
                         revealBranchEditor();
                       }}
@@ -2335,10 +2354,37 @@ export function BranchesPage({
                       onChange={(e) => setEditing({ ...branch, address: e.target.value })}
                     />
                     <Field
+                      label="Số điện thoại chi nhánh (không bắt buộc)"
+                      type="tel"
+                      maxLength={30}
+                      hint="Hiển thị ở chân trang để khách gọi cho chi nhánh."
+                      value={branch.phone ?? ''}
+                      onChange={(e) => setEditing({ ...branch, phone: e.target.value })}
+                    />
+                    <Field
                       label="Múi giờ"
                       value={branch.timezone}
                       onChange={(e) => setEditing({ ...branch, timezone: e.target.value })}
                     />
+                    <fieldset className="branch-coordinate-fields">
+                      <legend>Vị trí cho tính năng Gần tôi (không bắt buộc)</legend>
+                      <Field
+                        label="Vĩ độ"
+                        inputMode="decimal"
+                        value={coordinates.latitude}
+                        onChange={(e) =>
+                          setCoordinateEdit({ ...coordinates, latitude: e.target.value })
+                        }
+                      />
+                      <Field
+                        label="Kinh độ"
+                        inputMode="decimal"
+                        value={coordinates.longitude}
+                        onChange={(e) =>
+                          setCoordinateEdit({ ...coordinates, longitude: e.target.value })
+                        }
+                      />
+                    </fieldset>
                     <SelectField
                       label="Trạng thái"
                       value={branch.status}
@@ -2367,7 +2413,7 @@ export function BranchesPage({
                         ngừng chi nhánh khi lưu.
                       </Feedback>
                     )}
-                    <div className={editing ? 'editor-save-bar' : undefined}>
+                    <div className={branchHasUnsavedChanges ? 'editor-save-bar' : undefined}>
                       <Button
                         disabled={closingExisting && hasObligations}
                         loading={busy}
@@ -2377,12 +2423,41 @@ export function BranchesPage({
                               setIssue('Nhập tên chi nhánh.');
                               return;
                             }
+                            if (!branch.address.trim()) {
+                              setIssue('Nhập địa chỉ chi nhánh.');
+                              return;
+                            }
+                            const phone = branch.phone?.trim();
+                            if (phone && !/^\+?\d{8,15}$/.test(phone.replace(/[\s().-]/g, ''))) {
+                              setIssue('Nhập số điện thoại chi nhánh hợp lệ.');
+                              return;
+                            }
+                            const coordinateNumber = (value: string) =>
+                              value.trim() === '' ? null : Number(value.trim().replace(',', '.'));
+                            const latitude = coordinateNumber(coordinates.latitude);
+                            const longitude = coordinateNumber(coordinates.longitude);
+                            if (!(
+                              (latitude === null && longitude === null) ||
+                              (latitude !== null &&
+                                longitude !== null &&
+                                Math.abs(latitude) <= 90 &&
+                                Math.abs(longitude) <= 180)
+                            )) {
+                              setIssue(
+                                'Nhập vĩ độ từ −90 đến 90 và kinh độ từ −180 đến 180, hoặc để trống cả hai.',
+                              );
+                              return;
+                            }
                             setBusy(true);
                             setIssue('');
                             try {
-                              const saved = await studioAdapter.saveBranch(branch, scenario);
+                              const saved = await studioAdapter.saveBranch(
+                                { ...branch, latitude, longitude },
+                                scenario,
+                              );
                               setSelected(saved.code);
                               setEditing(undefined);
+                              setCoordinateEdit(undefined);
                               retry();
                             } catch (e) {
                               setIssue(issueText(e));
@@ -2415,6 +2490,7 @@ export function BranchesPage({
                   else {
                     setSelected(pendingBranch);
                     setEditing(undefined);
+                    setCoordinateEdit(undefined);
                     setIssue('');
                     revealBranchEditor();
                   }

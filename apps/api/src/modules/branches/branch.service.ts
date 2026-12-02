@@ -148,6 +148,7 @@ export async function deleteBranch(actor: AuthenticatedActor, branchId: string) 
       preferredCustomers,
       customerInteractions,
       crmCases,
+      chatConversations,
     ] = await Promise.all([
       transaction.userRoleAssignment.count({ where: { branchId } }),
       transaction.costumeUnit.count({ where: { currentBranchId: branchId } }),
@@ -161,6 +162,7 @@ export async function deleteBranch(actor: AuthenticatedActor, branchId: string) 
       transaction.customer.count({ where: { preferredBranchId: branchId } }),
       transaction.customerInteraction.count({ where: { branchId } }),
       transaction.crmCase.count({ where: { branchId } }),
+      transaction.chatConversation.count({ where: { branchId } }),
     ]);
     if (
       roleAssignments ||
@@ -170,7 +172,8 @@ export async function deleteBranch(actor: AuthenticatedActor, branchId: string) 
       rentalOrders ||
       preferredCustomers ||
       customerInteractions ||
-      crmCases
+      crmCases ||
+      chatConversations
     )
       throw new AppError(
         409,

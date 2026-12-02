@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type MouseEvent,
+  type ReactNode,
   type TransitionEvent,
 } from 'react';
 import type { Navigate } from '../App';
@@ -404,10 +405,12 @@ export function CatalogPage({
   scenario,
   go,
   initialContext,
+  renderChat,
 }: {
   scenario: DemoScenario;
   go: Navigate;
   initialContext: URLSearchParams;
+  renderChat?: (branch: string) => ReactNode;
 }) {
   const apiMode = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
   const {
@@ -1158,6 +1161,7 @@ export function CatalogPage({
           </div>
         </div>
       </section>
+      {renderChat?.(branch)}
     </div>
   );
 }

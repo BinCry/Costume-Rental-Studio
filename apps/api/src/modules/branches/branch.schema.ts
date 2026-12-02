@@ -29,7 +29,7 @@ export const branchListSchema = z.object({
   sortBy: z.enum(branchSortFields).default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
-export const createBranchSchema = z.object({
+const branchFields = z.object({
   branchCode: z
     .string()
     .trim()
@@ -39,10 +39,30 @@ export const createBranchSchema = z.object({
   name: z.string().trim().min(1).max(255),
   address: z.string().trim().min(1),
   phone: z.string().trim().max(30).optional(),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
   timezone,
   status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
 });
-export const updateBranchSchema = createBranchSchema.partial().omit({ branchCode: true });
+function coordinatesArePaired({
+  latitude,
+  longitude,
+}: {
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  return (
+    (latitude === undefined && longitude === undefined) ||
+    (latitude === null && longitude === null) ||
+    (typeof latitude === 'number' && typeof longitude === 'number')
+  );
+}
+const coordinateError = 'Provide both latitude and longitude, or clear both';
+export const createBranchSchema = branchFields.refine(coordinatesArePaired, coordinateError);
+export const updateBranchSchema = branchFields
+  .partial()
+  .omit({ branchCode: true })
+  .refine(coordinatesArePaired, coordinateError);
 export type CreateBranchInput = z.infer<typeof createBranchSchema>;
 export type UpdateBranchInput = z.infer<typeof updateBranchSchema>;
 export type BranchListInput = z.infer<typeof branchListSchema>;

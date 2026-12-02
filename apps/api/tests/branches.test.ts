@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   eventCount: vi.fn(),
   customerCount: vi.fn(),
   interactionCount: vi.fn(),
+  chatCount: vi.fn(),
 }));
 
 vi.mock('../src/database/prisma.js', () => ({
@@ -49,6 +50,7 @@ vi.mock('../src/database/prisma.js', () => ({
     unitEvent: { count: mocks.eventCount },
     customer: { count: mocks.customerCount },
     customerInteraction: { count: mocks.interactionCount },
+    chatConversation: { count: mocks.chatCount },
     $transaction: mocks.transaction,
   },
 }));
@@ -129,6 +131,7 @@ beforeEach(() => {
     mocks.eventCount,
     mocks.customerCount,
     mocks.interactionCount,
+    mocks.chatCount,
   ])
     count.mockResolvedValue(0);
   const tx = {
@@ -149,6 +152,7 @@ beforeEach(() => {
     unitEvent: { count: mocks.eventCount },
     customer: { count: mocks.customerCount },
     customerInteraction: { count: mocks.interactionCount },
+    chatConversation: { count: mocks.chatCount },
   };
   mocks.transaction.mockImplementation(
     (work: Promise<unknown>[] | ((transaction: typeof tx) => Promise<unknown>)) =>
@@ -293,6 +297,7 @@ describe('Branch API', () => {
     ['preferred customer', mocks.customerCount],
     ['customer interaction', mocks.interactionCount],
     ['CRM case', mocks.crmCaseCount],
+    ['chat conversation', mocks.chatCount],
   ])('blocks deletion with %s', async (_name, count) => {
     count.mockResolvedValueOnce(1);
     const response = await request(createApp())

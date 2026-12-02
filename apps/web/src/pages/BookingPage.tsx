@@ -142,6 +142,7 @@ export function BookingPage({
   initialContext,
   onCustomerCreated,
   customerAuthenticated = false,
+  renderChat,
 }: {
   scenario: DemoScenario;
   go: Navigate;
@@ -149,6 +150,7 @@ export function BookingPage({
   initialContext: URLSearchParams;
   onCustomerCreated?: (code: string) => void;
   customerAuthenticated?: boolean;
+  renderChat?: (branch: string, saveBooking?: () => void) => ReactNode;
 }) {
   const apiMode = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
   const {
@@ -719,6 +721,7 @@ export function BookingPage({
             Theo dõi yêu cầu <Icon name="arrow" size={18} />
           </Button>
         </div>
+        {renderChat?.(draft.branch)}
       </div>
     );
   if (pendingRequest) {
@@ -751,6 +754,7 @@ export function BookingPage({
             Đơn của tôi
           </Button>
         </div>
+        {renderChat?.(draft.branch, () => storeBookingDraft(draft))}
       </div>
     );
   }
@@ -1522,7 +1526,7 @@ export function BookingPage({
               </Feedback>
             </div>
           )}
-          <div className="step-actions">
+          <div className="step-actions" data-chat-clearance>
             <Button
               variant="secondary"
               onClick={() => {
@@ -1574,6 +1578,7 @@ export function BookingPage({
           </div>
         </section>
       </div>
+      {renderChat?.(draft.branch, () => storeBookingDraft(draft))}
     </div>
   );
 }

@@ -25,6 +25,9 @@ export function readResumedBooking(
     )
       return undefined;
     const value = envelope.draft as Partial<BookingDraft>;
+    const savedItems = value.items;
+    const emptySelection =
+      value.costumeId === '' && Array.isArray(savedItems) && savedItems.length === 0;
     if (
       typeof value.costumeId !== 'string' ||
       typeof value.variant !== 'string' ||
@@ -32,17 +35,16 @@ export function readResumedBooking(
       typeof value.pickup !== 'string' ||
       typeof value.returnAt !== 'string' ||
       !Number.isInteger(value.quantity) ||
-      (value.quantity ?? 0) < 1 ||
+      (value.quantity ?? 0) < (emptySelection ? 0 : 1) ||
       (value.quantity ?? 0) > 50 ||
       typeof value.name !== 'string' ||
       typeof value.phone !== 'string' ||
       typeof value.note !== 'string'
     )
       return undefined;
-    const savedItems = value.items;
     const items =
       Array.isArray(savedItems) &&
-      savedItems.length > 0 &&
+      (emptySelection || savedItems.length > 0) &&
       savedItems.length <= 50 &&
       savedItems.every(
         (line) =>
@@ -58,7 +60,7 @@ export function readResumedBooking(
       draft: {
         ...fallback,
         ...value,
-        quantity: value.quantity!,
+        quantity: emptySelection ? 0 : value.quantity!,
         items,
         // A resumed selection is useful after a day; contact details need fresh confirmation.
         name: expired ? '' : value.name,

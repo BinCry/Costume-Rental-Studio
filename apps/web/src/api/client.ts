@@ -81,6 +81,9 @@ interface ApiBranch {
   status?: string;
   address?: string | null;
   phone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  timezone?: string;
 }
 interface ApiQuote {
   quoteExpiresAt: string;
@@ -984,6 +987,8 @@ export async function restoreSession() {
 export function googleLoginUrl() {
   return apiBaseUrl + '/api/v1/auth/google';
 }
+export const branchDirectoryChanged = 'costume-rental.branch-directory-changed';
+
 export async function listBranches() {
   // Branch discovery is intentionally public so the customer can choose a branch
   // before signing in. Staff screens still use their protected branch APIs.
@@ -1001,8 +1006,11 @@ function branchFromApi(branch: ApiBranch): Branch {
     code: branch.branchCode ?? branch.id,
     name: branch.name,
     address: branch.address ?? '',
+    phone: branch.phone ?? '',
+    latitude: branch.latitude,
+    longitude: branch.longitude,
     status: branch.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
-    timezone: 'Asia/Ho_Chi_Minh',
+    timezone: branch.timezone ?? 'Asia/Ho_Chi_Minh',
   };
 }
 export async function listManagedBranches(): Promise<Branch[]> {
@@ -1023,38 +1031,35 @@ export async function listCatalogCategories(): Promise<{ id: string; name: strin
 }
 export async function saveBranch(branch: Branch): Promise<Branch> {
   const reference = branchRefs.get(branch.code);
-  let saved: ApiBranch;
-  if (reference) {
-    saved = await request<ApiBranch>(`/api/v1/branches/${encodeURIComponent(reference)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        name: branch.name,
-        address: branch.address,
-        timezone: branch.timezone,
-      }),
-    });
-    const desiredStatus = branch.status === 'ACTIVE' ? 'activate' : 'deactivate';
-    const currentStatus = saved.status === 'INACTIVE' ? 'deactivate' : 'activate';
-    if (desiredStatus !== currentStatus)
-      saved = await request<ApiBranch>(
-        `/api/v1/branches/${encodeURIComponent(reference)}/${desiredStatus}`,
-        {
-          method: 'POST',
-        },
-      );
-  } else {
-    saved = await request<ApiBranch>('/api/v1/branches', {
-      method: 'POST',
-      body: JSON.stringify({
-        branchCode: branch.code,
-        name: branch.name,
-        address: branch.address,
-        timezone: branch.timezone,
-        status: branch.status,
-      }),
-    });
+  const fields = {
+    name: branch.name,
+    address: branch.address,
+    phone: branch.phone?.trim(),
+    latitude: branch.latitude,
+    longitude: branch.longitude,
+    timezone: branch.timezone,
+  };
+  const path = reference ? `/api/v1/branches/${encodeURIComponent(reference)}` : '/api/v1/branches';
+  const saved = await request<ApiBranch>(path, {
+    method: reference ? 'PATCH' : 'POST',
+    body: JSON.stringify(
+      reference ? fields : { ...fields, branchCode: branch.code, status: branch.status },
+    ),
+  });
+  try {
+    if (reference && saved.status !== branch.status) {
+      const action = branch.status === 'ACTIVE' ? 'activate' : 'deactivate';
+      return branchFromApi(await request<ApiBranch>(`${path}/${action}`, { method: 'POST' }));
+    }
+    return branchFromApi(saved);
+  } finally {
+    window.dispatchEvent(new Event(branchDirectoryChanged));
+    try {
+      window.localStorage.setItem(branchDirectoryChanged, String(Date.now()));
+    } catch {
+      // The event above refreshes the current tab when storage is unavailable.
+    }
   }
-  return branchFromApi(saved);
 }
 export async function listCatalog(): Promise<CatalogItem[]> {
   const variantsPage = await requestAllPages<ApiVariant>(
@@ -4025,6 +4030,97 @@ export async function listAdminReviews(
   if (filters.status) query.set('status', filters.status);
   if (filters.rating) query.set('rating', String(filters.rating));
   return request<Page<RentalReviewRecord>>(`/api/v1/reviews/admin?${query.toString()}`);
+}
+
+export type ChatTarget = { branchId: string } | { orderCode: string };
+export interface ChatMessage {
+  id: string;
+  senderRole: 'CUSTOMER' | 'STAFF';
+  sequence: number;
+  text: string;
+  createdAt: string;
+  order: { orderCode: string } | null;
+}
+interface ChatBranch {
+  id: string;
+  name: string;
+  address?: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+export interface ChatBranchSummary extends ChatBranch {
+  unread: boolean;
+}
+export interface ChatConversation {
+  id: string;
+  branch: ChatBranch;
+  customerName: string;
+  lastMessageAt: string;
+  awaitingReply: boolean;
+  unread: boolean;
+  canSend: boolean;
+}
+export interface ChatContext {
+  branch: ChatBranch;
+  orderCode: string | null;
+  conversation: ChatConversation | null;
+}
+
+const chatApiPath = '/api/v1/chat';
+const chatConversationsPath = chatApiPath + '/conversations';
+
+export function getChatContext(target: ChatTarget, signal?: AbortSignal) {
+  return request<ChatContext>(chatApiPath + '/context?' + new URLSearchParams(target).toString(), {
+    signal,
+  });
+}
+export function getChatUnread(signal?: AbortSignal) {
+  return request<{ unread: number; branches: ChatBranchSummary[] }>(chatApiPath + '/unread', {
+    signal,
+  });
+}
+export function listChatConversations(
+  filters: { branchId?: string; waiting?: boolean; page: number },
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams({ page: String(filters.page) });
+  if (filters.branchId) query.set('branchId', filters.branchId);
+  if (filters.waiting) query.set('waiting', 'true');
+  return request<Page<ChatConversation>>(chatConversationsPath + '?' + query.toString(), {
+    signal,
+  });
+}
+export function listChatMessages(
+  conversationId: string,
+  cursor: { before?: number; after?: number } = {},
+  signal?: AbortSignal,
+) {
+  const query = new URLSearchParams();
+  if (cursor.before !== undefined) query.set('before', String(cursor.before));
+  if (cursor.after !== undefined) query.set('after', String(cursor.after));
+  return request<{ messages: ChatMessage[]; conversation: ChatConversation; hasMore: boolean }>(
+    `${chatConversationsPath}/${encodeURIComponent(conversationId)}/messages?${query.toString()}`,
+    { signal },
+  );
+}
+export function sendChatMessage(
+  target: { conversationId: string } | ChatTarget,
+  message: { text: string; clientMessageId: string },
+) {
+  return request<{ conversationId: string; message: ChatMessage }>(
+    'conversationId' in target
+      ? `${chatConversationsPath}/${encodeURIComponent(target.conversationId)}/messages`
+      : chatConversationsPath,
+    {
+      method: 'POST',
+      body: JSON.stringify('conversationId' in target ? message : { target, ...message }),
+    },
+  );
+}
+export function markChatRead(conversationId: string, through: number) {
+  return request(`${chatConversationsPath}/${encodeURIComponent(conversationId)}/read`, {
+    method: 'POST',
+    body: JSON.stringify({ through }),
+  });
 }
 
 export async function moderateRentalReview(

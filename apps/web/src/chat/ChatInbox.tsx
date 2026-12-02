@@ -1,0 +1,195 @@
+import { useCallback, useState } from 'react';
+import { listChatConversations, type ChatConversation } from '../api/client';
+import { pathFor, type Navigate } from '../app/routes';
+import { PageHeading, Panel } from '../components/studio';
+import { Button, DetailDialog } from '../components/ui';
+import { formatVietnamDateTime } from '../utils/date-format';
+import { chatDraftKey } from './chatDraft';
+import { ChatThread } from './ChatThread';
+import { useChatPolling } from './useChatPolling';
+import './chat.css';
+
+export function ChatInbox({
+  branchId,
+  branchName,
+  accountId,
+  orderScreen,
+  canReadOrders,
+  go,
+}: {
+  branchId: string;
+  branchName: string;
+  accountId: string;
+  orderScreen: 'adminOrders' | 'orders';
+  canReadOrders: boolean;
+  go: Navigate;
+}) {
+  const [waiting, setWaiting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof listChatConversations>>>();
+  const [issue, setIssue] = useState('');
+  const [selected, setSelected] = useState<ChatConversation>();
+  const refresh = useCallback(() => setRevision((current) => current + 1), []);
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      try {
+        const data = await listChatConversations({ branchId, waiting, page }, signal);
+        if (signal.aborted) return;
+        const lastPage = Math.max(1, data.pagination?.totalPages ?? 1);
+        if (page > lastPage) {
+          setPage(lastPage);
+          return;
+        }
+        setResult(data);
+        setIssue('');
+      } catch {
+        if (!signal.aborted) {
+          setResult(undefined);
+          setIssue('Chưa tải được hộp thư của chi nhánh.');
+        }
+      }
+    },
+    [branchId, waiting, page],
+  );
+  useChatPolling(load, 22_000, revision);
+
+  return (
+    <div className="page chat-inbox">
+      <PageHeading title="Tin nhắn" />
+      <Panel title={branchName}>
+        <div className="chat-inbox-toolbar">
+          <label className="chat-waiting-filter">
+            <input
+              type="checkbox"
+              checked={waiting}
+              onChange={(event) => {
+                setWaiting(event.target.checked);
+                setPage(1);
+                setResult(undefined);
+              }}
+            />
+            Chờ trả lời
+          </label>
+          <Button variant="secondary" type="button" onClick={refresh}>
+            Tải lại
+          </Button>
+        </div>
+        {issue ? (
+          <p className="chat-send-issue" role="alert">
+            {issue}
+          </p>
+        ) : !result?.items.length ? (
+          <p className="chat-empty">
+            {!result
+              ? 'Đang tải tin nhắn…'
+              : waiting
+                ? 'Không có tin nhắn chờ trả lời.'
+                : 'Chưa có cuộc trò chuyện.'}
+          </p>
+        ) : (
+          <div className="chat-table-scroll" tabIndex={0} aria-label="Danh sách cuộc trò chuyện">
+            <table className="chat-inbox-table">
+              <thead>
+                <tr>
+                  <th scope="col">Khách hàng</th>
+                  <th scope="col">Cập nhật</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.items.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <strong>{item.customerName}</strong>
+                      {item.unread && <span className="chat-new-dot">Tin mới</span>}
+                    </td>
+                    <td>{formatVietnamDateTime(item.lastMessageAt)}</td>
+                    <td>
+                      <span
+                        className={
+                          item.awaitingReply ? 'chat-reply-state is-waiting' : 'chat-reply-state'
+                        }
+                      >
+                        {item.awaitingReply ? 'Chờ trả lời' : 'Đã trả lời'}
+                      </span>
+                    </td>
+                    <td>
+                      <Button
+                        variant="quiet"
+                        type="button"
+                        onClick={() => setSelected(item)}
+                        aria-label={`Mở cuộc trò chuyện với ${item.customerName}`}
+                      >
+                        Mở
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {(result?.pagination?.totalPages ?? 0) > 1 && (
+          <div className="chat-pagination">
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+            >
+              Trước
+            </Button>
+            <span>
+              Trang {page} / {result?.pagination?.totalPages}
+            </span>
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={page >= (result?.pagination?.totalPages ?? 1)}
+              onClick={() => setPage(page + 1)}
+            >
+              Sau
+            </Button>
+          </div>
+        )}
+      </Panel>
+      {selected && (
+        <DetailDialog
+          title={selected.customerName}
+          onClose={() => setSelected(undefined)}
+          closeLabel="Đóng cuộc trò chuyện"
+          className="chat-inbox-dialog"
+        >
+          <p className="chat-inbox-context">{selected.branch.name}</p>
+          <ChatThread
+            key={selected.id}
+            side="STAFF"
+            initialConversation={selected}
+            initialCanSend={selected.canSend}
+            draftKey={chatDraftKey(accountId, selected.id)}
+            onActivity={refresh}
+            orderLink={
+              canReadOrders
+                ? (orderCode) => (
+                    <a
+                      href={pathFor(orderScreen, { order: orderCode })}
+                      onClick={(event) => {
+                        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+                          return;
+                        event.preventDefault();
+                        go(orderScreen, { order: orderCode });
+                      }}
+                    >
+                      Đơn {orderCode}
+                    </a>
+                  )
+                : undefined
+            }
+          />
+        </DetailDialog>
+      )}
+    </div>
+  );
+}

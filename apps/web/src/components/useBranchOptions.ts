@@ -1,55 +1,83 @@
-import { useEffect, useState } from 'react';
-import { apiEnabled, hasAccessToken, listBranches } from '../api/client';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { apiEnabled, branchDirectoryChanged, hasAccessToken, listBranches } from '../api/client';
 import { branches as fixtureBranches } from '../fixtures/adapter';
 import { customerBranches } from '../fixtures/studio';
 
-/**
- * Customer-facing branch choices come from the public API when configured.
- * The fixture list remains the local development fallback.
- */
-export function useBranchOptions() {
-  const useApi = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
+type PublicBranches = Awaited<ReturnType<typeof listBranches>>;
+const emptyBranches: PublicBranches = [];
+
+export function useBranchDirectory() {
   const [revision, setRevision] = useState(0);
-  const requestKey = `${useApi ? 'api' : 'fixture'}:${revision}`;
+  const retry = useCallback(() => setRevision((value) => value + 1), []);
   const [result, setResult] = useState<{
-    key: string;
-    options: string[];
-    addresses: Record<string, string>;
+    revision: number;
+    items: PublicBranches;
     error: boolean;
   }>();
 
   useEffect(() => {
-    if (!useApi) return;
-    let cancelled = false;
+    if (!apiEnabled) return;
+    const refreshFromOtherTab = (event: StorageEvent) => {
+      if (event.key === branchDirectoryChanged) retry();
+    };
+    window.addEventListener(branchDirectoryChanged, retry);
+    window.addEventListener('storage', refreshFromOtherTab);
+    return () => {
+      window.removeEventListener(branchDirectoryChanged, retry);
+      window.removeEventListener('storage', refreshFromOtherTab);
+    };
+  }, [retry]);
+
+  useEffect(() => {
+    if (!apiEnabled) return;
+    let active = true;
     void listBranches()
       .then((items) => {
-        if (!cancelled) {
-          setResult({
-            key: requestKey,
-            options: items.map((item) => item.name),
-            addresses: Object.fromEntries(
-              items.map((item) => [item.name, item.address?.trim() ?? '']),
-            ),
-            error: false,
-          });
-        }
+        if (active) setResult({ revision, items, error: false });
       })
       .catch(() => {
-        if (!cancelled) setResult({ key: requestKey, options: [], addresses: {}, error: true });
+        if (active) setResult({ revision, items: emptyBranches, error: true });
       });
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [requestKey, useApi]);
+  }, [revision]);
 
-  const resolved = useApi && result?.key === requestKey ? result : undefined;
+  const items = result?.items ?? emptyBranches;
+  const directory = useMemo(
+    () => ({
+      items,
+      options: items.map((item) => item.name),
+      addresses: Object.fromEntries(items.map((item) => [item.name, item.address?.trim() ?? ''])),
+      ids: Object.fromEntries(items.map((item) => [item.name, item.id])),
+    }),
+    [items],
+  );
+  const currentResult = result?.revision === revision ? result : undefined;
   return {
-    options: useApi ? (resolved?.options ?? []) : fixtureBranches,
+    ...directory,
+    ready: !apiEnabled || !!currentResult || result?.error === false,
+    error: currentResult?.error ?? false,
+    retry,
+  };
+}
+
+export const BranchDirectoryContext = createContext<ReturnType<typeof useBranchDirectory> | null>(
+  null,
+);
+
+/** Use the same active branches in the footer, working branch, and rental forms. */
+export function useBranchOptions() {
+  const directory = useContext(BranchDirectoryContext);
+  if (!directory) throw new Error('Branch directory is missing');
+  const useApi = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
+  return {
+    options: useApi ? directory.options : fixtureBranches,
     addresses: useApi
-      ? (resolved?.addresses ?? {})
+      ? directory.addresses
       : Object.fromEntries(customerBranches.map((branch) => [branch.name, branch.address])),
-    ready: !useApi || !!resolved,
-    error: !!resolved?.error,
-    retry: () => setRevision((value) => value + 1),
+    ready: !useApi || directory.ready,
+    error: useApi && directory.error,
+    retry: directory.retry,
   };
 }

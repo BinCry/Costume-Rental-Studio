@@ -34,6 +34,8 @@ export async function listPublicBranches(query: PublicBranchListInput) {
         address: true,
         phone: true,
         timezone: true,
+        latitude: true,
+        longitude: true,
       },
       orderBy: [orderBy, { id: 'asc' }],
       ...pagination(query),

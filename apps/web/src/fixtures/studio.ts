@@ -143,6 +143,9 @@ export interface Branch {
   code: string;
   name: string;
   address: string;
+  phone?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   status: 'ACTIVE' | 'INACTIVE';
   timezone: string;
 }

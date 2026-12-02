@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Icon } from '../components/ui';
 import { BrandLogoMark } from '../components/BrandLogoMark';
-import { SiteFooter, type SiteBranchContact } from '../components/SiteFooter';
+import { SiteFooter } from '../components/SiteFooter';
+import { BranchDirectoryContext, useBranchDirectory } from '../components/useBranchOptions';
 import {
   ApiClientError,
   apiEnabled,
   currentUser,
   hasAccessToken,
-  listBranches,
   logout,
   restoreSession,
 } from '../api/client';
@@ -33,6 +33,8 @@ import {
 } from '../pages/AdminFeatures';
 import { PromotionsPage } from '../pages/PromotionsPage';
 import { AdminReviewsPage } from '../pages/ReviewFeatures';
+import { ChatInbox } from '../chat/ChatInbox';
+import { CustomerChat } from '../chat/CustomerChat';
 import {
   actorGroupFromRoleCode,
   actorGroupFromRoles,
@@ -80,6 +82,7 @@ const staffNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
   { screen: 'inventory', label: 'Kho', roles: ['SALES_STAFF', 'INVENTORY_STAFF'] },
   { screen: 'transfers', label: 'Điều chuyển', roles: ['INVENTORY_STAFF'] },
   { screen: 'crm', label: 'Khách hàng', roles: ['SALES_STAFF'] },
+  { screen: 'chatInbox', label: 'Tin nhắn', roles: ['SALES_STAFF'] },
   { screen: 'staffReports', label: 'Báo cáo', roles: ['SALES_STAFF'] },
 ];
 const adminNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
@@ -89,6 +92,7 @@ const adminNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
   { screen: 'adminInventory', label: 'Kho', roles: ['ADMIN'] },
   { screen: 'adminTransfers', label: 'Điều chuyển', roles: ['ADMIN'] },
   { screen: 'adminCrm', label: 'Khách hàng', roles: ['ADMIN'] },
+  { screen: 'adminChatInbox', label: 'Tin nhắn', roles: ['ADMIN'] },
   { screen: 'adminReviews', label: 'Đánh giá', roles: ['ADMIN'] },
   { screen: 'adminCatalog', label: 'Danh mục', roles: ['ADMIN'] },
   { screen: 'employees', label: 'Nhân viên', roles: ['ADMIN'] },
@@ -104,6 +108,7 @@ const staffNavGroups: { id: string; label: string; screens: Screen[] }[] = [
   { id: 'inventory', label: 'Kho', screens: ['inventory'] },
   { id: 'transfers', label: 'Điều chuyển', screens: ['transfers'] },
   { id: 'customers', label: 'Khách hàng', screens: ['crm'] },
+  { id: 'chat', label: 'Tin nhắn', screens: ['chatInbox'] },
   { id: 'reports', label: 'Báo cáo', screens: ['staffReports'] },
 ];
 const adminNavGroups: { id: string; label: string; screens: Screen[] }[] = [
@@ -113,6 +118,7 @@ const adminNavGroups: { id: string; label: string; screens: Screen[] }[] = [
   { id: 'inventory', label: 'Kho', screens: ['adminInventory'] },
   { id: 'transfers', label: 'Điều chuyển', screens: ['adminTransfers'] },
   { id: 'customers', label: 'Khách hàng', screens: ['adminCrm'] },
+  { id: 'chat', label: 'Tin nhắn', screens: ['adminChatInbox'] },
   { id: 'reviews', label: 'Đánh giá', screens: ['adminReviews'] },
   { id: 'catalog', label: 'Danh mục', screens: ['adminCatalog'] },
   {
@@ -161,6 +167,7 @@ const requiredPermissions: Partial<Record<Screen, string[]>> = {
     'transfers.manage.all',
   ],
   crm: ['crm.read.branch', 'crm.read.all'],
+  chatInbox: ['crm.read.branch', 'crm.read.all'],
   adminCatalog: ['catalog.read.all', 'catalog.manage.all'],
   employees: ['staff.read.all', 'staff.manage.all'],
   roles: ['rbac.read.all', 'rbac.manage.all'],
@@ -180,6 +187,7 @@ const requiredPermissions: Partial<Record<Screen, string[]>> = {
     'transfers.manage.all',
   ],
   adminCrm: ['crm.read.branch', 'crm.read.all'],
+  adminChatInbox: ['crm.read.branch', 'crm.read.all'],
   adminReviews: ['catalog.manage.all'],
 };
 
@@ -194,22 +202,39 @@ function readStoredActiveBranch() {
 }
 
 export default function StudioApp() {
+  const branchDirectory = useBranchDirectory();
+  return (
+    <BranchDirectoryContext value={branchDirectory}>
+      <StudioAppContent branchDirectory={branchDirectory} />
+    </BranchDirectoryContext>
+  );
+}
+
+function StudioAppContent({
+  branchDirectory,
+}: {
+  branchDirectory: ReturnType<typeof useBranchDirectory>;
+}) {
   const [route, setRoute] = useState(readRoute);
   const [scenario, setScenario] = useState<DemoScenario>('normal');
   const [role, setRole] = useState<DemoRole>('ADMIN');
   const [apiIdentity, setApiIdentity] = useState<ApiIdentity>();
   const [apiSessionError, setApiSessionError] = useState<string>();
   const [apiSessionReady, setApiSessionReady] = useState(!apiEnabled || import.meta.env.DEV);
-  const [apiBranchIds, setApiBranchIds] = useState<Record<string, string>>({});
-  const [publicBranchContacts, setPublicBranchContacts] = useState<SiteBranchContact[]>([]);
-  const [apiBranchesReady, setApiBranchesReady] = useState(!apiEnabled || import.meta.env.DEV);
-  const [apiBranchesFailed, setApiBranchesFailed] = useState(false);
-  const [branchRetryRevision, setBranchRetryRevision] = useState(0);
+  const {
+    items: publicBranches,
+    ids: apiBranchIds,
+    ready: apiBranchesReady,
+    error: apiBranchesFailed,
+    retry: retryBranches,
+  } = branchDirectory;
+  const [sessionRetryRevision, setSessionRetryRevision] = useState(0);
   const [branch, setBranch] = useState(readStoredActiveBranch);
   const changeWorkingBranch = (value: string) => {
-    setBranch(value);
+    const selection = apiIdentity ? (apiBranchIds[value] ?? value) : value;
+    setBranch(selection);
     try {
-      window.localStorage.setItem(activeBranchStorageKey, value);
+      window.localStorage.setItem(activeBranchStorageKey, selection);
     } catch {
       // The selected branch remains available for this session when storage is disabled.
     }
@@ -265,26 +290,6 @@ export default function StudioApp() {
   useEffect(() => {
     if (!apiEnabled) return;
     let active = true;
-    const loadBranches = async () => {
-      setApiBranchesReady(false);
-      setApiBranchesFailed(false);
-      setApiBranchIds({});
-      try {
-        const items = await listBranches();
-        if (active) {
-          setApiBranchIds(Object.fromEntries(items.map((item) => [item.name, item.id])));
-          setPublicBranchContacts(
-            items
-              .filter((item) => item.status !== 'INACTIVE')
-              .map(({ name, address, phone }) => ({ name, address: address ?? '', phone })),
-          );
-        }
-      } catch {
-        if (active) setApiBranchesFailed(true);
-      } finally {
-        if (active) setApiBranchesReady(true);
-      }
-    };
     const syncIdentity = async () => {
       if (active) {
         setApiSessionReady(false);
@@ -315,13 +320,12 @@ export default function StudioApp() {
       void syncIdentity();
     };
     void syncIdentity();
-    void loadBranches();
     window.addEventListener('api-session-changed', refreshIdentity);
     return () => {
       active = false;
       window.removeEventListener('api-session-changed', refreshIdentity);
     };
-  }, [branchRetryRevision]);
+  }, [sessionRetryRevision]);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1199px)');
     const update = () => setMobileStaffNav(media.matches);
@@ -567,11 +571,14 @@ export default function StudioApp() {
     .sort((left, right) => left.localeCompare(right, 'vi'));
   const activeBranch =
     apiIdentity && staffApiRoles.length > 0
-      ? apiBranchOptions.includes(branch)
-        ? branch
-        : (apiBranchOptions[0] ?? '')
+      ? (apiBranchOptions.find((name) => name === branch || apiBranchIds[name] === branch) ??
+        apiBranchOptions[0] ??
+        '')
       : branch;
   const activeBranchId = apiBranchIds[activeBranch];
+  if (staffApiRoles.length > 0 && activeBranchId && branch !== activeBranchId) {
+    setBranch(activeBranchId);
+  }
   const serverPermissions = Array.from(
     new Set(
       apiIdentity?.roles
@@ -645,6 +652,7 @@ export default function StudioApp() {
     );
   const canOpen = (screen: Screen) => {
     if (!assigned) return false;
+    if ((screen === 'chatInbox' || screen === 'adminChatInbox') && !apiIdentity) return false;
     if (screen === 'handover' || screen === 'adminHandover')
       return [
         'rentals.handover.branch',
@@ -733,6 +741,23 @@ export default function StudioApp() {
   const productionConfigurationMissing = !apiEnabled && !import.meta.env.DEV;
   const showFixtureControls = import.meta.env.DEV && !apiIdentity;
   const p = route.params;
+  const showCustomerChat =
+    apiEnabled &&
+    !authSessionResolving &&
+    !protectedArea &&
+    (!apiIdentity || actorGroup === 'CUSTOMER');
+  const renderCustomerChat = (preferredBranch?: string, saveBooking?: () => void) =>
+    showCustomerChat ? (
+      <CustomerChat
+        key={`${apiIdentity?.id ?? 'guest'}:${route.screen}:${p.get('order') ?? ''}`}
+        go={go}
+        customerId={apiIdentity?.id}
+        preferredBranch={preferredBranch}
+        orderCode={route.screen === 'myRentalDetail' ? (p.get('order') ?? undefined) : undefined}
+        resume={p.get('chat') === '1'}
+        saveBooking={saveBooking}
+      />
+    ) : null;
   const authAudienceGroup = resolveAuthAudience(p);
   const portalClass = staffSessionUnverified
     ? 'app-employee'
@@ -1122,11 +1147,7 @@ export default function StudioApp() {
                     </select>
                   )}
                   {apiBranchesFailed && (
-                    <button
-                      type="button"
-                      className="text-button"
-                      onClick={() => setBranchRetryRevision((value) => value + 1)}
-                    >
+                    <button type="button" className="text-button" onClick={retryBranches}>
                       Thử tải lại chi nhánh
                     </button>
                   )}
@@ -1271,7 +1292,7 @@ export default function StudioApp() {
                   <button
                     type="button"
                     className="button button-secondary"
-                    onClick={() => setBranchRetryRevision((value) => value + 1)}
+                    onClick={() => setSessionRetryRevision((value) => value + 1)}
                   >
                     Thử xác minh lại
                   </button>
@@ -1310,11 +1331,7 @@ export default function StudioApp() {
                   <p>
                     Chưa thể xác định phạm vi làm việc của tài khoản. Hãy thử tải lại danh sách.
                   </p>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() => setBranchRetryRevision((value) => value + 1)}
-                  >
+                  <button type="button" className="button button-secondary" onClick={retryBranches}>
                     Thử lại
                   </button>
                 </div>
@@ -1353,7 +1370,12 @@ export default function StudioApp() {
               </div>
             )}
             {route.screen === 'catalog' && (
-              <CatalogPage scenario={scenario} go={go} initialContext={p} />
+              <CatalogPage
+                scenario={scenario}
+                go={go}
+                initialContext={p}
+                renderChat={renderCustomerChat}
+              />
             )}
             {route.screen === 'detail' && (
               <CostumeDetailPage
@@ -1372,6 +1394,7 @@ export default function StudioApp() {
                 initialContext={p}
                 onCustomerCreated={setCustomerCode}
                 customerAuthenticated={Boolean(apiIdentity && actorGroup === 'CUSTOMER')}
+                renderChat={renderCustomerChat}
               />
             )}
             {route.screen === 'myRentals' && (
@@ -1539,6 +1562,21 @@ export default function StudioApp() {
                 }
               />
             )}
+            {(route.screen === 'chatInbox' || route.screen === 'adminChatInbox') &&
+              apiIdentity &&
+              activeBranchId && (
+                <ChatInbox
+                  key={`${apiIdentity.id}:${activeBranchId}`}
+                  branchId={activeBranchId}
+                  branchName={activeBranch}
+                  accountId={apiIdentity.id}
+                  orderScreen={route.screen === 'adminChatInbox' ? 'adminOrders' : 'orders'}
+                  canReadOrders={['rentals.read.branch', 'rentals.read.all'].some((permission) =>
+                    effectivePermissions.includes(permission),
+                  )}
+                  go={go}
+                />
+              )}
             {route.screen === 'adminCatalog' && (
               <CatalogAdminPage
                 scenario={scenario}
@@ -1589,7 +1627,16 @@ export default function StudioApp() {
           </>
         )}
       </main>
-      <SiteFooter branchContacts={publicBranchContacts} compact={staff} />
+      <SiteFooter
+        branchContacts={publicBranches.map(({ name, address, phone }) => ({
+          name,
+          address: address ?? '',
+          phone,
+        }))}
+        compact={staff}
+      />
+      {(['detail', 'myRentals', 'myRentalDetail', 'account'] as Screen[]).includes(route.screen) &&
+        renderCustomerChat(p.get('branch') ?? undefined)}
     </div>
   );
 }

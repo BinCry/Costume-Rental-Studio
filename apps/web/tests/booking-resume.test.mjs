@@ -50,4 +50,16 @@ describe('resume a booking after login', () => {
     expect(result?.expired).toBe(false);
     expect(result?.draft.name).toBe(draft.name);
   });
+
+  it('keeps the branch and schedule when signing in to chat before choosing a costume', async () => {
+    const schedule = { ...draft, costumeId: '', variant: '', quantity: 0, items: [] };
+    vi.stubGlobal('window', {
+      sessionStorage: {
+        getItem: () => JSON.stringify({ savedAt: Date.now(), draft: schedule }),
+      },
+    });
+    const { readResumedBooking } = await import('../src/pages/bookingResume.ts');
+    const result = readResumedBooking(new URLSearchParams('resume=1'), draft);
+    expect(result?.draft).toEqual(schedule);
+  });
 });
