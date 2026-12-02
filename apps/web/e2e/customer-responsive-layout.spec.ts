@@ -230,6 +230,13 @@ test.describe('customer login navigation', () => {
         if (!googleSignedIn) return route.fallback();
         return route.fulfill({ json: { success: true, data: { accessToken } } });
       });
+      await page.route('**/api/v1/auth/me', async (route) => {
+        // Let the app's session recovery finish before the callback verifies the session.
+        if (googleSignedIn && !route.request().headers().authorization) {
+          await new Promise((resolve) => setTimeout(resolve, 180));
+        }
+        return route.fallback();
+      });
 
       await page.goto(next ? `/dang-nhap?next=${encodeURIComponent(next)}` : '/dang-nhap');
       await page.getByRole('link', { name: 'Google', exact: true }).click();

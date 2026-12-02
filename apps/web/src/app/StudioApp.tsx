@@ -407,6 +407,12 @@ export default function StudioApp() {
     ? actorGroupFromRoles(apiIdentity.roles)
     : actorGroupFromRoleCode(activeRole);
   const staff = isStaff(route.screen);
+  // The callback restores the intended route after session recovery.
+  const completingGoogleSignIn =
+    route.screen === 'login' && route.params.get('status') === 'success';
+  const wrongPortal = Boolean(
+    apiIdentity && !completingGoogleSignIn && !canActorAccessScreen(actorGroup, route.screen),
+  );
   const productionApiMode = apiEnabled && !import.meta.env.DEV;
   const authSessionResolving = productionApiMode && !apiSessionReady;
   const staffNavigationPending =
@@ -539,12 +545,12 @@ export default function StudioApp() {
         ? actorHomeScreen
         : 'catalog';
   useEffect(() => {
-    if (!apiIdentity || !apiSessionReady || canActorAccessScreen(actorGroup, route.screen)) return;
+    if (!apiSessionReady || !wrongPortal) return;
     const destination = defaultPathForActor(actorGroup);
     if (window.location.pathname !== destination || window.location.search) {
       window.location.replace(destination);
     }
-  }, [actorGroup, apiIdentity, apiSessionReady, route.screen]);
+  }, [actorGroup, apiSessionReady, route.screen, wrongPortal]);
   const staffApiRoles =
     apiIdentity?.roles.filter(
       (entry) => entry.actorGroup === 'ADMIN' || entry.actorGroup === 'STAFF',
@@ -718,7 +724,6 @@ export default function StudioApp() {
   const sessionCheckFailed =
     requiresSession && apiSessionReady && !apiIdentity && !!apiSessionError;
   const sessionMissing = requiresSession && apiSessionReady && !apiIdentity && !apiSessionError;
-  const wrongPortal = Boolean(apiIdentity && !canActorAccessScreen(actorGroup, route.screen));
   const protectedArea =
     (staff && !canOpen(route.screen)) ||
     sessionPending ||
