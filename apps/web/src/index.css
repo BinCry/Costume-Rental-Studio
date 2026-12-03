@@ -4105,23 +4105,22 @@ small {
 .inventory-unit-table td:nth-child(7) {
   white-space: nowrap;
 }
-.inventory-unit-table th:last-child,
-.inventory-unit-table td:last-child {
+:is(.inventory-unit-table, .inventory-block-table) :is(th, td):last-child {
   position: sticky;
   right: 0;
   min-width: 112px;
   white-space: nowrap;
 }
-.inventory-unit-table th:last-child {
+:is(.inventory-unit-table, .inventory-block-table) th:last-child {
   z-index: 2;
   background: var(--surface-muted);
 }
-.inventory-unit-table td:last-child {
+:is(.inventory-unit-table, .inventory-block-table) td:last-child {
   z-index: 1;
   background: #fff;
   box-shadow: -8px 0 12px -12px rgb(23 23 23 / 45%);
 }
-.inventory-unit-table tbody tr:hover td:last-child {
+:is(.inventory-unit-table, .inventory-block-table) tbody tr:hover td:last-child {
   background: var(--surface-hover);
 }
 .inventory-unit-table tbody tr.selected {
@@ -4928,10 +4927,7 @@ small {
   }
 }
 @media (max-width: 767px) {
-  .catalog-admin-table table,
-  .catalog-admin-table tbody,
-  .catalog-admin-table tr,
-  .catalog-admin-table td {
+  :is(.catalog-admin-table, .inventory-block-table) :is(table, tbody, tr, td) {
     display: block;
     min-width: 0;
     width: 100%;
@@ -4939,14 +4935,14 @@ small {
   .crm-customer-table.catalog-admin-table table {
     min-width: 0;
   }
-  .catalog-admin-table thead {
+  :is(.catalog-admin-table, .inventory-block-table) thead {
     display: none;
   }
-  .catalog-admin-table tr {
+  :is(.catalog-admin-table, .inventory-block-table) tr {
     padding: 8px 12px;
     border-bottom: 1px solid var(--border);
   }
-  .catalog-admin-table td {
+  :is(.catalog-admin-table, .inventory-block-table) td {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -4955,10 +4951,31 @@ small {
     border: 0;
     overflow-wrap: anywhere;
   }
-  .catalog-admin-table td::before {
+  :is(.catalog-admin-table, .inventory-block-table) td[data-label]::before {
     content: attr(data-label);
     flex: 0 0 auto;
     color: var(--text-secondary);
+  }
+  .inventory-block-table td[data-label] {
+    text-align: right;
+  }
+  .inventory-block-table td:last-child {
+    position: static;
+    min-width: 0;
+    justify-content: flex-start;
+    margin-block-start: 4px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--border);
+    background: transparent;
+    box-shadow: none;
+    white-space: normal;
+  }
+  .inventory-block-table td:last-child:empty {
+    display: none;
+  }
+  .inventory-block-table .button {
+    min-height: 44px;
+    padding-inline: 10px;
   }
   .catalog-admin-table td[data-label='Chi tiết'] {
     justify-content: flex-end;
@@ -11431,7 +11448,14 @@ small {
   }
 }
 @media (min-width: 768px) and (max-width: 1199px) {
-  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+  :is(
+    .transfer-admin-table,
+    .employee-admin-table,
+    .policy-admin-table,
+    .review-admin-table,
+    .role-admin-table,
+    .crm-customer-table
+  )
     :is(th, td):last-child {
     position: sticky;
     inset-inline-end: 0;
@@ -11440,11 +11464,25 @@ small {
     box-shadow: -1px 0 var(--border);
     z-index: 1;
   }
-  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+  :is(
+    .transfer-admin-table,
+    .employee-admin-table,
+    .policy-admin-table,
+    .review-admin-table,
+    .role-admin-table,
+    .crm-customer-table
+  )
     th:last-child {
     background: var(--work-portal-accent-soft, var(--surface-muted));
   }
-  :is(.transfer-admin-table, .employee-admin-table, .policy-admin-table, .review-admin-table)
+  :is(
+    .transfer-admin-table,
+    .employee-admin-table,
+    .policy-admin-table,
+    .review-admin-table,
+    .role-admin-table,
+    .crm-customer-table
+  )
     td:last-child
     .button {
     padding-inline: 10px;

@@ -857,9 +857,9 @@ export function InventoryPage({
                       <p className="muted" role="status">
                         Đang tải lịch…
                       </p>
-                    ) : (
+                    ) : blocksResource.data?.length ? (
                       <div
-                        className="responsive-table"
+                        className="responsive-table inventory-block-table"
                         role="region"
                         aria-label="Bảng lịch xử lý"
                         aria-busy={blocksResource.loading}
@@ -876,18 +876,22 @@ export function InventoryPage({
                             </tr>
                           </thead>
                           <tbody>
-                            {(blocksResource.data ?? []).map((block) => (
+                            {blocksResource.data.map((block) => (
                               <tr key={block.id}>
-                                <td>{block.unitCode || 'Bộ trang phục'}</td>
-                                <td>
-                                  {blockTypeLabels[block.type]}
-                                  <small>{block.reason}</small>
+                                <td data-label="Barcode">{block.unitCode || 'Bộ trang phục'}</td>
+                                <td data-label="Công việc">
+                                  <div>
+                                    {blockTypeLabels[block.type]}
+                                    {block.reason && <small>{block.reason}</small>}
+                                  </div>
                                 </td>
-                                <td>
-                                  {formatVietnamDateTime(block.from)}
-                                  <small>đến {formatVietnamDateTime(block.until)}</small>
+                                <td data-label="Thời gian">
+                                  <div>
+                                    {formatVietnamDateTime(block.from)}
+                                    <small>đến {formatVietnamDateTime(block.until)}</small>
+                                  </div>
                                 </td>
-                                <td>
+                                <td data-label="Trạng thái">
                                   <StatusLabel
                                     text={blockStatusLabels[block.status]}
                                     tone={
@@ -970,11 +974,10 @@ export function InventoryPage({
                             ))}
                           </tbody>
                         </table>
-                        {!blocksResource.data?.length && (
-                          <p className="muted">Chi nhánh chưa có lịch xử lý.</p>
-                        )}
                       </div>
-                    )}
+                    ) : !blocksResource.error ? (
+                      <p className="muted">Chi nhánh chưa có lịch xử lý.</p>
+                    ) : null}
                   </Panel>
                 </details>
               </div>

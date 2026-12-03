@@ -95,40 +95,55 @@ export function ChatInbox({
               <thead>
                 <tr>
                   <th scope="col">Khách hàng</th>
-                  <th scope="col">Cập nhật</th>
-                  <th scope="col">Trạng thái</th>
+                  <th scope="col" className="chat-inbox-updated-at">
+                    Cập nhật
+                  </th>
+                  <th scope="col" className="chat-inbox-status-heading">
+                    Trạng thái
+                  </th>
                   <th scope="col">Chi tiết</th>
                 </tr>
               </thead>
               <tbody>
-                {result.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <strong>{item.customerName}</strong>
-                      {item.unread && <span className="chat-new-dot">Tin mới</span>}
-                    </td>
-                    <td>{formatVietnamDateTime(item.lastMessageAt)}</td>
-                    <td>
-                      <span
-                        className={
-                          item.awaitingReply ? 'chat-reply-state is-waiting' : 'chat-reply-state'
-                        }
-                      >
-                        {item.awaitingReply ? 'Chờ trả lời' : 'Đã trả lời'}
-                      </span>
-                    </td>
-                    <td>
-                      <Button
-                        variant="quiet"
-                        type="button"
-                        onClick={() => setSelected(item)}
-                        aria-label={`Mở cuộc trò chuyện với ${item.customerName}`}
-                      >
-                        Mở
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
+                {result.items.map((item) => {
+                  const updatedAt = formatVietnamDateTime(item.lastMessageAt);
+                  return (
+                    <tr key={item.id}>
+                      <td>
+                        <strong>{item.customerName}</strong>
+                        {item.unread && <span className="chat-new-dot">Tin mới</span>}
+                        <time
+                          className="chat-inbox-mobile-updated-at"
+                          dateTime={item.lastMessageAt}
+                        >
+                          {updatedAt}
+                        </time>
+                      </td>
+                      <td className="chat-inbox-updated-at">
+                        <time dateTime={item.lastMessageAt}>{updatedAt}</time>
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            item.awaitingReply ? 'chat-reply-state is-waiting' : 'chat-reply-state'
+                          }
+                        >
+                          {item.awaitingReply ? 'Chờ trả lời' : 'Đã trả lời'}
+                        </span>
+                      </td>
+                      <td>
+                        <Button
+                          variant="quiet"
+                          type="button"
+                          onClick={() => setSelected(item)}
+                          aria-label={`Mở cuộc trò chuyện với ${item.customerName}`}
+                        >
+                          Mở
+                        </Button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

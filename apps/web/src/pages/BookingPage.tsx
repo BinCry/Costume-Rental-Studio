@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Navigate } from '../App';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
@@ -187,6 +187,7 @@ export function BookingPage({
   const [copyIssue, setCopyIssue] = useState('');
   const [pendingRequest, setPendingRequest] = useState(hasPendingRentalOrder);
   const quoteRequestRef = useRef(0);
+  const revealQuoteResult = useRef(false);
   const submittingRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
   const costumeListRef = useRef<HTMLDivElement>(null);
@@ -226,6 +227,13 @@ export function BookingPage({
     const invalidField = panelRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     revealBookingField(invalidField ?? issueRef.current, panelRef.current);
   }, [issue]);
+  useLayoutEffect(() => {
+    if (!revealQuoteResult.current) return;
+    const result = quoteHeadingRef.current ?? quoteErrorRef.current;
+    if (!result) return;
+    revealQuoteResult.current = false;
+    revealBookingField(result, panelRef.current);
+  }, [quote, quoteIssue]);
   useEffect(() => {
     if (submittedId) successHeadingRef.current?.focus();
   }, [submittedId]);
@@ -324,6 +332,7 @@ export function BookingPage({
     });
   const invalidateQuote = () => {
     quoteRequestRef.current += 1;
+    revealQuoteResult.current = false;
     setQuote(undefined);
     setQuoteIssue('');
     setQuoteIssueCode('');
@@ -405,18 +414,14 @@ export function BookingPage({
     setIssue('');
     if (step === 0) {
       if (!quote) {
-        void loadQuote().then(() => {
-          requestAnimationFrame(() => {
-            revealBookingField(quoteHeadingRef.current ?? quoteErrorRef.current, panelRef.current);
-          });
-        });
+        loadQuoteAndReveal();
         return;
       }
       setStep(1);
       return;
     }
   };
-  const loadQuote = async (requestedPromotionCode = appliedPromotionCode) => {
+  const loadQuote = async (requestedPromotionCode = appliedPromotionCode, revealResult = false) => {
     const dates = rentalPeriodIssues(draft.pickup, draft.returnAt);
     const dateIssue = dates.pickupIssue ?? dates.returnIssue;
     if (dateIssue || !draft.pickup || !draft.returnAt) {
@@ -437,6 +442,7 @@ export function BookingPage({
         publicEstimate: apiMode && !customerAuthenticated,
       });
       if (requestId === quoteRequestRef.current) {
+        revealQuoteResult.current = revealResult;
         setQuote(result);
         setAppliedPromotionCode(result.promotionCode ?? '');
         setPromotionCode(result.promotionCode ?? '');
@@ -458,7 +464,10 @@ export function BookingPage({
             const withoutCode = await fixtureAdapter.getQuote(draft, scenario, {
               publicEstimate: apiMode && !customerAuthenticated,
             });
-            if (requestId === quoteRequestRef.current) setQuote(withoutCode);
+            if (requestId === quoteRequestRef.current) {
+              revealQuoteResult.current = revealResult;
+              setQuote(withoutCode);
+            }
           } catch {
             // Keep the rejection reason; the quote stays empty when it cannot be loaded either.
           }
@@ -468,6 +477,7 @@ export function BookingPage({
               ? (caught as { code?: unknown }).code
               : undefined;
           const code = typeof caughtCode === 'string' ? caughtCode : '';
+          revealQuoteResult.current = revealResult;
           setQuoteIssue(message);
           setQuoteIssueCode(code);
         }
@@ -477,6 +487,7 @@ export function BookingPage({
       if (requestId === quoteRequestRef.current) setBusy(false);
     }
   };
+  const loadQuoteAndReveal = () => void loadQuote(appliedPromotionCode, true);
   const submit = async (reserveOnline = false) => {
     if (submittingRef.current || submittedId) return;
     if (pendingRequest) {
@@ -1238,7 +1249,7 @@ export function BookingPage({
                               <Button
                                 variant="secondary"
                                 loading={busy}
-                                onClick={() => void loadQuote()}
+                                onClick={loadQuoteAndReveal}
                               >
                                 Thử tải lại
                               </Button>
@@ -1336,7 +1347,7 @@ export function BookingPage({
                           <h3 className="booking-subheading" ref={quoteHeadingRef} tabIndex={-1}>
                             Báo giá
                           </h3>
-                          <Button variant="quiet" onClick={() => void loadQuote()} loading={busy}>
+                          <Button variant="quiet" onClick={loadQuoteAndReveal} loading={busy}>
                             <Icon name="refresh" size={17} /> Cập nhật báo giá
                           </Button>
                         </div>

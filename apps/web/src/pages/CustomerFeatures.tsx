@@ -607,13 +607,7 @@ export function MyRentalsPage({
     };
   }, [id, reasonOrder, reasonRetry]);
   return (
-    <StateGate
-      loading={loading}
-      error={error}
-      data={data}
-      retry={retry}
-      emptyTitle="Bạn chưa có đơn thuê"
-    >
+    <StateGate loading={loading} error={error} data={data} retry={retry} allowEmpty>
       {(orders) => {
         // The authenticated API already scopes this collection to the current customer.
         // Keep the fixture filter for the offline/demo adapter, where multiple customers
@@ -622,6 +616,17 @@ export function MyRentalsPage({
         const ownOrders = realApiMode
           ? orders
           : orders.filter((order) => order.customerCode === customerCode);
+        if (!id && !ownOrders.length) {
+          return (
+            <div className="page">
+              <PageHeading title="Đơn của tôi" />
+              <EmptyState
+                title="Bạn chưa có đơn thuê"
+                action={<Button onClick={() => go('catalog')}>Xem bộ sưu tập</Button>}
+              />
+            </div>
+          );
+        }
         const visible = ownOrders.filter((order) => filter === 'Tất cả' || order.status === filter);
         const pageCount = Math.max(1, Math.ceil(visible.length / customerOrderPageSize));
         const currentPage = Math.min(listPage, pageCount);
@@ -669,9 +674,10 @@ export function MyRentalsPage({
         if (id && !selected)
           return (
             <div className="page">
-              <EmptyState title="Không tìm thấy đơn của bạn">
-                <Button onClick={() => go('myRentals')}>Về danh sách</Button>
-              </EmptyState>
+              <EmptyState
+                title="Không tìm thấy đơn của bạn"
+                action={<Button onClick={() => go('myRentals')}>Về danh sách</Button>}
+              />
             </div>
           );
         return (
@@ -936,14 +942,19 @@ export function MyRentalsPage({
                   </div>
                 ) : (
                   <EmptyState
-                    title={
-                      ownOrders.length ? 'Không có đơn ở trạng thái này' : 'Bạn chưa có đơn thuê'
+                    title="Không có đơn ở trạng thái này"
+                    action={
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setFilter('Tất cả');
+                          setListPage(1);
+                        }}
+                      >
+                        Xem tất cả đơn
+                      </Button>
                     }
-                  >
-                    {ownOrders.length
-                      ? 'Chọn trạng thái khác để xem đơn.'
-                      : 'Khám phá trang phục và gửi yêu cầu thuê đầu tiên.'}
-                  </EmptyState>
+                  />
                 )}
               </>
             )}
