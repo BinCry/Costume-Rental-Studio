@@ -52,7 +52,7 @@ export function ChatInbox({
     },
     [branchId, waiting, page],
   );
-  useChatPolling(load, 22_000, revision);
+  useChatPolling(load, revision);
 
   return (
     <div className="page chat-inbox">
@@ -71,9 +71,11 @@ export function ChatInbox({
             />
             Chờ trả lời
           </label>
-          <Button variant="secondary" type="button" onClick={refresh}>
-            Tải lại
-          </Button>
+          {issue && (
+            <Button variant="secondary" type="button" onClick={refresh}>
+              Thử lại
+            </Button>
+          )}
         </div>
         {issue ? (
           <p className="chat-send-issue" role="alert">

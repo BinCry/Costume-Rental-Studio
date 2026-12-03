@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 
+const chatPollIntervalMs = 3_000;
+
 export function useChatPolling(
   load: ((signal: AbortSignal) => Promise<void>) | undefined,
-  delay: number,
   revision = 0,
 ) {
   useEffect(() => {
@@ -18,7 +19,9 @@ export function useChatPolling(
         await load(controller.signal);
       } finally {
         running = false;
-        if (!controller.signal.aborted) timer = window.setTimeout(() => void refresh(), delay);
+        if (!controller.signal.aborted) {
+          timer = window.setTimeout(() => void refresh(), chatPollIntervalMs);
+        }
       }
     };
     const onVisible = () => void refresh();
@@ -29,5 +32,5 @@ export function useChatPolling(
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [load, delay, revision]);
+  }, [load, revision]);
 }

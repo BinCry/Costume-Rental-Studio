@@ -18,10 +18,12 @@ import {
   type ChatMessage,
   type ChatTarget,
 } from '../api/client';
+import { ImageWithFallback } from '../components/ImageWithFallback';
 import { Button } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { emptyChatDraft, readChatStorage, saveChatDraft, type ChatDraft } from './chatDraft';
 import { startsChatTimeGroup } from './chatTime';
+import { ChatCatalogPicker } from './ChatCatalogPicker';
 import { useChatPolling } from './useChatPolling';
 
 export function ChatThread({
@@ -33,6 +35,7 @@ export function ChatThread({
   onActivity,
   onLogin,
   orderLink,
+  catalogLink,
 }: {
   initialConversation?: ChatConversation;
   target?: ChatTarget;
@@ -42,6 +45,7 @@ export function ChatThread({
   onActivity: () => void;
   onLogin?: (draft: ChatDraft) => void;
   orderLink?: (orderCode: string) => ReactNode;
+  catalogLink?: (modelId: string) => ReactNode;
 }) {
   const [conversationId, setConversationId] = useState(initialConversation?.id);
   const [conversation, setConversation] = useState(initialConversation);
@@ -52,6 +56,7 @@ export function ChatThread({
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [sending, setSending] = useState(false);
+  const [pickingCatalog, setPickingCatalog] = useState(false);
   const [loadIssue, setLoadIssue] = useState('');
   const [sendIssue, setSendIssue] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -61,10 +66,13 @@ export function ChatThread({
   const newest = useRef(0);
   const lastRead = useRef(0);
   const sendingRef = useRef(false);
+  const catalogAttempt = useRef<{ catalogModelId: string; clientMessageId: string } | null>(null);
   const previousScrollHeight = useRef<number | null>(null);
   const inputId = useId();
+  const catalogPickerId = useId();
   const canSend = conversation?.canSend ?? initialCanSend;
   const readOnly = !canSend && !loadIssue;
+  const canShareCatalog = side === 'STAFF' && canSend && Boolean(conversationId);
   const timeLabels = useMemo(
     () =>
       messages.map((message, index) =>
@@ -102,7 +110,7 @@ export function ChatThread({
     },
     [conversationId],
   );
-  useChatPolling(conversationId ? load : undefined, 12_000, retry);
+  useChatPolling(conversationId ? load : undefined, retry);
 
   const readVisibleMessages = useCallback(() => {
     const through = messages.at(-1)?.sequence ?? 0;
@@ -154,6 +162,40 @@ export function ChatThread({
     }
   };
 
+  function refreshAfterSend(id: string) {
+    setConversationId(id);
+    pinned.current = true;
+    setRetry((current) => current + 1);
+    onActivity();
+  }
+
+  async function shareModel(catalogModelId: string) {
+    if (!conversationId || !canShareCatalog || loadIssue || sendingRef.current) return;
+    const attempt =
+      catalogAttempt.current?.catalogModelId === catalogModelId
+        ? catalogAttempt.current
+        : { catalogModelId, clientMessageId: crypto.randomUUID() };
+    catalogAttempt.current = attempt;
+    sendingRef.current = true;
+    setSending(true);
+    setSendIssue('');
+    try {
+      const { conversationId: id } = await sendChatMessage({ conversationId }, attempt);
+      catalogAttempt.current = null;
+      setPickingCatalog(false);
+      refreshAfterSend(id);
+    } catch (error) {
+      setSendIssue(
+        error instanceof ApiClientError && error.code === 'CHAT_CATALOG_NOT_AVAILABLE'
+          ? 'Mẫu này đã ngừng hiển thị. Hãy chọn mẫu khác.'
+          : 'Chưa gửi được mẫu. Hãy thử lại.',
+      );
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = draft.text.trim();
@@ -171,10 +213,7 @@ export function ChatThread({
       if (readChatStorage<ChatDraft>(draftKey)?.clientMessageId === attempt.clientMessageId)
         saveChatDraft(draftKey, emptyChatDraft);
       setDraft(emptyChatDraft);
-      setConversationId(result.conversationId);
-      pinned.current = true;
-      setRetry((current) => current + 1);
-      onActivity();
+      refreshAfterSend(result.conversationId);
     } catch (error) {
       if (error instanceof ApiClientError && error.status === 401 && onLogin) {
         try {
@@ -254,7 +293,25 @@ export function ChatThread({
                       : `Đơn ${message.order.orderCode}`}
                   </div>
                 )}
-                <p>{message.text}</p>
+                {message.catalogItem ? (
+                  <div className="chat-catalog-card">
+                    {message.catalogItem.imageUrl && (
+                      <div className="chat-catalog-image">
+                        <ImageWithFallback src={message.catalogItem.imageUrl} alt="" compact />
+                      </div>
+                    )}
+                    <div>
+                      <strong>{message.catalogItem.name}</strong>
+                      {message.catalogItem.published ? (
+                        catalogLink?.(message.catalogItem.id)
+                      ) : (
+                        <span>Mẫu đã ngừng hiển thị</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p>{message.text}</p>
+                )}
               </article>
             </Fragment>
           );
@@ -272,6 +329,9 @@ export function ChatThread({
           </div>
         )}
       </div>
+      {pickingCatalog && canShareCatalog && !loadIssue && (
+        <ChatCatalogPicker id={catalogPickerId} sending={sending} onSend={shareModel} />
+      )}
       {readOnly ? (
         <p className="chat-read-only">
           {conversation?.branch.status === 'INACTIVE' || !initialConversation
@@ -279,11 +339,30 @@ export function ChatThread({
             : 'Tài khoản này chỉ có quyền xem tin nhắn.'}
         </p>
       ) : (
-        <form className="chat-compose" onSubmit={(event) => void submit(event)}>
+        <form
+          className={canShareCatalog ? 'chat-compose chat-compose--staff' : 'chat-compose'}
+          onSubmit={(event) => void submit(event)}
+        >
           {sendIssue && (
             <p className="chat-send-issue" role="alert">
               {sendIssue}
             </p>
+          )}
+          {canShareCatalog && (
+            <Button
+              type="button"
+              variant="secondary"
+              aria-label={pickingCatalog ? 'Đóng chọn mẫu' : 'Chọn mẫu gửi cho khách'}
+              aria-expanded={pickingCatalog}
+              aria-controls={pickingCatalog ? catalogPickerId : undefined}
+              disabled={sending || !!loadIssue}
+              onClick={() => {
+                setPickingCatalog(!pickingCatalog);
+                setSendIssue('');
+              }}
+            >
+              {pickingCatalog ? 'Đóng' : '+ Mẫu'}
+            </Button>
           )}
           <label htmlFor={inputId} className="sr-only">
             Tin nhắn

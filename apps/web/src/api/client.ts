@@ -4040,6 +4040,12 @@ export interface ChatMessage {
   text: string;
   createdAt: string;
   order: { orderCode: string } | null;
+  catalogItem: {
+    id: string;
+    name: string;
+    imageUrl: string | null;
+    published: boolean;
+  } | null;
 }
 interface ChatBranch {
   id: string;
@@ -4104,7 +4110,7 @@ export function listChatMessages(
 }
 export function sendChatMessage(
   target: { conversationId: string } | ChatTarget,
-  message: { text: string; clientMessageId: string },
+  message: { clientMessageId: string } & ({ text: string } | { catalogModelId: string }),
 ) {
   return request<{ conversationId: string; message: ChatMessage }>(
     'conversationId' in target

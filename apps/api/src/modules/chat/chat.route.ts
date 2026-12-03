@@ -12,7 +12,7 @@ const targetSchema = z.union([
   z.strictObject({ branchId: z.uuid() }),
   z.strictObject({ orderCode: z.string().trim().min(1).max(100) }),
 ]);
-const messageSchema = z.object({
+const textMessageSchema = z.strictObject({
   text: z
     .string()
     .trim()
@@ -21,7 +21,12 @@ const messageSchema = z.object({
     .refine((text) => !text.includes(String.fromCharCode(0))),
   clientMessageId: z.uuid(),
 });
-const firstMessageSchema = messageSchema.extend({ target: targetSchema });
+const catalogMessageSchema = z.strictObject({
+  catalogModelId: z.uuid(),
+  clientMessageId: z.uuid(),
+});
+const messageSchema = z.union([textMessageSchema, catalogMessageSchema]);
+const firstMessageSchema = textMessageSchema.extend({ target: targetSchema });
 const idSchema = z.object({ id: z.uuid() });
 const sequenceSchema = z.coerce.number().int().min(1).max(2147483647);
 const messageQuerySchema = z

@@ -549,6 +549,7 @@ model CostumeModel {
   accessories      CostumeModelAccessory[]
   variants         CostumeVariant[]
   media            CostumeMedia[]
+  sharedMessages   ChatMessage[]
 
   @@index([categoryId, status])
   @@map("costume_models")
@@ -903,6 +904,7 @@ model ChatMessage {
   conversationId  String           @map("conversation_id") @db.Uuid
   senderUserId    String           @map("sender_user_id") @db.Uuid
   orderId         String?          @map("order_id") @db.Uuid
+  catalogModelId  String?          @map("catalog_model_id") @db.Uuid
   clientMessageId String           @map("client_message_id") @db.Uuid
   senderRole      ChatSenderRole   @map("sender_role")
   sequence        Int
@@ -911,11 +913,13 @@ model ChatMessage {
   conversation    ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender          User             @relation(fields: [senderUserId], references: [id], onDelete: Restrict)
   order           RentalOrder?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  catalogModel    CostumeModel?    @relation(fields: [catalogModelId], references: [id], onDelete: SetNull)
 
   @@unique([conversationId, sequence])
   @@unique([conversationId, senderUserId, clientMessageId])
   @@index([senderUserId])
   @@index([orderId])
+  @@index([catalogModelId])
   @@map("chat_messages")
 }
 

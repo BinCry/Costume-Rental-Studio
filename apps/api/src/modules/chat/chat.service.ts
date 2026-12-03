@@ -1,5 +1,6 @@
 import { AppError } from '../../common/errors/app-error.js';
 import { pageResult, pagination, type ListQuery } from '../../common/http/query.js';
+import { publicObjectUrl } from '../../common/storage/s3.js';
 import { prisma } from '../../database/prisma.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import {
@@ -11,10 +12,11 @@ import {
 import { lockActiveBranch } from '../branches/branch.service.js';
 
 export type ChatTarget = { branchId: string } | { orderCode: string };
-export interface MessageInput {
+interface TextMessageInput {
   text: string;
   clientMessageId: string;
 }
+type MessageInput = TextMessageInput | { catalogModelId: string; clientMessageId: string };
 
 const branchSelect = {
   id: true,
@@ -28,8 +30,53 @@ const messageSelect = {
   sequence: true,
   text: true,
   createdAt: true,
+  catalogModelId: true,
   order: { select: { orderCode: true } },
 } satisfies Prisma.ChatMessageSelect;
+
+const shareableModel = {
+  status: 'ACTIVE',
+  category: { status: 'ACTIVE' },
+  variants: { some: { status: 'ACTIVE' } },
+} satisfies Prisma.CostumeModelWhereInput;
+
+const coverPhoto = {
+  take: 1,
+  orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+  select: { objectKey: true },
+} satisfies Prisma.CostumeMediaFindManyArgs;
+
+const chatModelSelect = {
+  id: true,
+  name: true,
+  media: coverPhoto,
+  variants: {
+    where: { status: 'ACTIVE', media: { some: {} } },
+    orderBy: { variantCode: 'asc' },
+    take: 1,
+    select: { media: coverPhoto },
+  },
+} satisfies Prisma.CostumeModelSelect;
+
+type ChatModel = Prisma.CostumeModelGetPayload<{ select: typeof chatModelSelect }>;
+
+function messageView(
+  { catalogModelId, ...message }: Prisma.ChatMessageGetPayload<{ select: typeof messageSelect }>,
+  model?: ChatModel,
+) {
+  const cover = model?.media[0] ?? model?.variants[0]?.media[0];
+  return {
+    ...message,
+    catalogItem: catalogModelId
+      ? {
+          id: catalogModelId,
+          name: model?.name ?? message.text,
+          imageUrl: cover ? (publicObjectUrl(cover.objectKey) ?? null) : null,
+          published: Boolean(model),
+        }
+      : null,
+  };
+}
 
 function conversationSelect(userId: string) {
   return {
@@ -214,9 +261,21 @@ export async function listMessages(
   });
   const hasMore = messages.length > messagePageSize;
   if (hasMore) messages.pop();
+  const modelIds = [
+    ...new Set(messages.flatMap(({ catalogModelId }) => (catalogModelId ? [catalogModelId] : []))),
+  ];
+  const models = modelIds.length
+    ? await prisma.costumeModel.findMany({
+        where: { ...shareableModel, id: { in: modelIds } },
+        select: chatModelSelect,
+      })
+    : [];
+  const modelsById = new Map(models.map((model) => [model.id, model]));
   return {
     conversation: conversationView(actor, conversation),
-    messages: forward ? messages : messages.reverse(),
+    messages: (forward ? messages : messages.reverse()).map((message) =>
+      messageView(message, modelsById.get(message.catalogModelId ?? '')),
+    ),
     hasMore,
   };
 }
@@ -229,6 +288,9 @@ async function storeMessage(
   input: MessageInput,
   orderId?: string | null,
 ) {
+  const catalogModelId = 'catalogModelId' in input ? input.catalogModelId : null;
+  if (catalogModelId && senderRole !== 'STAFF')
+    throw new AppError(403, 'CHAT_CATALOG_FORBIDDEN', 'Chỉ nhân viên mới có thể gửi thẻ mẫu.');
   const duplicate = await tx.chatMessage.findUnique({
     where: {
       conversationId_senderUserId_clientMessageId: {
@@ -239,11 +301,27 @@ async function storeMessage(
     },
     select: messageSelect,
   });
+  const model = catalogModelId
+    ? await tx.costumeModel.findFirst({
+        where: { ...shareableModel, id: catalogModelId },
+        select: chatModelSelect,
+      })
+    : null;
   if (duplicate) {
-    if (input.text !== duplicate.text)
+    if (
+      duplicate.catalogModelId !== catalogModelId ||
+      ('text' in input && input.text !== duplicate.text)
+    )
       throw new AppError(409, 'CHAT_MESSAGE_CONFLICT', 'Mã tin nhắn đã được sử dụng.');
-    return { conversationId, message: duplicate };
+    return { conversationId, message: messageView(duplicate, model ?? undefined) };
   }
+  const text = 'text' in input ? input.text : model?.name;
+  if (text === undefined)
+    throw new AppError(
+      404,
+      'CHAT_CATALOG_NOT_AVAILABLE',
+      'Mẫu này không còn hiển thị trong bộ sưu tập.',
+    );
 
   // The branch lock serializes sends and prevents branch deactivation during the write.
   const counter = await tx.chatConversation.update({
@@ -257,9 +335,11 @@ async function storeMessage(
       senderUserId: actor.id,
       senderRole,
       orderId,
+      catalogModelId,
       sequence: counter.lastSequence,
       createdAt: new Date(),
-      ...input,
+      text,
+      clientMessageId: input.clientMessageId,
     },
     select: messageSelect,
   });
@@ -273,13 +353,13 @@ async function storeMessage(
       awaitingReply: fromCustomer,
     },
   });
-  return { conversationId, message };
+  return { conversationId, message: messageView(message, model ?? undefined) };
 }
 
 export async function startConversation(
   actor: AuthenticatedActor,
   target: ChatTarget,
-  input: MessageInput,
+  input: TextMessageInput,
 ) {
   return prisma.$transaction(async (tx) => {
     const context = await customerContext(tx, actor, target);

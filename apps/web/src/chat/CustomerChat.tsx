@@ -15,7 +15,7 @@ import {
   type ChatContext,
   type ChatTarget,
 } from '../api/client';
-import type { Navigate } from '../app/routes';
+import { pathFor, type Navigate } from '../app/routes';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { BranchDirectoryContext } from '../components/useBranchOptions';
 import { Button, Icon } from '../components/ui';
@@ -170,7 +170,7 @@ export function CustomerChat({
       // A later refresh will recover the unread badge.
     }
   }, []);
-  useChatPolling(customerId ? refreshUnread : undefined, 40_000, unreadRevision);
+  useChatPolling(customerId ? refreshUnread : undefined, unreadRevision);
   const onActivity = useCallback(() => setUnreadRevision((current) => current + 1), []);
 
   useEffect(() => {
@@ -463,6 +463,25 @@ export function CustomerChat({
                   initialCanSend={linkedBranch?.status !== 'INACTIVE'}
                   onActivity={onActivity}
                   onLogin={signIn}
+                  catalogLink={(modelId) => {
+                    const params = {
+                      id: modelId,
+                      ...(linkedBranch?.status === 'ACTIVE' ? { branch: linkedBranch.name } : {}),
+                    };
+                    return (
+                      <a
+                        href={pathFor('detail', params)}
+                        onClick={(event) => {
+                          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)
+                            return;
+                          event.preventDefault();
+                          go('detail', params);
+                        }}
+                      >
+                        Xem mẫu
+                      </a>
+                    );
+                  }}
                 />
               ) : (
                 <p className="chat-empty">

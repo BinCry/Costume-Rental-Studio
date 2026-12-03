@@ -111,6 +111,7 @@
 }
 
 .chat-branch-controls select,
+.chat-catalog-options select,
 .chat-compose textarea {
   width: 100%;
   min-width: 0;
@@ -237,6 +238,82 @@
   text-decoration: underline;
 }
 
+.chat-catalog-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-block-start: 4px;
+  overflow-wrap: anywhere;
+}
+
+.chat-catalog-card strong,
+.chat-catalog-card a,
+.chat-catalog-card span {
+  display: block;
+}
+
+.chat-catalog-card a,
+.chat-catalog-card span {
+  margin-block-start: 3px;
+  font-size: 12px;
+}
+
+.chat-catalog-card a {
+  color: var(--brand-primary-hover);
+  text-decoration: underline;
+}
+
+.chat-catalog-image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+
+.chat-catalog-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-catalog-image .product-image-fallback {
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+}
+
+.chat-catalog-image .product-image-fallback span {
+  display: none;
+}
+
+.chat-catalog-picker {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.chat-catalog-picker p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.chat-catalog-options {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-catalog-options .button {
+  flex: none;
+  white-space: nowrap;
+  padding-inline: 10px;
+}
+
 .chat-compose {
   display: grid;
   flex: 0 0 auto;
@@ -245,6 +322,10 @@
   padding: 8px 12px;
   border-top: 1px solid var(--border);
   background: var(--surface);
+}
+
+.chat-compose--staff {
+  grid-template-columns: auto minmax(0, 1fr) auto;
 }
 
 .chat-compose textarea {
