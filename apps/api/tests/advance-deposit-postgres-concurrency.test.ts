@@ -20,7 +20,7 @@ if (process.env.RUN_DATABASE_TESTS === '1' && !databaseTestUrl)
   throw new Error('DATABASE_TEST_URL is required for PostgreSQL tests');
 if (databaseTestUrl) process.env.DATABASE_URL = databaseTestUrl;
 
-describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', () => {
+describe.skipIf(!databaseTestUrl)('Rental payments with PostgreSQL', () => {
   let prisma: typeof testPrisma;
   let rentals: typeof rentalService;
   let payments: typeof paymentService;
@@ -32,6 +32,9 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
   let variantId: string;
   let unitId: string;
   let createdPolicyId: string | undefined;
+  let policyVersionId: string;
+  let pickupStaff: AuthenticatedActor | undefined;
+  const pickupUnitIds: string[] = [];
 
   beforeAll(async () => {
     ({ prisma } = await import('../src/database/prisma.js'));
@@ -93,6 +96,7 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
         })
       ).id;
     }
+    policyVersionId = policy?.id ?? createdPolicyId!;
     for (const number of [1, 2]) {
       const user = await prisma.user.create({
         data: {
@@ -148,6 +152,8 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
     });
     await prisma.payment.deleteMany({ where: { order: { pickupBranchId: branchId } } });
     await prisma.rentalOrder.deleteMany({ where: { pickupBranchId: branchId } });
+    if (pickupStaff) await prisma.user.delete({ where: { id: pickupStaff.id } });
+    await prisma.costumeUnit.deleteMany({ where: { id: { in: pickupUnitIds } } });
     if (unitId) await prisma.costumeUnit.delete({ where: { id: unitId } });
     if (variantId) await prisma.costumeVariant.delete({ where: { id: variantId } });
     if (modelId) await prisma.costumeModel.delete({ where: { id: modelId } });
@@ -195,6 +201,99 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
       amountVnd,
       idempotencyKey: `booking-deposit:${id}`,
     });
+  }
+
+  async function pickupFixture(advanceDeposit = 0n) {
+    const customer = customers[0]!;
+    if (!pickupStaff) {
+      const employee = await prisma.user.create({
+        data: {
+          displayName: 'QR test cashier',
+          email: `qr-${marker}@example.test`,
+          status: 'ACTIVE',
+        },
+      });
+      await prisma.employee.create({
+        data: {
+          userId: employee.id,
+          employeeCode: `QR-${marker}`,
+          joinedAt: new Date(),
+          createdBy: customer.id,
+        },
+      });
+      pickupStaff = {
+        id: employee.id,
+        status: 'ACTIVE',
+        employee: { employmentStatus: 'ACTIVE' },
+        roleAssignments: [
+          {
+            branchId,
+            branch: { status: 'ACTIVE' },
+            role: {
+              isActive: true,
+              roleCode: 'SALES_STAFF',
+              rolePermissions: [
+                { permission: { module: 'payments', action: 'collect', scope: 'BRANCH' } },
+                { permission: { module: 'payments', action: 'read', scope: 'BRANCH' } },
+                { permission: { module: 'rentals', action: 'handover', scope: 'BRANCH' } },
+              ],
+            },
+          },
+        ],
+      } as AuthenticatedActor;
+    }
+    const unit = await prisma.costumeUnit.create({
+      data: {
+        unitCode: `QR-${randomUUID()}`,
+        variantId,
+        currentBranchId: branchId,
+        conditionGrade: 'GOOD',
+        operationalStatus: 'READY',
+      },
+    });
+    pickupUnitIds.push(unit.id);
+    const start = new Date(Date.now() - 60_000);
+    const end = new Date(Date.now() + 3_600_000);
+    const order = await prisma.rentalOrder.create({
+      data: {
+        orderCode: `QR-${randomUUID()}`,
+        customerUserId: customer.id,
+        pickupBranchId: branchId,
+        policyVersionId,
+        createdBy: pickupStaff.id,
+        status: 'READY_FOR_PICKUP',
+        channel: 'COUNTER',
+        plannedStartAt: start,
+        plannedDueAt: end,
+        items: {
+          create: {
+            variantId,
+            unitId: unit.id,
+            occupiedFrom: start,
+            occupiedUntil: end,
+            allocationStatus: 'CONFIRMED',
+            billableDays: 1,
+            unitDailyPriceVnd: 400_000n,
+            unitDepositVnd: 800_000n,
+          },
+        },
+        ...(advanceDeposit > 0n && {
+          payments: {
+            create: {
+              purpose: 'DEPOSIT',
+              method: 'PAYMENT_GATEWAY',
+              amountVnd: advanceDeposit,
+              status: 'SUCCEEDED',
+              provider: 'PAYOS',
+              providerPaymentId: `fixture-prepaid-${randomUUID()}`,
+              paidAt: new Date(),
+              idempotencyKey: `advance-${randomUUID()}`,
+            },
+          },
+        }),
+      },
+    });
+    return { order, staff: pickupStaff, customer };
   }
 
   it('holds the last unit once, reuses checkout and credits the advance deposit', async () => {
@@ -359,5 +458,117 @@ describe.skipIf(!databaseTestUrl)('Advance booking deposits with PostgreSQL', ()
       items: [{ unitId, allocationStatus: 'CONFIRMED' }],
     });
     expect(gateway.createPayosCheckout).not.toHaveBeenCalled();
+  });
+
+  it('uses one QR for both balances, credits the advance deposit, and settles only after exact provider confirmation', async () => {
+    const { order, staff, customer } = await pickupFixture(200_000n);
+    await expect(
+      payments.createPickupCheckout(customer, order.id, order.version),
+    ).rejects.toMatchObject({
+      code: 'EMPLOYEE_REQUIRED',
+    });
+    const [first, second] = await Promise.all([
+      payments.createPickupCheckout(staff, order.id, order.version),
+      payments.createPickupCheckout(staff, order.id, order.version),
+    ]);
+    const checkoutId = first.pickupCheckout!.id;
+    expect(second.pickupCheckout?.id).toBe(checkoutId);
+    expect(first.pickupCheckout).toMatchObject({
+      amountVnd: 1_000_000n,
+      status: 'PENDING',
+      qrCode: 'test-qr',
+    });
+    expect(await payments.getSettlement(customer, order.id)).toMatchObject({
+      pickupCheckout: null,
+    });
+    const providerCodes = new Set(
+      gateway.createPayosCheckout.mock.calls.map(([request]) => request.orderCode),
+    );
+    expect(providerCodes.size).toBe(1);
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: checkoutId } });
+    const provider = {
+      paymentLinkId: payment.providerPaymentId,
+      orderCode: Number(payment.providerOrderCode),
+      amountVnd: 1_000_000,
+    };
+    gateway.findPayosCheckout.mockResolvedValue({
+      ...provider,
+      status: 'PENDING',
+      amountPaidVnd: 100_000,
+    });
+    const underpaid = await payments.reconcilePickupCheckout(staff, order.id, {
+      checkoutId,
+      action: 'CANCEL',
+    });
+    expect(underpaid).toMatchObject({ canPickup: false, pendingPickupCollection: true });
+    expect(underpaid.pickupCheckout?.issue).toContain('chưa khớp');
+    expect(gateway.cancelPayosCheckout).not.toHaveBeenCalled();
+    await expect(
+      rentals.pickupOrder(staff, order.id, { expectedVersion: order.version, items: [] }),
+    ).rejects.toMatchObject({ code: 'PAYMENT_REQUIRED' });
+
+    gateway.getPayosCheckout.mockResolvedValue({
+      ...provider,
+      status: 'PAID',
+      amountPaidVnd: 1_000_000,
+    });
+    gateway.verifyPayosWebhook.mockResolvedValue({
+      ...provider,
+      amount: 900_000,
+      code: '00',
+      currency: 'VND',
+      reference: 'remaining-pickup-payment',
+    });
+    expect(await payments.handlePayosWebhook({})).toMatchObject({
+      processed: true,
+      status: 'PROCESSED',
+    });
+    expect(await payments.handlePayosWebhook({})).toMatchObject({
+      processed: false,
+      reason: 'duplicate',
+    });
+    expect(await payments.getSettlement(staff, order.id)).toMatchObject({
+      canPickup: true,
+      pendingPickupCollection: false,
+      rental: { paidVnd: 400_000n },
+      deposit: { paidVnd: 800_000n },
+      pickupCheckout: { status: 'SUCCEEDED' },
+    });
+    expect(await prisma.payment.count({ where: { orderId: order.id, status: 'SUCCEEDED' } })).toBe(
+      3,
+    );
+  });
+
+  it('closes both unpaid balances after the provider cancels, so cash can be accepted', async () => {
+    const { order, staff } = await pickupFixture();
+    const created = await payments.createPickupCheckout(staff, order.id, order.version);
+    const checkoutId = created.pickupCheckout!.id;
+    const payment = await prisma.payment.findUniqueOrThrow({ where: { id: checkoutId } });
+    const provider = {
+      paymentLinkId: payment.providerPaymentId,
+      orderCode: Number(payment.providerOrderCode),
+      amountVnd: 1_200_000,
+      amountPaidVnd: 0,
+    };
+    gateway.findPayosCheckout.mockResolvedValue({ ...provider, status: 'PENDING' });
+    gateway.cancelPayosCheckout.mockResolvedValue({ ...provider, status: 'CANCELLED' });
+    const cancelled = await payments.reconcilePickupCheckout(staff, order.id, {
+      checkoutId,
+      action: 'CANCEL',
+    });
+    expect(cancelled).toMatchObject({
+      pendingPickupCollection: false,
+      canPickup: false,
+      pickupCheckout: { status: 'CANCELLED' },
+    });
+    expect(await prisma.payment.count({ where: { orderId: order.id, status: 'CANCELLED' } })).toBe(
+      2,
+    );
+    const cash = await payments.createCashPayment(staff, order.id, {
+      purpose: 'RENTAL',
+      amountVnd: 400_000n,
+      idempotencyKey: `cash-qr-${order.id}`,
+    });
+    expect(cash).toMatchObject({ status: 'SUCCEEDED', method: 'CASH' });
   });
 });

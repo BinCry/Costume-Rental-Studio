@@ -1068,6 +1068,7 @@ model Payment {
   method               PaymentMethod
   amountVnd            BigInt                 @map("amount_vnd")
   status               PaymentStatus          @default(PENDING)
+  pickupCheckoutId     String?                @map("pickup_checkout_id") @db.Uuid
   provider             String?                @db.VarChar(100)
   providerPaymentId    String?                @map("provider_payment_id") @db.VarChar(255)
   providerOrderCode    BigInt?                @map("provider_order_code")
@@ -1084,11 +1085,14 @@ model Payment {
   updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
   order                RentalOrder            @relation(fields: [orderId], references: [id], onDelete: Restrict)
   recorder             Employee?              @relation(fields: [recordedBy], references: [userId], onDelete: Restrict)
+  pickupCheckout       Payment?               @relation("PickupCheckoutAllocations", fields: [pickupCheckoutId], references: [id], onDelete: Restrict)
+  pickupAllocations    Payment[]              @relation("PickupCheckoutAllocations")
   refunds              Refund[]
   webhookEvents        ProviderWebhookEvent[]
 
   @@unique([provider, providerPaymentId])
   @@unique([provider, providerOrderCode])
+  @@unique([pickupCheckoutId, purpose])
   @@index([orderId, status])
   @@map("payments")
 }

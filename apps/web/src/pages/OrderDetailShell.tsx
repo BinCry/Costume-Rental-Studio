@@ -27,11 +27,13 @@ import {
   listOrderRefunds,
   createDepositRefund,
   completeDepositRefund,
+  createPickupQrCheckout,
   hasAccessToken,
   listOrderPayments,
   pickupOrder as pickupApiOrder,
   recordBankTransferPayment,
   recordCashPayment,
+  reconcilePickupQrCheckout,
   returnOrder as returnApiOrder,
   validatePickupOrder,
   type SettlementSnapshot,
@@ -41,6 +43,7 @@ import {
   type RefundConfirmation,
   uploadRentalEvidence,
 } from '../api/client';
+import { PickupQrPayment, type PickupQrAction } from './PickupQrPayment';
 
 function parseVndAmount(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -1121,11 +1124,16 @@ export function OrderDetailShell({
   const [returnAccessories, setReturnAccessories] = useState<
     Record<string, { quantityReturned: string; conditionIn: string }>
   >({});
-  const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | null>(null);
   const [rentPreview, setRentPreview] = useState(false);
   const [depositPreview, setDepositPreview] = useState(false);
   const [note, setNote] = useState('');
-  const [transactionReferences, setTransactionReferences] = useState({ rental: '', deposit: '' });
+  const [pickupAction, setPickupAction] = useState<{
+    orderId: string;
+    busy?: PickupQrAction;
+    issue?: string;
+  }>();
+  const pickupActionInFlight = useRef<string | null>(null);
   const [evidenceFiles, setEvidenceFiles] = useState<Record<string, File[]>>({});
   const evidenceCache = useRef(
     new Map<
@@ -1333,35 +1341,46 @@ export function OrderDetailShell({
           (parseVndAmount(backendSettlement?.deposit.paidVnd) ?? 0),
       ))
     : (deposit?.amount ?? 0);
-  const pendingRental = (order?.apiPayments ?? []).some(
-    (payment) => payment.purpose === 'RENTAL' && ['PENDING', 'PROCESSING'].includes(payment.status),
-  );
-  const pendingDeposit = (order?.apiPayments ?? []).some(
-    (payment) =>
-      payment.purpose === 'DEPOSIT' && ['PENDING', 'PROCESSING'].includes(payment.status),
-  );
-  const pendingCollection = pendingRental || pendingDeposit;
-  const handoverPaymentReady =
+  const pickupCheckout = mode === 'handover' ? backendSettlement?.pickupCheckout : undefined;
+  const pickupPending = pickupCheckout?.status === 'PENDING';
+  const currentPickupAction = pickupAction?.orderId === activeOrderId ? pickupAction : undefined;
+  const pickupBusy = currentPickupAction?.busy;
+  const pendingCollection =
+    backendSettlement?.pendingPickupCollection ??
+    (order?.apiPayments ?? []).some(
+      (payment) =>
+        ['RENTAL', 'DEPOSIT'].includes(payment.purpose) &&
+        ['PENDING', 'PROCESSING'].includes(payment.status),
+    );
+  const validHandoverBalance =
     !realApiMode ||
     (!tooEarlyForPickup &&
       !pickupPeriodEnded &&
       canReadPayments &&
       settlementAmountsValid &&
       !settlementLoading &&
-      !settlementError &&
-      !pendingCollection);
+      !settlementError);
+  const handoverPaymentReady = validHandoverBalance && !pendingCollection && !pickupBusy;
+  const paymentConfirmed = backendSettlement?.canPickup === true && !pendingCollection;
   const cashChecksComplete =
     (rentalRemaining <= 0 || rentPreview) && (depositRemaining <= 0 || depositPreview);
-  const sameBankReferenceForBoth =
-    rentalRemaining > 0 &&
-    depositRemaining > 0 &&
-    !!transactionReferences.rental.trim() &&
-    transactionReferences.rental.trim().toLocaleUpperCase() ===
-      transactionReferences.deposit.trim().toLocaleUpperCase();
-  const bankReferencesComplete =
-    (rentalRemaining <= 0 || !!transactionReferences.rental.trim()) &&
-    (depositRemaining <= 0 || !!transactionReferences.deposit.trim()) &&
-    !sameBankReferenceForBoth;
+  const handoverMoney =
+    mode === 'handover' && settlementAmountsValid && backendSettlement
+      ? order?.money.map<Order['money'][number]>((line) => {
+          const balance =
+            line.label === 'Tiền thuê'
+              ? backendSettlement.rental
+              : line.label === 'Tiền cọc'
+                ? backendSettlement.deposit
+                : undefined;
+          if (!balance) return line;
+          const remaining = line.label === 'Tiền thuê' ? rentalRemaining : depositRemaining;
+          const paid = Number(balance.paidVnd);
+          if (remaining <= 0) return { ...line, status: 'Đã thu đủ', tone: 'success' };
+          if (paid > 0) return { ...line, status: 'Đã thu một phần', tone: 'info' };
+          return pendingCollection ? { ...line, status: 'Chờ thanh toán', tone: 'warning' } : line;
+        })
+      : undefined;
   const snapshotConditionMismatch =
     mode === 'return' &&
     !!settlement &&
@@ -1407,6 +1426,29 @@ export function OrderDetailShell({
       active = false;
     };
   }, [activeOrderId, settlementRequestEnabled]);
+  useEffect(() => {
+    if (!activeOrderId || !pickupPending || pickupBusy) return;
+    let active = true;
+    let timer: number | undefined;
+    const check = async () => {
+      if (!document.hidden) {
+        try {
+          const snapshot = await getOrderSettlement(activeOrderId);
+          if (!active) return;
+          setSettlementResource({ orderId: activeOrderId, status: 'success', snapshot });
+          if (snapshot.pickupCheckout?.status !== 'PENDING') return;
+        } catch {
+          // Keep the last known status and retry without interrupting the cashier.
+        }
+      }
+      if (active) timer = window.setTimeout(() => void check(), 3_000);
+    };
+    timer = window.setTimeout(() => void check(), 3_000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [activeOrderId, pickupPending, pickupBusy]);
   const onOrderChange = (id: string) => {
     setOrderId(id);
     setBarcode('');
@@ -1422,7 +1464,7 @@ export function OrderDetailShell({
     setRentPreview(false);
     setDepositPreview(false);
     setNote('');
-    setTransactionReferences({ rental: '', deposit: '' });
+    setPickupAction(undefined);
     setEvidenceFiles({});
     setOperationIssue('');
     setOperationIssueCode('');
@@ -1491,9 +1533,61 @@ export function OrderDetailShell({
   const restricted =
     ['permission', 'version', 'cancelled', 'conflict', 'unitBlocked'].includes(scenario) ||
     (mode === 'return' && scenario === 'refundFailed' && order?.id === 'RT-1033');
-  const effectiveMethod = scenario === 'bankPending' ? 'BANK_TRANSFER' : method;
+  const effectiveMethod =
+    scenario === 'bankPending' || pickupPending
+      ? 'BANK_TRANSFER'
+      : (method ?? (pickupCheckout?.status === 'SUCCEEDED' ? 'BANK_TRANSFER' : 'CASH'));
   const allScanned =
     !!order && order.items.every((item) => !!item.unitCode && matchedCodes.includes(item.unitCode));
+  const canCreatePickupQr =
+    validHandoverBalance &&
+    canCollectPayments &&
+    (!pendingCollection || pickupPending) &&
+    allScanned &&
+    allChecked &&
+    allEvidenceSelected &&
+    !restricted;
+  const runPickupQrAction = async (action: PickupQrAction) => {
+    if (
+      !order ||
+      !canCollectPayments ||
+      !canReadPayments ||
+      pickupActionInFlight.current === order.id ||
+      (action === 'CREATE' ? !canCreatePickupQr : !pickupPending)
+    )
+      return;
+    const targetOrderId = order.id;
+    pickupActionInFlight.current = targetOrderId;
+    setPickupAction({ orderId: targetOrderId, busy: action });
+    let issue: string | undefined;
+    const applySnapshot = (snapshot: SettlementSnapshot) => {
+      setSettlementResource((current) =>
+        current?.orderId === targetOrderId
+          ? { orderId: targetOrderId, status: 'success', snapshot }
+          : current,
+      );
+    };
+    try {
+      applySnapshot(
+        await (action === 'CREATE'
+          ? createPickupQrCheckout(targetOrderId, order.version)
+          : reconcilePickupQrCheckout(targetOrderId, pickupCheckout!.id, action)),
+      );
+    } catch (error) {
+      issue = error instanceof Error ? error.message : 'Chưa cập nhật được giao dịch QR.';
+      // A timed-out create can still have reserved the balance on the server.
+      try {
+        applySnapshot(await getOrderSettlement(targetOrderId));
+      } catch {
+        // The next reconciliation can recover the reserved checkout.
+      }
+    } finally {
+      if (pickupActionInFlight.current === targetOrderId) pickupActionInFlight.current = null;
+      setPickupAction((current) =>
+        current?.orderId === targetOrderId ? { orderId: targetOrderId, issue } : current,
+      );
+    }
+  };
   const scannedEnough =
     mode === 'handover'
       ? allScanned
@@ -1532,7 +1626,6 @@ export function OrderDetailShell({
     missingConfirmed,
     missingNotes,
     repairBlockedUntil,
-    transactionReferences,
     effectiveMethod,
     rentPreview,
     depositPreview,
@@ -1584,11 +1677,7 @@ export function OrderDetailShell({
     evidenceCache.current.set(cacheKey, { files: files.slice(0, 10), evidence });
     return evidence;
   };
-  const ensurePayment = async (
-    purpose: 'RENTAL' | 'DEPOSIT',
-    amount: number,
-    transactionRef?: string,
-  ) => {
+  const ensureCashPayment = async (purpose: 'RENTAL' | 'DEPOSIT', amount: number) => {
     if (amount <= 0) return;
     const existing = (await listOrderPayments(order?.id ?? '')).filter(
       (payment) => payment.purpose === purpose,
@@ -1607,8 +1696,7 @@ export function OrderDetailShell({
       .reduce((sum, payment) => sum + Number(payment.amountVnd), 0);
     const remaining = Math.max(0, Math.round(amount) - paid);
     if (remaining <= 0) return;
-    if (effectiveMethod === 'CASH') await recordCashPayment(order?.id ?? '', purpose, remaining);
-    else await recordBankTransferPayment(order?.id ?? '', purpose, remaining, transactionRef ?? '');
+    await recordCashPayment(order?.id ?? '', purpose, remaining);
   };
   const performHandover = async () => {
     if (!realApiMode) {
@@ -1622,17 +1710,10 @@ export function OrderDetailShell({
       !allEvidenceSelected ||
       !canCollectPayments ||
       !handoverPaymentReady ||
+      !(effectiveMethod === 'CASH' ? cashChecksComplete : paymentConfirmed) ||
       restricted
     )
       return;
-    if (effectiveMethod === 'BANK_TRANSFER' && !bankReferencesComplete) {
-      setOperationIssue(
-        sameBankReferenceForBoth
-          ? 'Mã giao dịch phải khác nhau cho tiền thuê và tiền cọc. Không dùng một giao dịch cho hai khoản.'
-          : 'Nhập mã giao dịch riêng cho từng khoản còn phải thu trước khi xác nhận.',
-      );
-      return;
-    }
     setOperationBusy(true);
     setOperationIssue('');
     setOperationIssueCode('');
@@ -1647,16 +1728,10 @@ export function OrderDetailShell({
           evidence: await uploadEvidence(item.id, 'PICKUP'),
         })),
       );
-      await ensurePayment(
-        'RENTAL',
-        parseVndAmount(backendSettlement?.rental.dueVnd) ?? rental?.amount ?? 0,
-        transactionReferences.rental.trim(),
-      );
-      await ensurePayment(
-        'DEPOSIT',
-        parseVndAmount(backendSettlement?.deposit.dueVnd) ?? deposit?.amount ?? 0,
-        transactionReferences.deposit.trim(),
-      );
+      if (effectiveMethod === 'CASH' && !paymentConfirmed) {
+        await ensureCashPayment('RENTAL', parseVndAmount(backendSettlement?.rental.dueVnd) ?? 0);
+        await ensureCashPayment('DEPOSIT', parseVndAmount(backendSettlement?.deposit.dueVnd) ?? 0);
+      }
       await pickupApiOrder(order.id, order.version, evidence);
       setResult({
         text: 'Đã ghi nhận bằng chứng, thanh toán và giao trang phục. Đơn đã được chuyển sang trạng thái đang thuê.',
@@ -2449,7 +2524,7 @@ export function OrderDetailShell({
                       Cần quyền đọc thanh toán tại chi nhánh trước khi xác nhận giao đồ.
                     </Feedback>
                   )}
-                  {realApiMode && pendingCollection && (
+                  {realApiMode && pendingCollection && !pickupPending && (
                     <Feedback tone="warning" title="Có khoản thu đang chờ đối soát">
                       Chưa thu lại hoặc giao đồ cho đến khi giao dịch được xác minh.
                     </Feedback>
@@ -2468,9 +2543,15 @@ export function OrderDetailShell({
                       </Feedback>
                     )}
                   <SelectField
-                    label={`Phương thức thu ${realApiMode ? '' : '(bản xem trước)'}`}
+                    label={realApiMode ? 'Phương thức thu' : 'Phương thức thu (bản xem trước)'}
                     value={effectiveMethod}
-                    disabled={scenario === 'bankPending' || (realApiMode && !canCollectPayments)}
+                    disabled={
+                      scenario === 'bankPending' ||
+                      pickupPending ||
+                      paymentConfirmed ||
+                      !!pickupBusy ||
+                      (realApiMode && !canCollectPayments)
+                    }
                     onChange={(event) => {
                       setMethod(event.target.value as 'CASH' | 'BANK_TRANSFER');
                       setRentPreview(false);
@@ -2478,7 +2559,7 @@ export function OrderDetailShell({
                     }}
                   >
                     <option value="CASH">Tiền mặt</option>
-                    <option value="BANK_TRANSFER">Chuyển khoản</option>
+                    <option value="BANK_TRANSFER">Chuyển khoản QR</option>
                   </SelectField>
                   <div className="collection-table">
                     <div className="collection-head">
@@ -2523,7 +2604,9 @@ export function OrderDetailShell({
                           : money(deposit?.amount ?? 0)}
                       </span>
                       <span>
-                        <span className="collection-mobile-label">Đã đánh dấu nhận</span>
+                        <span className="collection-mobile-label">
+                          {realApiMode ? 'Đã ghi nhận' : 'Đã đánh dấu nhận'}
+                        </span>
                         {realApiMode
                           ? settlementMoney(backendSettlement?.deposit.paidVnd)
                           : effectiveMethod === 'CASH' && depositPreview
@@ -2540,7 +2623,9 @@ export function OrderDetailShell({
                       </span>
                     </div>
                   </div>
-                  {effectiveMethod === 'CASH' ? (
+                  {effectiveMethod === 'CASH' && paymentConfirmed ? (
+                    <Feedback tone="success" title="Đã thu đủ tiền" />
+                  ) : effectiveMethod === 'CASH' ? (
                     <div className="cash-checks">
                       <p className="section-help">
                         {realApiMode
@@ -2580,50 +2665,22 @@ export function OrderDetailShell({
                         </span>
                       </label>
                     </div>
-                  ) : (
-                    <>
-                      {realApiMode && rentalRemaining > 0 && depositRemaining > 0 && (
-                        <Feedback tone="warning" title="Chuyển khoản được đối soát theo từng khoản">
-                          Nhập mã giao dịch riêng cho tiền thuê và tiền cọc. Nếu khách chỉ chuyển
-                          một giao dịch gộp, hãy dừng để đối soát theo quy trình đã chốt; không dùng
-                          lại cùng một mã cho cả hai khoản.
-                        </Feedback>
-                      )}
-                      {realApiMode && rentalRemaining > 0 && (
-                        <Field
-                          label="Mã giao dịch tiền thuê"
-                          placeholder="Ví dụ: FT240930001"
-                          value={transactionReferences.rental}
-                          onChange={(event) =>
-                            setTransactionReferences((current) => ({
-                              ...current,
-                              rental: event.target.value,
-                            }))
-                          }
-                          required
-                        />
-                      )}
-                      {realApiMode && depositRemaining > 0 && (
-                        <Field
-                          label="Mã giao dịch tiền cọc"
-                          placeholder="Mã giao dịch riêng cho khoản cọc"
-                          value={transactionReferences.deposit}
-                          onChange={(event) =>
-                            setTransactionReferences((current) => ({
-                              ...current,
-                              deposit: event.target.value,
-                            }))
-                          }
-                          required
-                        />
-                      )}
-                      <Feedback tone="warning" title="Chuyển khoản cần mã đối soát">
-                        {realApiMode
-                          ? 'Mỗi khoản thu chuyển khoản cần mã giao dịch riêng để đối soát. Chỉ nhập mã sau khi đã kiểm tra giao dịch thành công.'
-                          : 'Chưa xác nhận tiền đã nhận. Kiểm tra giao dịch và chỉ ghi nhận sau đối soát; bản demo không kết nối ngân hàng.'}
-                      </Feedback>
-                    </>
-                  )}
+                  ) : realApiMode && canReadPayments && canCollectPayments && backendSettlement ? (
+                    <PickupQrPayment
+                      available={backendSettlement.pickupQrAvailable === true || !!pickupCheckout}
+                      ready={canCreatePickupQr}
+                      paid={paymentConfirmed}
+                      amount={Math.max(0, rentalRemaining) + Math.max(0, depositRemaining)}
+                      checkout={pickupCheckout}
+                      busy={pickupBusy}
+                      issue={currentPickupAction?.issue}
+                      onAction={(action) => void runPickupQrAction(action)}
+                    />
+                  ) : !realApiMode && scenario !== 'bankPending' ? (
+                    <Feedback tone="info" title="Bản xem trước thanh toán QR">
+                      Mã QR được tạo khi kết nối cổng thanh toán.
+                    </Feedback>
+                  ) : null}
                   {scenario === 'bankPending' && (
                     <Feedback tone="warning" title="Giao dịch đang chờ xác minh">
                       Không đánh dấu Đã thu hoặc giao bộ cho đến khi đối soát xong.
@@ -2914,15 +2971,14 @@ export function OrderDetailShell({
                         (!canCollectPayments || !handoverPaymentReady)) ||
                       (mode === 'handover' &&
                         ((effectiveMethod === 'CASH' && !cashChecksComplete) ||
-                          (!realApiMode && effectiveMethod === 'BANK_TRANSFER') ||
-                          (realApiMode &&
-                            effectiveMethod === 'BANK_TRANSFER' &&
-                            !bankReferencesComplete)))
+                          (effectiveMethod === 'BANK_TRANSFER' && !paymentConfirmed)))
                     }
                   >
                     {mode === 'handover'
                       ? realApiMode
-                        ? 'Xác nhận thu tiền và giao đồ'
+                        ? effectiveMethod === 'BANK_TRANSFER' || paymentConfirmed
+                          ? 'Xác nhận giao đồ'
+                          : 'Xác nhận thu tiền và giao đồ'
                         : 'Kiểm tra điều kiện giao'
                       : order.status === 'ACTIVE'
                         ? realApiMode
@@ -2976,27 +3032,28 @@ export function OrderDetailShell({
                     scannedEnough &&
                     allChecked &&
                     effectiveMethod === 'CASH' &&
-                    (!rentPreview || !depositPreview) && (
+                    !cashChecksComplete && (
                       <p role="status">
                         Đối chiếu riêng tiền thuê và tiền cọc trước khi xem điều kiện giao.
                       </p>
                     )}
-                  <p>
-                    {mode === 'handover'
-                      ? realApiMode
-                        ? 'Hệ thống sẽ lưu ảnh, khoản thu và phiên bản đơn trong một quy trình có kiểm tra xung đột.'
-                        : 'Chỉ backend có thể xác nhận thu tiền và chuyển đơn sang Đang thuê.'
-                      : realApiMode
+                  {mode === 'return' && (
+                    <p>
+                      {realApiMode
                         ? 'Sau khi nhận trả, đơn chuyển sang kiểm tra và chờ quyết toán cọc theo quyền được cấp.'
                         : 'Cọc chỉ hoàn sau kiểm tra và quyết toán được xác nhận.'}
-                  </p>
+                    </p>
+                  )}
                 </div>
               )}
             </section>
           </div>
           <aside className="task-side">
             {!(realApiMode && backendReturnReady) && (
-              <MoneyBreakdown lines={order.money} title="Trạng thái tiền của đơn" />
+              <MoneyBreakdown
+                lines={handoverMoney ?? order.money}
+                title="Trạng thái tiền của đơn"
+              />
             )}
             <div className="task-side-note">
               <p className="eyebrow">TÓM TẮT ĐƠN</p>
@@ -3005,7 +3062,9 @@ export function OrderDetailShell({
               </p>
               {deposit?.status && (
                 <p>
-                  <strong>Cọc:</strong> {deposit.status}
+                  <strong>Cọc:</strong>{' '}
+                  {handoverMoney?.find((line) => line.label === 'Tiền cọc')?.status ??
+                    deposit.status}
                 </p>
               )}
               <details>

@@ -450,7 +450,21 @@ export interface SettlementSnapshot {
   outstandingVnd: string;
   canPickup: boolean;
   canComplete: boolean;
+  pendingPickupCollection?: boolean;
+  pickupQrAvailable?: boolean;
+  pickupCheckout?: PickupQrCheckout | null;
   advanceDepositIssue?: string | null;
+}
+
+export interface PickupQrCheckout {
+  id: string;
+  status: 'PENDING' | 'SUCCEEDED' | 'CANCELLED' | 'FAILED';
+  providerStatus: string | null;
+  amountVnd: string | number;
+  qrCode: string | null;
+  checkoutUrl: string | null;
+  expiresAt: string | null;
+  issue: string | null;
 }
 
 export interface ReturnSettlementOrderDetails {
@@ -4238,6 +4252,24 @@ export async function refreshAdvanceDeposit(orderCode: string) {
 export async function getOrderSettlement(orderCode: string) {
   return request<SettlementSnapshot>(
     `/api/v1/payments/orders/${encodeURIComponent(orderApiId(orderCode))}/summary`,
+  );
+}
+
+export async function createPickupQrCheckout(orderCode: string, expectedVersion: number) {
+  return request<SettlementSnapshot>(
+    `/api/v1/payments/orders/${encodeURIComponent(orderApiId(orderCode))}/pickup-checkout`,
+    { method: 'POST', body: JSON.stringify({ expectedVersion }) },
+  );
+}
+
+export async function reconcilePickupQrCheckout(
+  orderCode: string,
+  checkoutId: string,
+  action: 'REFRESH' | 'CANCEL',
+) {
+  return request<SettlementSnapshot>(
+    `/api/v1/payments/orders/${encodeURIComponent(orderApiId(orderCode))}/pickup-checkout/reconcile`,
+    { method: 'POST', body: JSON.stringify({ checkoutId, action }) },
   );
 }
 

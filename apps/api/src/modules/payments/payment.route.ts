@@ -10,11 +10,13 @@ import {
   createCashPaymentSchema,
   createBankTransferPaymentSchema,
   createCheckoutSchema,
+  createPickupCheckoutSchema,
   createRefundSchema,
   failRefundSchema,
   orderIdSchema,
   paymentIdSchema,
   prepareSettlementSchema,
+  reconcilePickupCheckoutSchema,
   refundIdSchema,
 } from './payment.schema.js';
 import * as service from './payment.service.js';
@@ -85,6 +87,33 @@ paymentRouter.post('/orders/:orderId/checkout', async (req, res) =>
     ),
     'Checkout created',
     201,
+  ),
+);
+paymentRouter.post('/orders/:orderId/pickup-checkout', async (req, res) =>
+  sendSuccess(
+    res,
+    await service.createPickupCheckout(
+      res.locals.actor,
+      orderId(req.params),
+      parse(createPickupCheckoutSchema.safeParse(req.body), 'Invalid pickup checkout')
+        .expectedVersion,
+    ),
+    'Pickup checkout loaded',
+    201,
+  ),
+);
+paymentRouter.post('/orders/:orderId/pickup-checkout/reconcile', async (req, res) =>
+  sendSuccess(
+    res,
+    await service.reconcilePickupCheckout(
+      res.locals.actor,
+      orderId(req.params),
+      parse(
+        reconcilePickupCheckoutSchema.safeParse(req.body),
+        'Invalid pickup checkout reconciliation',
+      ),
+    ),
+    'Pickup checkout status refreshed',
   ),
 );
 paymentRouter.post('/orders/:orderId/advance-deposit/refresh', async (req, res) =>

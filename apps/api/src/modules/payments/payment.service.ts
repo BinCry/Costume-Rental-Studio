@@ -1,9 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import { AppError } from '../../common/errors/app-error.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../database/prisma.js';
-import type { Prisma } from '../../generated/prisma/client.js';
+import type { Payment, Prisma } from '../../generated/prisma/client.js';
 import { advanceDepositPaymentKey } from '../rentals/advance-deposit.js';
+import { validatePickupOrder } from '../rentals/rental.service.js';
 import {
   assertDepositDeduction,
   committedRefundTotal,
@@ -27,6 +30,7 @@ import type {
   CreateRefundInput,
   FailRefundInput,
   PrepareSettlementInput,
+  ReconcilePickupCheckoutInput,
 } from './payment.schema.js';
 import {
   cancelPayosCheckout,
@@ -92,11 +96,15 @@ function assertManage(actor: AuthenticatedActor, branchId: string) {
 }
 function assertCollect(actor: AuthenticatedActor, branchId: string) {
   requireEmployee(actor);
-  if (
-    !hasPermission(actor, { module: 'payments', action: 'collect', branchId }) &&
-    !hasPermission(actor, { module: 'payments', action: 'manage', branchId })
-  )
+  if (!canCollect(actor, branchId))
     throw new AppError(403, 'FORBIDDEN', 'Permission denied for payment collection');
+}
+function canCollect(actor: AuthenticatedActor, branchId: string) {
+  return (
+    !!actor.employee &&
+    (hasPermission(actor, { module: 'payments', action: 'collect', branchId }) ||
+      hasPermission(actor, { module: 'payments', action: 'manage', branchId }))
+  );
 }
 function assertRefundApproval(actor: AuthenticatedActor, branchId: string) {
   requireEmployee(actor);
@@ -217,12 +225,19 @@ function idempotencyConflict() {
 }
 
 function assertSamePaymentRequest(
-  payment: { orderId: string; purpose: string; method: string; amountVnd: bigint },
+  payment: {
+    orderId: string;
+    purpose: string;
+    method: string;
+    amountVnd: bigint;
+    pickupCheckoutId?: string | null;
+  },
   orderId: string,
   input: CreatePaymentInput,
   method: 'CASH' | 'PAYMENT_GATEWAY',
 ) {
   if (
+    payment.pickupCheckoutId ||
     payment.orderId !== orderId ||
     payment.purpose !== input.purpose ||
     payment.method !== method ||
@@ -340,22 +355,74 @@ function settlement(order: SettlementOrder) {
   };
 }
 
-export async function getSettlement(actor: AuthenticatedActor, orderId: string) {
-  const order = await findOrder(orderId);
-  assertRead(actor, order);
+interface PickupCheckout {
+  payment: Payment;
+  allocations: Payment[];
+  amountVnd: bigint;
+}
+
+function pickupCheckoutFor(order: PaymentOrder, paymentId?: string): PickupCheckout | undefined {
+  const payment = order.payments.findLast(
+    (item) =>
+      item.pickupCheckoutId === item.id &&
+      item.providerOrderCode !== null &&
+      (!paymentId || item.id === paymentId),
+  );
+  if (!payment) return undefined;
+  const allocations = order.payments.filter(
+    (item) => item.pickupCheckoutId === payment.pickupCheckoutId,
+  );
+  return {
+    payment,
+    allocations,
+    amountVnd: allocations.reduce((sum, item) => sum + item.amountVnd, 0n),
+  };
+}
+
+function pendingPickupCollection(order: PaymentOrder) {
+  return order.payments.some(
+    (payment) =>
+      (payment.purpose === 'RENTAL' || payment.purpose === 'DEPOSIT') &&
+      payment.status === 'PENDING',
+  );
+}
+
+function settlementResponse(actor: AuthenticatedActor, order: PaymentOrder) {
   const advancePayment =
     order.status === 'PENDING_DEPOSIT'
       ? order.payments.find(
           (payment) => payment.idempotencyKey === advanceDepositPaymentKey(order.id),
         )
       : undefined;
+  const collect = canCollect(actor, order.pickupBranchId);
+  const checkout = collect ? pickupCheckoutFor(order) : undefined;
   return {
     orderId: order.id,
     status: order.status,
     ...settlement(order),
+    pendingPickupCollection: pendingPickupCollection(order),
+    pickupQrAvailable: collect && !!env.PAYOS_ORDER_CODE_PREFIX,
+    pickupCheckout: checkout
+      ? {
+          id: checkout.payment.id,
+          amountVnd: checkout.amountVnd,
+          status: checkout.payment.status,
+          providerStatus: checkout.payment.providerStatus,
+          checkoutUrl: checkout.payment.checkoutUrl,
+          qrCode: checkout.payment.qrCode,
+          expiresAt: checkout.payment.expiresAt,
+          issue: checkout.payment.status === 'PENDING' ? checkout.payment.failureReason : null,
+        }
+      : null,
     advanceDepositIssue:
       advancePayment?.status === 'PENDING' ? advancePayment.failureReason : undefined,
   };
+}
+
+export async function getSettlement(actor: AuthenticatedActor, orderId: string) {
+  const order = await findOrder(orderId);
+  assertRead(actor, order);
+  return settlementResponse(actor, order);
 }
 
 export async function listPayments(actor: AuthenticatedActor, orderId: string) {
@@ -534,6 +601,15 @@ function gatewayAmount(amountVnd: bigint) {
   return Number(amountVnd);
 }
 
+async function nextPayosOrderCode(tx: Prisma.TransactionClient, prefix: number) {
+  const [sequence] = await tx.$queryRaw<{ orderCode: bigint }[]>`
+    SELECT nextval('payment_provider_order_code_seq') AS "orderCode"
+  `;
+  if (!sequence?.orderCode)
+    throw new AppError(500, 'PAYMENT_ORDER_CODE_FAILED', 'Could not create payment order code');
+  return BigInt(prefix) * 1_000_000_000_000n + sequence.orderCode;
+}
+
 function checkoutResponse(payment: Awaited<ReturnType<typeof getPayment>>) {
   return {
     payment,
@@ -700,13 +776,7 @@ export async function createCheckout(
           'PAYMENT_AMOUNT_EXCEEDS_BALANCE',
           'Payment exceeds the outstanding balance',
         );
-      const orderCodes = await tx.$queryRaw<{ orderCode: bigint }[]>`
-        SELECT nextval('payment_provider_order_code_seq') AS "orderCode"
-      `;
-      const sequence = orderCodes[0]?.orderCode;
-      if (!sequence)
-        throw new AppError(500, 'PAYMENT_ORDER_CODE_FAILED', 'Could not create payment order code');
-      const orderCode = BigInt(orderCodePrefix) * 1_000_000_000_000n + sequence;
+      const orderCode = await nextPayosOrderCode(tx, orderCodePrefix);
       return tx.payment.create({
         data: {
           orderId,
@@ -763,12 +833,284 @@ function matchesAdvancePayment(order: PaymentOrder, payment: AdvancePayment) {
   );
 }
 
-function matchesProviderState(payment: AdvancePayment, provider: ProviderState) {
+function matchesProviderState(
+  payment: Pick<Payment, 'providerOrderCode' | 'providerPaymentId' | 'amountVnd'>,
+  provider: ProviderState,
+  amountVnd = payment.amountVnd,
+) {
   return (
+    Number.isSafeInteger(provider.orderCode) &&
     BigInt(provider.orderCode) === payment.providerOrderCode &&
-    provider.amountVnd === Number(payment.amountVnd) &&
+    provider.amountVnd === Number(amountVnd) &&
     (!payment.providerPaymentId || provider.paymentLinkId === payment.providerPaymentId)
   );
+}
+
+const pickupCheckoutLifetimeMs = 15 * 60_000;
+const closedPayosStates = ['CANCELLED', 'EXPIRED', 'FAILED'];
+type PickupProviderState = ProviderState & Partial<Pick<PayosCheckout, 'checkoutUrl' | 'qrCode'>>;
+
+async function reservePickupCheckout(
+  actor: AuthenticatedActor,
+  orderId: string,
+  expectedVersion: number,
+  prefix: number,
+) {
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    assertCollect(actor, order.pickupBranchId);
+    assertVersion(order.version, expectedVersion);
+    const now = Date.now();
+    if (
+      order.status !== 'READY_FOR_PICKUP' ||
+      now < order.plannedStartAt.getTime() ||
+      now >= order.plannedDueAt.getTime()
+    )
+      throw new AppError(409, 'PAYMENT_NOT_ALLOWED', 'Chỉ tạo mã QR khi đơn đã đến giờ giao đồ.');
+
+    const previous = pickupCheckoutFor(order);
+    if (previous?.payment.status === 'PENDING') return previous;
+    if (pendingPickupCollection(order))
+      throw new AppError(
+        409,
+        'PAYMENT_RECONCILIATION_REQUIRED',
+        'Đối soát khoản thu đang chờ trước khi tạo mã QR.',
+      );
+
+    const portions = (['RENTAL', 'DEPOSIT'] as const)
+      .map((purpose) => ({
+        purpose,
+        amountVnd: paymentDue(order, purpose) - successfulPaymentTotal(order.payments, purpose),
+      }))
+      .filter(({ amountVnd }) => amountVnd > 0n);
+    if (!portions.length) return undefined;
+
+    const amountVnd = portions.reduce((sum, portion) => sum + portion.amountVnd, 0n);
+    gatewayAmount(amountVnd);
+    const pickupCheckoutId = randomUUID();
+    const providerOrderCode = await nextPayosOrderCode(tx, prefix);
+    const expiresAt = new Date(
+      Math.min(now + pickupCheckoutLifetimeMs, order.plannedDueAt.getTime()),
+    );
+    const allocations = await tx.payment.createManyAndReturn({
+      data: portions.map((portion, index) => ({
+        ...portion,
+        orderId,
+        pickupCheckoutId,
+        method: 'PAYMENT_GATEWAY',
+        status: 'PENDING',
+        provider: 'PAYOS',
+        idempotencyKey: `pickup:${pickupCheckoutId}:${portion.purpose}`,
+        recordedBy: actor.id,
+        expiresAt,
+        ...(index === 0 && {
+          id: pickupCheckoutId,
+          providerOrderCode,
+          providerStatus: 'INITIALIZING',
+        }),
+      })),
+    });
+    const payment = allocations.find((item) => item.providerOrderCode === providerOrderCode);
+    if (!payment)
+      throw new AppError(500, 'PAYMENT_ORDER_CODE_FAILED', 'Could not create pickup checkout');
+    return { payment, allocations, amountVnd };
+  }, transactionOptions);
+}
+
+function assertPickupProviderMatch(checkout: PickupCheckout, provider: ProviderState) {
+  if (!matchesProviderState(checkout.payment, provider, checkout.amountVnd))
+    throw new AppError(
+      409,
+      'PAYMENT_RECONCILIATION_REQUIRED',
+      'Thông tin giao dịch không khớp với mã QR của đơn.',
+    );
+}
+
+async function applyPickupProviderState(
+  tx: Prisma.TransactionClient,
+  order: PaymentOrder,
+  checkout: PickupCheckout,
+  provider: PickupProviderState | null,
+) {
+  const { payment, allocations, amountVnd } = checkout;
+  if (provider) assertPickupProviderMatch(checkout, provider);
+  if (payment.status === 'SUCCEEDED') return 'already_succeeded';
+  if (payment.status !== 'PENDING' || allocations.some((item) => item.status !== 'PENDING'))
+    return 'terminal_payment';
+
+  const confirmedPaid = provider?.status === 'PAID' && provider.amountPaidVnd === Number(amountVnd);
+  const fitsBalance =
+    order.status === 'READY_FOR_PICKUP' &&
+    allocations.every(
+      (item) =>
+        paymentDue(order, item.purpose) - successfulPaymentTotal(order.payments, item.purpose) >=
+        item.amountVnd,
+    );
+  const paid = confirmedPaid && fitsBalance;
+  const expiredWithoutLink =
+    !provider &&
+    !payment.providerPaymentId &&
+    !!payment.expiresAt &&
+    payment.expiresAt <= new Date();
+  const closed =
+    expiredWithoutLink ||
+    (!payment.failureReason &&
+      provider?.amountPaidVnd === 0 &&
+      closedPayosStates.includes(provider.status));
+  const issue =
+    !paid && (provider?.status === 'PAID' || (provider?.amountPaidVnd ?? 0) > 0)
+      ? 'Số tiền chuyển chưa khớp với khoản phải thu. Kiểm tra lại giao dịch trước khi giao đồ.'
+      : undefined;
+
+  // Every purpose is reserved and confirmed together while the order is locked.
+  if (paid || closed) {
+    await tx.payment.updateMany({
+      where: { orderId: order.id, pickupCheckoutId: payment.pickupCheckoutId },
+      data: {
+        status: paid ? 'SUCCEEDED' : 'CANCELLED',
+        providerStatus: provider?.status ?? 'EXPIRED',
+        ...(paid && { paidAt: new Date() }),
+        failureReason: null,
+      },
+    });
+  }
+  if (provider) {
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        providerPaymentId: provider.paymentLinkId,
+        providerStatus: provider.status,
+        ...(provider.checkoutUrl && { checkoutUrl: provider.checkoutUrl }),
+        ...(provider.qrCode && { qrCode: provider.qrCode }),
+        ...(issue && { failureReason: issue }),
+      },
+    });
+  }
+  return paid ? 'succeeded' : closed ? 'closed' : issue ? 'amount_mismatch' : 'pending';
+}
+
+async function persistPickupProviderState(
+  actor: AuthenticatedActor,
+  orderId: string,
+  paymentId: string,
+  provider: PickupProviderState | null,
+) {
+  await prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    assertCollect(actor, order.pickupBranchId);
+    const checkout = pickupCheckoutFor(order, paymentId);
+    if (!checkout) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy mã QR của đơn.');
+    await applyPickupProviderState(tx, order, checkout, provider);
+  }, transactionOptions);
+  return getSettlement(actor, orderId);
+}
+
+async function findPickupProviderState(checkout: PickupCheckout) {
+  try {
+    return await findPayosCheckout(Number(checkout.payment.providerOrderCode));
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(
+      502,
+      'PAYMENT_GATEWAY_STATUS_UNKNOWN',
+      'Chưa xác minh được giao dịch với payOS.',
+    );
+  }
+}
+
+export async function createPickupCheckout(
+  actor: AuthenticatedActor,
+  orderId: string,
+  expectedVersion: number,
+) {
+  const order = await findOrder(orderId);
+  assertRead(actor, order);
+  assertCollect(actor, order.pickupBranchId);
+  const prefix = env.PAYOS_ORDER_CODE_PREFIX;
+  if (!prefix)
+    throw new AppError(503, 'PAYMENT_GATEWAY_UNAVAILABLE', 'Chưa bật thanh toán QR tại quầy.');
+  await validatePickupOrder(actor, orderId, expectedVersion);
+  const checkout = await reservePickupCheckout(actor, orderId, expectedVersion, prefix);
+  if (!checkout || checkout.payment.providerPaymentId) return getSettlement(actor, orderId);
+
+  const { payment, amountVnd } = checkout;
+  const expiresAt = payment.expiresAt;
+  if (!expiresAt || expiresAt <= new Date())
+    return reconcilePickupCheckout(actor, orderId, { checkoutId: payment.id, action: 'REFRESH' });
+
+  let provider: PayosCheckout | null;
+  try {
+    provider = await createPayosCheckout(
+      {
+        orderCode: Number(payment.providerOrderCode),
+        amountVnd: gatewayAmount(amountVnd),
+        description: `GIAO ${payment.providerOrderCode}`,
+        expiresAt,
+      },
+      true,
+    );
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    // Reuse the order code if the request reached payOS before the response was lost.
+    provider = await findPickupProviderState(checkout);
+  }
+  if (provider && provider.status !== 'PENDING' && provider.amountPaidVnd === undefined)
+    provider = await findPickupProviderState(checkout);
+  if (!provider)
+    throw new AppError(
+      502,
+      'PAYMENT_GATEWAY_STATUS_UNKNOWN',
+      'Chưa tạo được mã QR. Hãy thử lại trên đơn này.',
+    );
+  return persistPickupProviderState(actor, orderId, payment.id, provider);
+}
+
+export async function reconcilePickupCheckout(
+  actor: AuthenticatedActor,
+  orderId: string,
+  input: ReconcilePickupCheckoutInput,
+) {
+  const order = await findOrder(orderId);
+  assertRead(actor, order);
+  assertCollect(actor, order.pickupBranchId);
+  const checkout = pickupCheckoutFor(order, input.checkoutId);
+  if (!checkout) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy mã QR của đơn.');
+  if (checkout.payment.status !== 'PENDING') return settlementResponse(actor, order);
+
+  let provider: PickupProviderState | null = await findPickupProviderState(checkout);
+  if (
+    provider &&
+    !checkout.payment.failureReason &&
+    (input.action === 'CANCEL' ||
+      (checkout.payment.expiresAt && checkout.payment.expiresAt <= new Date()))
+  ) {
+    assertPickupProviderMatch(checkout, provider);
+    if (provider.status === 'PENDING' && provider.amountPaidVnd === 0) {
+      try {
+        provider = await cancelPayosCheckout(
+          provider.paymentLinkId,
+          'Studio closed pickup QR',
+          true,
+        );
+      } catch {
+        // A payment may have arrived just before cancellation.
+        provider = await findPickupProviderState(checkout);
+      }
+    }
+  }
+  const snapshot = await persistPickupProviderState(actor, orderId, checkout.payment.id, provider);
+  if (
+    input.action === 'CANCEL' &&
+    snapshot.pickupCheckout?.id === input.checkoutId &&
+    snapshot.pickupCheckout.status === 'PENDING' &&
+    !snapshot.pickupCheckout.issue
+  )
+    throw new AppError(
+      409,
+      'PAYMENT_CANCELLATION_NOT_CONFIRMED',
+      'payOS chưa xác nhận hủy mã QR. Hãy kiểm tra lại.',
+    );
+  return snapshot;
 }
 
 async function settleGatewayPayment(
@@ -1020,6 +1362,8 @@ export async function cancelPayment(
   });
   if (!target) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Payment not found');
   assertCheckout(actor, target.order);
+  if (target.pickupCheckoutId)
+    throw new AppError(409, 'INVALID_PAYMENT_TRANSITION', 'Hãy hủy mã QR từ màn giao trang phục.');
   if (target.status === 'CANCELLED') return target;
   if (
     target.status !== 'PENDING' ||
@@ -1111,7 +1455,7 @@ export async function handlePayosWebhook(payload: unknown) {
 
   const target = await prisma.payment.findFirst({
     where: { provider: 'PAYOS', providerOrderCode: BigInt(data.orderCode) },
-    select: { id: true, orderId: true },
+    select: { id: true, orderId: true, pickupCheckoutId: true, providerPaymentId: true },
   });
   if (!target) {
     try {
@@ -1132,6 +1476,27 @@ export async function handlePayosWebhook(payload: unknown) {
     return { processed: false, reason: 'payment_not_found', status: 'IGNORED' };
   }
 
+  // PayOS notifies each transfer. Check the paid total before settling a split checkout.
+  let pickupProvider: PayosCheckout | undefined;
+  if (
+    target.pickupCheckoutId &&
+    data.code === '00' &&
+    data.currency === 'VND' &&
+    Number.isSafeInteger(data.amount) &&
+    data.amount > 0 &&
+    (!target.providerPaymentId || target.providerPaymentId === data.paymentLinkId)
+  ) {
+    try {
+      pickupProvider = await getPayosCheckout(data.orderCode, true);
+    } catch {
+      throw new AppError(
+        502,
+        'PAYMENT_GATEWAY_STATUS_UNKNOWN',
+        'Pickup payment could not be verified',
+      );
+    }
+  }
+
   try {
     return await prisma.$transaction(async (tx) => {
       const order = await lockOrder(tx, target.orderId);
@@ -1144,6 +1509,29 @@ export async function handlePayosWebhook(payload: unknown) {
         payloadJson,
         processedAt: new Date(),
       } satisfies Omit<Prisma.ProviderWebhookEventUncheckedCreateInput, 'processingStatus'>;
+
+      if (payment.pickupCheckoutId) {
+        const checkout = pickupCheckoutFor(order, payment.id);
+        const result =
+          checkout &&
+          pickupProvider?.paymentLinkId === data.paymentLinkId &&
+          !closedPayosStates.includes(pickupProvider.status) &&
+          matchesProviderState(payment, pickupProvider, checkout.amountVnd)
+            ? await applyPickupProviderState(tx, order, checkout, pickupProvider)
+            : 'payment_mismatch';
+        const confirmed = result === 'succeeded' || result === 'already_succeeded';
+        await tx.providerWebhookEvent.create({
+          data: {
+            ...eventBase,
+            processingStatus: confirmed ? 'PROCESSED' : 'REVIEW_REQUIRED',
+            ...(confirmed ? {} : { errorMessage: `Pickup payment: ${result}` }),
+          },
+        });
+        return {
+          processed: result === 'succeeded',
+          status: confirmed ? 'PROCESSED' : 'REVIEW_REQUIRED',
+        };
+      }
 
       if (
         data.code !== '00' ||

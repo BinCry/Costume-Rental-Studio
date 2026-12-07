@@ -68,22 +68,29 @@ function client() {
   });
 }
 
-export async function createPayosCheckout(input: {
-  orderCode: number;
-  amountVnd: number;
-  description: string;
-  returnUrl?: string;
-  cancelUrl?: string;
-  expiresAt?: Date;
-}): Promise<PayosCheckout> {
-  const response = await client().paymentRequests.create({
+export async function createPayosCheckout(
+  input: {
+    orderCode: number;
+    amountVnd: number;
+    description: string;
+    returnUrl?: string;
+    cancelUrl?: string;
+    expiresAt?: Date;
+  },
+  bounded = false,
+): Promise<PayosCheckout> {
+  const body = {
     orderCode: input.orderCode,
     amount: input.amountVnd,
     description: input.description,
     returnUrl: input.returnUrl ?? env.PAYOS_RETURN_URL!,
     cancelUrl: input.cancelUrl ?? env.PAYOS_CANCEL_URL!,
     ...(input.expiresAt && { expiredAt: Math.floor(input.expiresAt.getTime() / 1_000) }),
-  });
+  };
+  const requests = client().paymentRequests;
+  const response = await (bounded
+    ? requests.create(body, reconciliationOptions)
+    : requests.create(body));
   return {
     paymentLinkId: response.paymentLinkId,
     checkoutUrl: response.checkoutUrl,

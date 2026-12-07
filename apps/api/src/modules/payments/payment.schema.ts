@@ -19,6 +19,13 @@ export const createBankTransferPaymentSchema = createPaymentBaseSchema.extend({
   transactionReference: z.string().trim().min(1).max(255),
 });
 export const createCheckoutSchema = createPaymentBaseSchema;
+export const createPickupCheckoutSchema = z.strictObject({
+  expectedVersion: z.coerce.number().int().positive(),
+});
+export const reconcilePickupCheckoutSchema = z.strictObject({
+  checkoutId: z.uuid(),
+  action: z.enum(['REFRESH', 'CANCEL']).default('REFRESH'),
+});
 
 export const prepareSettlementSchema = z
   .object({
@@ -53,6 +60,7 @@ export const failRefundSchema = z.object({ reason: z.string().trim().min(1).max(
 
 export type CreatePaymentInput = z.infer<typeof createPaymentBaseSchema>;
 export type CreateBankTransferPaymentInput = z.infer<typeof createBankTransferPaymentSchema>;
+export type ReconcilePickupCheckoutInput = z.infer<typeof reconcilePickupCheckoutSchema>;
 export type PrepareSettlementInput = z.infer<typeof prepareSettlementSchema>;
 export type CancelPaymentInput = z.infer<typeof cancelPaymentSchema>;
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;

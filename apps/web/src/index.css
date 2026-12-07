@@ -3119,6 +3119,52 @@ small {
   display: grid;
   gap: 4px;
 }
+.pickup-qr-payment {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: clamp(12px, 2vw, 20px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+}
+.pickup-qr-image {
+  flex: 0 1 224px;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.pickup-qr-image canvas {
+  display: block;
+}
+.pickup-qr-details {
+  display: grid;
+  flex: 1 1 210px;
+  min-width: 0;
+  gap: 10px;
+}
+.pickup-qr-details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.pickup-qr-amount {
+  display: grid;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+.pickup-qr-amount strong {
+  color: var(--text-primary);
+  font-size: 1.375rem;
+  font-variant-numeric: tabular-nums;
+}
+.pickup-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .settlement-table > div {
   display: flex;
   justify-content: space-between;
@@ -11449,13 +11495,13 @@ small {
 }
 @media (min-width: 768px) and (max-width: 1199px) {
   :is(
-    .transfer-admin-table,
-    .employee-admin-table,
-    .policy-admin-table,
-    .review-admin-table,
-    .role-admin-table,
-    .crm-customer-table
-  )
+      .transfer-admin-table,
+      .employee-admin-table,
+      .policy-admin-table,
+      .review-admin-table,
+      .role-admin-table,
+      .crm-customer-table
+    )
     :is(th, td):last-child {
     position: sticky;
     inset-inline-end: 0;
@@ -11465,24 +11511,24 @@ small {
     z-index: 1;
   }
   :is(
-    .transfer-admin-table,
-    .employee-admin-table,
-    .policy-admin-table,
-    .review-admin-table,
-    .role-admin-table,
-    .crm-customer-table
-  )
+      .transfer-admin-table,
+      .employee-admin-table,
+      .policy-admin-table,
+      .review-admin-table,
+      .role-admin-table,
+      .crm-customer-table
+    )
     th:last-child {
     background: var(--work-portal-accent-soft, var(--surface-muted));
   }
   :is(
-    .transfer-admin-table,
-    .employee-admin-table,
-    .policy-admin-table,
-    .review-admin-table,
-    .role-admin-table,
-    .crm-customer-table
-  )
+      .transfer-admin-table,
+      .employee-admin-table,
+      .policy-admin-table,
+      .review-admin-table,
+      .role-admin-table,
+      .crm-customer-table
+    )
     td:last-child
     .button {
     padding-inline: 10px;
