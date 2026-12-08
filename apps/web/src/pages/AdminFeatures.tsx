@@ -2729,6 +2729,7 @@ export function RolesPage({
                             void (async () => {
                               setBusy(true);
                               setIssue('');
+                              setNotice('');
                               try {
                                 await studioAdapter.saveRole(
                                   { ...role, permissions: checked },
@@ -2761,7 +2762,7 @@ export function RolesPage({
                       </div>
                     )}
                     <InlineIssue text={issue} conflict={scenario === 'version'} />
-                    {notice && (
+                    {notice && !changed && (
                       <Feedback tone="success" title="Đã lưu">
                         {notice}
                       </Feedback>

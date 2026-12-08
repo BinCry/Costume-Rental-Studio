@@ -2751,6 +2751,9 @@ small {
   line-height: 24px;
   margin-bottom: 16px;
 }
+.order-preparation > .button + p[role='status'] {
+  margin-block-start: var(--space-3);
+}
 .detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3374,10 +3377,6 @@ small {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-}
-.catalog-preview-copy .preview-disclaimer {
-  color: var(--warning-fg);
-  margin: 14px 0;
 }
 .catalog-preview-copy .button {
   margin-top: 4px;
@@ -4384,12 +4383,8 @@ small {
   gap: 20px;
   padding: 24px;
 }
-.crm-interaction-dialog .key-facts {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-muted);
+.crm-interaction-dialog > .section-help {
+  margin: 0;
 }
 .crm-interaction-dialog .feature-actions {
   justify-content: flex-end;
@@ -4412,9 +4407,6 @@ small {
   }
   .crm-interaction-dialog {
     padding: 16px;
-  }
-  .crm-interaction-dialog .key-facts {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 .catalog-admin-table table {
@@ -8876,6 +8868,9 @@ small {
 .counter-rental-period {
   margin-bottom: 0;
 }
+.counter-rental-period {
+  margin-block-start: var(--space-4);
+}
 .counter-quote-lines {
   display: grid;
   gap: 0;
@@ -11217,6 +11212,7 @@ small {
 }
 .review-admin-filters label {
   display: grid;
+  min-width: 0;
   gap: 6px;
   color: var(--text-secondary);
   font-size: 13px;
@@ -11324,7 +11320,7 @@ small {
 }
 .review-admin-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) 220px auto;
+  grid-template-columns: minmax(0, 1fr) minmax(105px, 0.22fr) minmax(150px, 0.32fr) auto;
   align-items: end;
   gap: 12px;
   margin-bottom: 16px;
@@ -11339,12 +11335,25 @@ small {
 }
 .admin-review-detail {
   display: grid;
-  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: clamp(16px, 2.5vw, 24px);
 }
 .admin-review-detail-title {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+.admin-review-detail-title > div {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-reviews-page .status {
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
 }
 .admin-review-detail-title h3 {
   margin: 7px 0 3px;
@@ -11355,7 +11364,7 @@ small {
 }
 .admin-review-detail dl {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin: 0;
 }
@@ -11371,6 +11380,7 @@ small {
 .admin-review-detail dd {
   margin: 4px 0 0;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .admin-review-content {
   white-space: pre-wrap;

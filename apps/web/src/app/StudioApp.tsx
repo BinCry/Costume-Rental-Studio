@@ -583,7 +583,15 @@ function StudioAppContent({
     new Set(
       apiIdentity?.roles
         .filter((entry) => entry.branchId === null || entry.branchId === activeBranchId)
-        .flatMap((entry) => entry.permissions.map((permission) => permission.code)) ?? [],
+        .flatMap(({ branchId, permissions }) =>
+          permissions
+            .filter(({ code, scope }) => {
+              if (scope === 'BRANCH') return branchId !== null;
+              if (scope === 'ALL') return branchId === null || code === 'catalog.read.all';
+              return true;
+            })
+            .map(({ code }) => code),
+        ) ?? [],
     ),
   );
   const assigned = apiIdentity
@@ -602,6 +610,18 @@ function StudioAppContent({
   const effectivePermissions = apiIdentity
     ? serverPermissions
     : (fixtureRoles.find((item) => item.code === activeRole)?.permissions ?? []);
+  const canReadCustomerProfiles = ['customers.read.branch', 'customers.read.all'].some((code) =>
+    effectivePermissions.includes(code),
+  );
+  const canManageCrm =
+    !apiIdentity ||
+    ['crm.manage.branch', 'crm.manage.all'].some((code) => effectivePermissions.includes(code));
+  const canCreateCrmCustomer =
+    canManageCrm &&
+    (!apiIdentity ||
+      ['customers.create.branch', 'customers.create.all'].some((code) =>
+        effectivePermissions.includes(code),
+      ));
   const canReadPayments =
     !apiIdentity ||
     ['payments.read.branch', 'payments.read.all'].some((permission) =>
@@ -686,6 +706,7 @@ function StudioAppContent({
         effectivePermissions.includes('reports.read.branch')
       );
     if (apiIdentity) {
+      if ((screen === 'crm' || screen === 'adminCrm') && !canReadCustomerProfiles) return false;
       const permissions = requiredPermissions[screen];
       return permissions?.some((permission) => effectivePermissions.includes(permission)) ?? false;
     }
@@ -1544,10 +1565,21 @@ function StudioAppContent({
               <TransfersPage
                 scenario={scenario}
                 branch={activeBranch}
-                canManage={
+                branchId={activeBranchId}
+                canManageBranch={(branchId) =>
                   !apiIdentity ||
-                  effectivePermissions.includes('transfers.manage.branch') ||
-                  effectivePermissions.includes('transfers.manage.all')
+                  apiIdentity.roles.some(({ branchId: assignedBranchId, permissions }) =>
+                    permissions.some(
+                      ({ code, scope }) =>
+                        (code === 'transfers.manage.all' &&
+                          scope === 'ALL' &&
+                          assignedBranchId === null) ||
+                        (code === 'transfers.manage.branch' &&
+                          scope === 'BRANCH' &&
+                          !!branchId &&
+                          assignedBranchId === branchId),
+                    ),
+                  )
                 }
               />
             )}
@@ -1555,11 +1587,8 @@ function StudioAppContent({
               <CrmPage
                 scenario={scenario}
                 branch={activeBranch}
-                canManage={
-                  !apiIdentity ||
-                  effectivePermissions.includes('crm.manage.branch') ||
-                  effectivePermissions.includes('crm.manage.all')
-                }
+                canManage={canManageCrm}
+                canCreateCustomer={canCreateCrmCustomer}
               />
             )}
             {(route.screen === 'chatInbox' || route.screen === 'adminChatInbox') &&

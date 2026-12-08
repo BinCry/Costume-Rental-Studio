@@ -217,13 +217,14 @@ test.describe('customer login navigation', () => {
     { label: 'opens the home page without a return path', next: '' },
     { label: 'returns to an in-progress booking', next: '/dat-thue?source=catalog' },
   ]) {
-    test(`Google login ${label}`, async ({ page }) => {
+    test(`Google login ${label}`, async ({ page, baseURL }) => {
       let googleSignedIn = false;
+      const callbackUrl = new URL('/auth/google/callback?status=success', baseURL);
       await page.route('**/api/v1/auth/google', (route) => {
         googleSignedIn = true;
         return route.fulfill({
           status: 302,
-          headers: { location: '/auth/google/callback?status=success' },
+          headers: { location: callbackUrl.href },
         });
       });
       await page.route('**/api/v1/auth/refresh', (route) => {
@@ -240,7 +241,13 @@ test.describe('customer login navigation', () => {
 
       await page.goto(next ? `/dang-nhap?next=${encodeURIComponent(next)}` : '/dang-nhap');
       await page.getByRole('link', { name: 'Google', exact: true }).click();
-      await expect(page).toHaveURL(next || '/');
+      if (next) {
+        await expect(page).toHaveURL(next);
+      } else {
+        await expect(page).toHaveURL(
+          (url) => url.origin === callbackUrl.origin && url.pathname === '/',
+        );
+      }
       await expect(page.getByRole('button', { name: 'Đăng xuất', exact: true })).toBeVisible();
     });
   }

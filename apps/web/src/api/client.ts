@@ -3015,6 +3015,8 @@ function transferFromApi(transfer: ApiTransfer): Transfer {
     code: transfer.transferCode,
     from: transfer.fromBranch.name,
     to: transfer.toBranch.name,
+    fromBranchId: transfer.fromBranch.id,
+    toBranchId: transfer.toBranch.id,
     status: transfer.status,
     units,
     note: transfer.requestNote ?? transfer.endReason ?? '',

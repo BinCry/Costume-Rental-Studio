@@ -153,6 +153,8 @@ export interface Transfer {
   code: string;
   from: string;
   to: string;
+  fromBranchId?: string;
+  toBranchId?: string;
   status: TransferStatus;
   units: { barcode: string; out?: string; received?: string; in?: string }[];
   note: string;

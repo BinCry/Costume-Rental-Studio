@@ -634,6 +634,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   const [searchDraft, setSearchDraft] = useState('');
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
+  const [rating, setRating] = useState<number>();
   const [loaded, setLoaded] = useState<{
     queryKey: string;
     data: Awaited<ReturnType<typeof listAdminReviews>>;
@@ -643,10 +644,11 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   const [busy, setBusy] = useState(false);
   const [errorState, setErrorState] = useState<{ queryKey: string; message: string }>();
   const [revision, setRevision] = useState(0);
-  const queryKey = `${page}:${search}:${status}:${revision}`;
+  const queryKey = JSON.stringify([page, search, status, rating, revision]);
   const error = errorState?.queryKey === queryKey ? errorState.message : '';
   const data = loaded?.queryKey === queryKey ? loaded.data : undefined;
   const loading = apiMode && !data && !error;
+  const hasFilters = Boolean(search || status || rating);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -664,6 +666,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
       pageSize: 20,
       search,
       status: status ? (status as 'PUBLISHED' | 'HIDDEN') : undefined,
+      rating,
     })
       .then((result) => {
         if (!active) return;
@@ -680,7 +683,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
     return () => {
       active = false;
     };
-  }, [apiMode, page, queryKey, search, status]);
+  }, [apiMode, page, queryKey, rating, search, status]);
 
   const moderate = async (nextStatus: 'PUBLISHED' | 'HIDDEN') => {
     if (!selected || !canManage) return;
@@ -714,6 +717,23 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
               onChange={(event) => setSearchDraft(event.target.value)}
               placeholder="Nhập từ khóa"
             />
+          </label>
+          <label>
+            Số sao
+            <select
+              value={rating ?? ''}
+              onChange={(event) => {
+                setRating(event.target.value ? Number(event.target.value) : undefined);
+                setPage(1);
+              }}
+            >
+              <option value="">Tất cả</option>
+              {[5, 4, 3, 2, 1].map((stars) => (
+                <option key={stars} value={stars}>
+                  {stars} sao
+                </option>
+              ))}
+            </select>
           </label>
           <label>
             Trạng thái
@@ -831,15 +851,16 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
           </>
         ) : !error ? (
           <EmptyState
-            title={search || status ? 'Không tìm thấy đánh giá phù hợp' : 'Chưa có đánh giá'}
+            title={hasFilters ? 'Không tìm thấy đánh giá phù hợp' : 'Chưa có đánh giá'}
             action={
-              search || status ? (
+              hasFilters ? (
                 <Button
                   variant="secondary"
                   onClick={() => {
                     setSearchDraft('');
                     setSearch('');
                     setStatus('');
+                    setRating(undefined);
                     setPage(1);
                   }}
                 >
@@ -848,9 +869,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
               ) : undefined
             }
           >
-            {search || status
-              ? 'Thử từ khóa khác hoặc xóa bộ lọc để xem toàn bộ đánh giá.'
-              : undefined}
+            {hasFilters ? 'Thử từ khóa khác hoặc xóa bộ lọc để xem toàn bộ đánh giá.' : undefined}
           </EmptyState>
         ) : null}
       </section>

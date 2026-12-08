@@ -1006,9 +1006,6 @@ export function CatalogPage({
                       <strong>Giá tham khảo:</strong> từ {money(selectedItem.priceFrom)}/ngày ·{' '}
                       <strong>Cọc:</strong> từ {money(selectedItem.depositFrom)}
                     </p>
-                    <p className="preview-disclaimer">
-                      Việc chọn mẫu chưa giữ bộ. Studio xác nhận mã bộ sau khi nhận yêu cầu.
-                    </p>
                     <div className="feature-actions">
                       <Button
                         variant="secondary"

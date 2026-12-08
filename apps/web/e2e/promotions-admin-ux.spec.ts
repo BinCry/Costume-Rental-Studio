@@ -36,7 +36,7 @@ async function mockPromotionAdmin(page: Page) {
         {
           roleCode: 'ADMIN',
           actorGroup: 'ADMIN',
-          branchId: branch.id,
+          branchId: null,
           permissions: [
             { code: 'promotions.read.all', scope: 'ALL' },
             { code: 'promotions.manage.all', scope: 'ALL' },

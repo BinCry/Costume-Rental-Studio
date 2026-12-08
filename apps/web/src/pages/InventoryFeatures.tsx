@@ -280,9 +280,9 @@ export function InventoryPage({
   const [inspectionGrade, setInspectionGrade] = useState<
     'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'DAMAGED'
   >('GOOD');
-  const [unitTargetStatus, setUnitTargetStatus] = useState<
-    '' | 'READY' | 'CLEANING' | 'REPAIR'
-  >('');
+  const [unitTargetStatus, setUnitTargetStatus] = useState<'' | 'READY' | 'CLEANING' | 'REPAIR'>(
+    '',
+  );
   const [operationNotes, setOperationNotes] = useState('');
   const [retirementOpen, setRetirementOpen] = useState(false);
   const [retirementNotes, setRetirementNotes] = useState('');
@@ -565,8 +565,7 @@ export function InventoryPage({
                 normalizeSearchText(search),
               ),
           );
-          const barcodeLike =
-            /^[A-Z0-9][A-Z0-9._/-]{2,49}$/i.test(code) && /[0-9_-]/.test(code);
+          const barcodeLike = /^[A-Z0-9][A-Z0-9._/-]{2,49}$/i.test(code) && /[0-9_-]/.test(code);
           if (!unit && (!barcodeLike || modelMatch)) return;
 
           event.preventDefault();
@@ -652,9 +651,7 @@ export function InventoryPage({
                       ))}
                     </SelectField>
                   </FilterBar>
-                  <p className="field-hint">
-                    Nhấn Enter sau khi quét mã để mở chi tiết.
-                  </p>
+                  <p className="field-hint">Nhấn Enter sau khi quét mã để mở chi tiết.</p>
                   <InlineIssue text={barcodeIssue} />
                 </Panel>
                 <Panel title={`${visible.length} bộ tại ${branch}`}>
@@ -671,15 +668,19 @@ export function InventoryPage({
                             <small>{unit.variant}</small>
                           </div>
                           <StatusLabel
-                            text={unit.activeRentalOrderCode ? 'Đang thuê' : unitStatusLabels[unit.status]}
+                            text={
+                              unit.activeRentalOrderCode
+                                ? 'Đang thuê'
+                                : unitStatusLabels[unit.status]
+                            }
                             tone={
                               unit.activeRentalOrderCode
                                 ? 'info'
                                 : unit.status === 'READY'
-                                ? 'success'
-                                : unit.status === 'REPAIR'
-                                  ? 'danger'
-                                  : 'warning'
+                                  ? 'success'
+                                  : unit.status === 'REPAIR'
+                                    ? 'danger'
+                                    : 'warning'
                             }
                           />
                         </div>
@@ -711,7 +712,9 @@ export function InventoryPage({
                           </div>
                           <div>
                             <dt>Ngày nhập</dt>
-                            <dd>{unit.acquiredAt ? formatVietnamDateTime(unit.acquiredAt) : '—'}</dd>
+                            <dd>
+                              {unit.acquiredAt ? formatVietnamDateTime(unit.acquiredAt) : '—'}
+                            </dd>
                           </div>
                         </dl>
                         <Button
@@ -762,15 +765,17 @@ export function InventoryPage({
                             <td>{conditionLabels[u.condition] ?? u.condition}</td>
                             <td>
                               <StatusLabel
-                                text={u.activeRentalOrderCode ? 'Đang thuê' : unitStatusLabels[u.status]}
+                                text={
+                                  u.activeRentalOrderCode ? 'Đang thuê' : unitStatusLabels[u.status]
+                                }
                                 tone={
                                   u.activeRentalOrderCode
                                     ? 'info'
                                     : u.status === 'READY'
-                                    ? 'success'
-                                    : u.status === 'REPAIR'
-                                      ? 'danger'
-                                      : 'warning'
+                                      ? 'success'
+                                      : u.status === 'REPAIR'
+                                        ? 'danger'
+                                        : 'warning'
                                 }
                               />
                             </td>
@@ -1451,12 +1456,15 @@ export function InventoryPage({
 export function TransfersPage({
   scenario,
   branch,
-  canManage = true,
+  branchId,
+  canManageBranch,
 }: {
   scenario: DemoScenario;
   branch: string;
-  canManage?: boolean;
+  branchId?: string;
+  canManageBranch: (branchId?: string) => boolean;
 }) {
+  const canCreate = canManageBranch(branchId);
   const loadTransfers = useCallback(
     (currentScenario: DemoScenario) => studioAdapter.transfers(currentScenario, branch),
     [branch],
@@ -1551,13 +1559,20 @@ export function TransfersPage({
     >
       {(transfers) => {
         const current = transfers.find((t) => t.code === selected) ?? transfers[0];
+        const canManageSource = current && canManageBranch(current.fromBranchId);
+        const canManageDestination = current && canManageBranch(current.toBranchId);
+        const canApproveOrReject = canManageDestination && current.status === 'REQUESTED';
+        const canShip = canManageSource && current.status === 'APPROVED';
+        const canReceive = canManageDestination && current.status === 'IN_TRANSIT';
+        const canCancel =
+          canManageSource && (current.status === 'REQUESTED' || current.status === 'APPROVED');
         return (
           <div className="page">
             <PageHeading
               eyebrow="KHO / ĐIỀU CHUYỂN"
               title="Điều chuyển chi nhánh"
               action={
-                canManage ? (
+                canCreate ? (
                   <Button
                     variant="secondary"
                     onClick={() => {
@@ -1576,11 +1591,11 @@ export function TransfersPage({
               }
             />
             <div className="admin-table-workspace transfer-admin-workspace">
-                {canManage && showCreateTransfer && (
-                  <DetailDialog
-                    title="Tạo phiếu điều chuyển"
-                    onClose={() => setShowCreateTransfer(false)}
-                  >
+              {canCreate && showCreateTransfer && (
+                <DetailDialog
+                  title="Tạo phiếu điều chuyển"
+                  onClose={() => setShowCreateTransfer(false)}
+                >
                   <Panel title="Tạo yêu cầu">
                     <div className="feature-filters">
                       {realApiMode ? (
@@ -1639,7 +1654,10 @@ export function TransfersPage({
                         (realApiMode && (!branchesReady || branchesError || !destinationBranch))
                       }
                       onClick={() => {
-                        const barcodes = unitCode.split('\n').map((code) => code.trim()).filter(Boolean);
+                        const barcodes = unitCode
+                          .split('\n')
+                          .map((code) => code.trim())
+                          .filter(Boolean);
                         if (!barcodes.length) {
                           setIssue('Nhập barcode bộ cần điều chuyển.');
                           return;
@@ -1674,220 +1692,243 @@ export function TransfersPage({
                     >
                       Tạo phiếu yêu cầu
                     </Button>
-                    <InlineIssue text={issue} conflict={scenario === 'conflict' || scenario === 'version'} />
+                    <InlineIssue
+                      text={issue}
+                      conflict={scenario === 'conflict' || scenario === 'version'}
+                    />
                   </Panel>
-                  </DetailDialog>
-                )}
-                <Panel title="Phiếu điều chuyển">
-                  {transfers.length === 0 ? (
-                    <EmptyState title="Chưa có phiếu điều chuyển">
-                      Tạo phiếu đầu tiên để theo dõi quá trình chuyển bộ.
-                    </EmptyState>
-                  ) : (
-                    <div
-                      className="responsive-table catalog-admin-table transfer-admin-table"
-                      role="region"
-                      aria-label="Bảng phiếu điều chuyển"
-                      tabIndex={0}
-                    >
-                      <table>
-                        <thead>
-                          <tr>
-                            <th scope="col">Mã phiếu</th>
-                            <th scope="col">Chi nhánh xuất</th>
-                            <th scope="col">Chi nhánh nhận</th>
-                            <th scope="col">Bộ</th>
-                            <th scope="col">Lý do</th>
-                            <th scope="col">Trạng thái</th>
-                            <th scope="col">Chi tiết</th>
+                </DetailDialog>
+              )}
+              <Panel title="Phiếu điều chuyển">
+                {transfers.length === 0 ? (
+                  <EmptyState title="Chưa có phiếu điều chuyển">
+                    Tạo phiếu đầu tiên để theo dõi quá trình chuyển bộ.
+                  </EmptyState>
+                ) : (
+                  <div
+                    className="responsive-table catalog-admin-table transfer-admin-table"
+                    role="region"
+                    aria-label="Bảng phiếu điều chuyển"
+                    tabIndex={0}
+                  >
+                    <table>
+                      <thead>
+                        <tr>
+                          <th scope="col">Mã phiếu</th>
+                          <th scope="col">Chi nhánh xuất</th>
+                          <th scope="col">Chi nhánh nhận</th>
+                          <th scope="col">Bộ</th>
+                          <th scope="col">Lý do</th>
+                          <th scope="col">Trạng thái</th>
+                          <th scope="col">Chi tiết</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {transfers.map((transfer) => (
+                          <tr
+                            key={transfer.code}
+                            className={
+                              detailOpen && current?.code === transfer.code ? 'selected' : ''
+                            }
+                          >
+                            <td data-label="Mã phiếu">
+                              <strong>{transfer.code}</strong>
+                            </td>
+                            <td data-label="Chi nhánh xuất">{transfer.from}</td>
+                            <td data-label="Chi nhánh nhận">{transfer.to}</td>
+                            <td data-label="Bộ">
+                              {transfer.units.length} bộ ·{' '}
+                              {transfer.units.map((unit) => unit.barcode).join(', ')}
+                            </td>
+                            <td data-label="Lý do">{transfer.note || '—'}</td>
+                            <td data-label="Trạng thái">
+                              <StatusLabel
+                                text={transferStatus[transfer.status]}
+                                tone={
+                                  transfer.status === 'RECEIVED'
+                                    ? 'success'
+                                    : transfer.status === 'REJECTED' ||
+                                        transfer.status === 'CANCELLED'
+                                      ? 'danger'
+                                      : 'warning'
+                                }
+                              />
+                            </td>
+                            <td data-label="Chi tiết">
+                              <Button
+                                type="button"
+                                variant="quiet"
+                                disabled={busy}
+                                aria-pressed={detailOpen && current?.code === transfer.code}
+                                aria-label={`Chi tiết phiếu ${transfer.code}`}
+                                onClick={() => {
+                                  if (detailOpen && selected === transfer.code) return;
+                                  setSelected(transfer.code);
+                                  setChecks({});
+                                  setReason('');
+                                  setIssue('');
+                                  setNotice('');
+                                  setDetailOpen(true);
+                                }}
+                              >
+                                Chi tiết
+                              </Button>
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {transfers.map((transfer) => (
-                            <tr
-                              key={transfer.code}
-                              className={detailOpen && current?.code === transfer.code ? 'selected' : ''}
-                            >
-                              <td data-label="Mã phiếu"><strong>{transfer.code}</strong></td>
-                              <td data-label="Chi nhánh xuất">{transfer.from}</td>
-                              <td data-label="Chi nhánh nhận">{transfer.to}</td>
-                              <td data-label="Bộ">
-                                {transfer.units.length} bộ · {transfer.units.map((unit) => unit.barcode).join(', ')}
-                              </td>
-                              <td data-label="Lý do">{transfer.note || '—'}</td>
-                              <td data-label="Trạng thái">
-                                <StatusLabel
-                                  text={transferStatus[transfer.status]}
-                                  tone={
-                                    transfer.status === 'RECEIVED'
-                                      ? 'success'
-                                      : transfer.status === 'REJECTED' || transfer.status === 'CANCELLED'
-                                        ? 'danger'
-                                        : 'warning'
-                                  }
-                                />
-                              </td>
-                              <td data-label="Chi tiết">
-                                <Button
-                                  type="button"
-                                  variant="quiet"
-                                  disabled={busy}
-                                  aria-pressed={detailOpen && current?.code === transfer.code}
-                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
-                                  onClick={() => {
-                                    if (detailOpen && selected === transfer.code) return;
-                                    setSelected(transfer.code);
-                                    setChecks({});
-                                    setReason('');
-                                    setIssue('');
-                                    setNotice('');
-                                    setDetailOpen(true);
-                                  }}
-                                >
-                                  Chi tiết
-                                </Button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </Panel>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Panel>
               {detailOpen && current && (
                 <DetailDialog
                   title={`Phiếu điều chuyển ${current.code}`}
                   onClose={() => setDetailOpen(false)}
                 >
-                <div tabIndex={0} role="region" aria-label="Chi tiết phiếu điều chuyển" key={current.code}>
-                  <Panel title={current.code}>
-                    <StatusLabel
-                      text={transferStatus[current.status]}
-                      tone={
-                        current.status === 'RECEIVED'
-                          ? 'success'
-                          : current.status === 'REJECTED' || current.status === 'CANCELLED'
-                            ? 'danger'
-                            : 'warning'
-                      }
-                    />
-                    <KeyFacts
-                      rows={[
-                        { label: 'Từ', value: current.from },
-                        { label: 'Đến', value: current.to },
-                        {
-                          label: 'Đã nhận',
-                          value: `${current.units.filter((item) => item.received).length}/${current.units.length} bộ`,
-                        },
-                        { label: 'Ghi chú', value: current.note },
-                        { label: 'Phiên bản', value: current.version },
-                      ]}
-                    />
-                    <h3>Kiểm từng bộ</h3>
-                    {current.units.map((u) => (
-                      <div className="feature-list-row" key={u.barcode}>
-                        <strong>{u.barcode}</strong>
-                        <span>
-                          Tình trạng xuất: {u.out ? (conditionLabels[u.out] ?? u.out) : 'Chưa xuất'}{' '}
-                          · Nhận: {u.received ?? 'Chưa nhận'}
-                        </span>
-                        {canManage && current.status === 'IN_TRANSIT' && !u.received ? (
-                          <SelectField
-                            label={`Tình trạng nhận ${u.barcode}`}
-                            value={checks[u.barcode] ?? ''}
-                            onChange={(e) => setChecks({ ...checks, [u.barcode]: e.target.value })}
-                          >
-                            <option value="">Chưa kiểm</option>
-                            <option value="GOOD">Tốt</option>
-                            <option value="FAIR">Cần theo dõi</option>
-                            <option value="DAMAGED">Hư hỏng</option>
-                          </SelectField>
-                        ) : (
-                          <small>
-                            Tình trạng nhận: {u.in ? (conditionLabels[u.in] ?? u.in) : '—'}
-                          </small>
-                        )}
-                      </div>
-                    ))}
-                    {canManage && (
-                      <div className="feature-actions">
-                        {current.status === 'REQUESTED' && (
-                          <Button disabled={busy} onClick={() => void advance(current, 'APPROVED')}>
-                            Duyệt điều chuyển
-                          </Button>
-                        )}
-                        {current.status === 'APPROVED' && (
-                          <Button
-                            disabled={busy}
-                            onClick={() => void advance(current, 'IN_TRANSIT')}
-                          >
-                            Kiểm và xuất bộ
-                          </Button>
-                        )}
-                        {current.status === 'IN_TRANSIT' && (
-                          <Button
-                            disabled={
-                              busy || !current.units.some((u) => !u.received && checks[u.barcode])
-                            }
-                            onClick={() => void advance(current, 'RECEIVED')}
-                          >
-                            Xác nhận nhận{' '}
-                            {current.units.filter((u) => !u.received && checks[u.barcode]).length}{' '}
-                            bộ
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                    {canManage && current.status === 'REQUESTED' && (
-                      <div className="destructive-area">
-                        <TextAreaField
-                          label="Lý do từ chối hoặc hủy"
-                          value={reason}
-                          onChange={(e) => setReason(e.target.value)}
-                        />
-                        <div className="feature-actions">
-                          <Button
-                            variant="danger"
-                            disabled={!reason.trim() || busy}
-                            onClick={() => void advance(current, 'REJECTED')}
-                          >
-                            Từ chối
-                          </Button>
-                          <Button
-                            variant="quiet"
-                            disabled={!reason.trim() || busy}
-                            onClick={() => void advance(current, 'CANCELLED')}
-                          >
-                            Hủy phiếu
-                          </Button>
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Chi tiết phiếu điều chuyển"
+                    key={current.code}
+                  >
+                    <Panel title={current.code}>
+                      <StatusLabel
+                        text={transferStatus[current.status]}
+                        tone={
+                          current.status === 'RECEIVED'
+                            ? 'success'
+                            : current.status === 'REJECTED' || current.status === 'CANCELLED'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      />
+                      <KeyFacts
+                        rows={[
+                          { label: 'Từ', value: current.from },
+                          { label: 'Đến', value: current.to },
+                          {
+                            label: 'Đã nhận',
+                            value: `${current.units.filter((item) => item.received).length}/${current.units.length} bộ`,
+                          },
+                          { label: 'Ghi chú', value: current.note },
+                          { label: 'Phiên bản', value: current.version },
+                        ]}
+                      />
+                      <h3>Kiểm từng bộ</h3>
+                      {current.units.map((u) => (
+                        <div className="feature-list-row" key={u.barcode}>
+                          <strong>{u.barcode}</strong>
+                          <span>
+                            Tình trạng xuất:{' '}
+                            {u.out ? (conditionLabels[u.out] ?? u.out) : 'Chưa xuất'} · Nhận:{' '}
+                            {u.received ?? 'Chưa nhận'}
+                          </span>
+                          {canReceive && !u.received ? (
+                            <SelectField
+                              label={`Tình trạng nhận ${u.barcode}`}
+                              value={checks[u.barcode] ?? ''}
+                              onChange={(e) =>
+                                setChecks({ ...checks, [u.barcode]: e.target.value })
+                              }
+                            >
+                              <option value="">Chưa kiểm</option>
+                              <option value="GOOD">Tốt</option>
+                              <option value="FAIR">Cần theo dõi</option>
+                              <option value="DAMAGED">Hư hỏng</option>
+                            </SelectField>
+                          ) : (
+                            <small>
+                              Tình trạng nhận: {u.in ? (conditionLabels[u.in] ?? u.in) : '—'}
+                            </small>
+                          )}
                         </div>
-                      </div>
+                      ))}
+                      {(canApproveOrReject || canShip || canReceive) && (
+                        <div className="feature-actions">
+                          {canApproveOrReject && (
+                            <Button
+                              disabled={busy}
+                              onClick={() => void advance(current, 'APPROVED')}
+                            >
+                              Duyệt điều chuyển
+                            </Button>
+                          )}
+                          {canShip && (
+                            <Button
+                              disabled={busy}
+                              onClick={() => void advance(current, 'IN_TRANSIT')}
+                            >
+                              Kiểm và xuất bộ
+                            </Button>
+                          )}
+                          {canReceive && (
+                            <Button
+                              disabled={
+                                busy || !current.units.some((u) => !u.received && checks[u.barcode])
+                              }
+                              onClick={() => void advance(current, 'RECEIVED')}
+                            >
+                              Xác nhận nhận{' '}
+                              {current.units.filter((u) => !u.received && checks[u.barcode]).length}{' '}
+                              bộ
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {(canApproveOrReject || canCancel) && (
+                        <div className="destructive-area">
+                          <TextAreaField
+                            label={
+                              canApproveOrReject && canCancel
+                                ? 'Lý do từ chối hoặc hủy'
+                                : canApproveOrReject
+                                  ? 'Lý do từ chối'
+                                  : 'Lý do hủy'
+                            }
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                          />
+                          <div className="feature-actions">
+                            {canApproveOrReject && (
+                              <Button
+                                variant="danger"
+                                disabled={!reason.trim() || busy}
+                                onClick={() => void advance(current, 'REJECTED')}
+                              >
+                                Từ chối
+                              </Button>
+                            )}
+                            {canCancel && (
+                              <Button
+                                variant="quiet"
+                                disabled={!reason.trim() || busy}
+                                onClick={() => void advance(current, 'CANCELLED')}
+                              >
+                                {current.status === 'APPROVED' ? 'Hủy trước khi xuất' : 'Hủy phiếu'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      <h3>Lịch sử</h3>
+                      <Timeline items={current.history} />
+                    </Panel>
+                    <InlineIssue
+                      text={issue}
+                      conflict={scenario === 'conflict' || scenario === 'version'}
+                    />
+                    {notice && (
+                      <Feedback tone="success" title="Đã cập nhật phiếu">
+                        {notice}
+                      </Feedback>
                     )}
-                    {canManage && current.status === 'APPROVED' && (
-                      <div className="destructive-area">
-                        <Button variant="quiet" onClick={() => void advance(current, 'CANCELLED')}>
-                          Hủy trước khi xuất
-                        </Button>
-                      </div>
+                    {scenario === 'unitBlocked' && (
+                      <Feedback tone="warning" title="Bộ bị block">
+                        Bộ đang vệ sinh hoặc sửa chữa không được xuất.
+                      </Feedback>
                     )}
-                    <h3>Lịch sử</h3>
-                    <Timeline items={current.history} />
-                  </Panel>
-                  <InlineIssue
-                    text={issue}
-                    conflict={scenario === 'conflict' || scenario === 'version'}
-                  />
-                  {notice && (
-                    <Feedback tone="success" title="Đã cập nhật phiếu">
-                      {notice}
-                    </Feedback>
-                  )}
-                  {scenario === 'unitBlocked' && (
-                    <Feedback tone="warning" title="Bộ bị block">
-                      Bộ đang vệ sinh hoặc sửa chữa không được xuất.
-                    </Feedback>
-                  )}
-                </div>
+                  </div>
                 </DetailDialog>
               )}
             </div>

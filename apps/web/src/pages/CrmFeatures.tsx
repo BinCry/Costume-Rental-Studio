@@ -34,10 +34,12 @@ export function CrmPage({
   scenario,
   branch,
   canManage,
+  canCreateCustomer,
 }: {
   scenario: DemoScenario;
   branch: string;
   canManage: boolean;
+  canCreateCustomer: boolean;
 }) {
   const realApiMode = apiEnabled && hasAccessToken();
   const loadCustomers = useCallback(
@@ -50,6 +52,7 @@ export function CrmPage({
   const [customerDetailOpen, setCustomerDetailOpen] = useState(false);
   const [interactionOpen, setInteractionOpen] = useState(false);
   const [interactionDiscardOpen, setInteractionDiscardOpen] = useState(false);
+  const [interactionHistoryOpen, setInteractionHistoryOpen] = useState(false);
   const [newCustomer, setNewCustomer] = useState<Customer>();
   const [issue, setIssue] = useState('');
   const [notice, setNotice] = useState('');
@@ -112,16 +115,14 @@ export function CrmPage({
   const openCustomer = (code: string) => {
     setSelected(code);
     setCustomerDetailOpen(true);
+    setInteractionHistoryOpen(false);
     setApiRentalHistoryErrors((current) => ({ ...current, [code]: false }));
     setApiInteractionErrors((current) => ({ ...current, [JSON.stringify([code, branch])]: false }));
     setIssue('');
     setNotice('');
   };
   const saveInteraction = async (customerCode: string) => {
-    if (!interactionNote.trim()) {
-      setIssue('Nhập nội dung trao đổi trước khi lưu.');
-      return;
-    }
+    if (!interactionNote.trim() || busy) return;
     setBusy(true);
     setIssue('');
     try {
@@ -137,9 +138,12 @@ export function CrmPage({
         [interactionKey]: [line, ...(current[interactionKey] ?? [])],
       }));
       setInteractionNote('');
-      setNotice('Đã ghi nhận trao đổi vào hồ sơ khách.');
+      setInteractionOpen(false);
+      setInteractionHistoryOpen(true);
+      setInteractionRetry((value) => value + 1);
+      setNotice('Đã lưu ghi chú liên hệ.');
     } catch (e) {
-      setIssue(e instanceof Error ? e.message : 'Chưa thể lưu trao đổi.');
+      setIssue(e instanceof Error ? e.message : 'Chưa lưu được ghi chú liên hệ.');
     } finally {
       setBusy(false);
     }
@@ -175,7 +179,7 @@ export function CrmPage({
             <PageHeading
               title="Khách hàng"
               action={
-                canManage ? (
+                canCreateCustomer ? (
                   <Button
                     variant="secondary"
                     onClick={() =>
@@ -286,10 +290,12 @@ export function CrmPage({
                             onClick={() => {
                               setIssue('');
                               setNotice('');
+                              setInteractionType('NOTE');
+                              setInteractionChannel('IN_PERSON');
                               setInteractionOpen(true);
                             }}
                           >
-                            + Ghi nhận trao đổi
+                            + Ghi chú liên hệ
                           </Button>
                         ) : undefined
                       }
@@ -339,19 +345,28 @@ export function CrmPage({
                           />
                         )}
                       </details>
-                      <details className="crm-history-section">
+                      <details
+                        className="crm-history-section"
+                        open={interactionHistoryOpen}
+                        onToggle={(event) => setInteractionHistoryOpen(event.currentTarget.open)}
+                      >
                         <summary>Lịch sử liên hệ</summary>
+                        {notice && (
+                          <p className="muted" role="status">
+                            {notice}
+                          </p>
+                        )}
                         {realApiMode &&
                         apiInteractions[JSON.stringify([person.code, branch])] === undefined &&
                         !apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
                           <p className="muted" role="status">
-                            Đang tải tương tác…
+                            Đang tải lịch sử liên hệ…
                           </p>
                         ) : realApiMode &&
                           apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
                           <Feedback
                             tone="danger"
-                            title="Chưa tải được lịch sử tương tác"
+                            title="Chưa tải được lịch sử liên hệ"
                             action={
                               <Button
                                 variant="secondary"
@@ -369,8 +384,10 @@ export function CrmPage({
                           >
                             Dữ liệu chưa được xác minh; thử tải lại để xem lịch sử mới nhất.
                           </Feedback>
-                        ) : (
+                        ) : personInteractions.length ? (
                           <Timeline items={personInteractions} />
+                        ) : (
+                          <p className="muted">Chưa có ghi chú liên hệ.</p>
                         )}
                       </details>
                     </Panel>
@@ -380,17 +397,14 @@ export function CrmPage({
             </div>
             {interactionOpen && person && (
               <DetailDialog
-                title={'Ghi nhận trao đổi · ' + person.name}
-                closeLabel="Đóng ghi nhận trao đổi"
+                title={`Ghi chú liên hệ · ${person.name}`}
+                closeLabel="Đóng ghi chú liên hệ"
                 onClose={closeInteraction}
               >
                 <div className="crm-interaction-dialog">
-                  <KeyFacts
-                    rows={[
-                      { label: 'Mã khách', value: person.code },
-                      { label: 'Điện thoại', value: person.phone },
-                    ]}
-                  />
+                  <p className="section-help">
+                    Lưu nội dung đã trao đổi vào lịch sử liên hệ nội bộ của khách.
+                  </p>
                   <div className="stack-form">
                     <SelectField
                       label="Loại trao đổi"
@@ -422,21 +436,18 @@ export function CrmPage({
                       label="Nội dung trao đổi"
                       value={interactionNote}
                       onChange={(event) => setInteractionNote(event.target.value)}
-                      placeholder="Tóm tắt nhu cầu hoặc kết quả trao đổi"
+                      placeholder="Ví dụ khách hẹn đến thử đồ lúc 10:00."
+                      maxLength={10_000}
+                      required
                     />
                     <InlineIssue text={issue} />
-                    {notice && (
-                      <Feedback tone="success" title="Đã lưu ghi nhận">
-                        {notice}
-                      </Feedback>
-                    )}
                     <div className="feature-actions">
                       <Button
                         loading={busy}
                         disabled={!interactionNote.trim()}
                         onClick={() => void saveInteraction(person.code)}
                       >
-                        Lưu ghi nhận
+                        Lưu ghi chú
                       </Button>
                       <Button variant="secondary" disabled={busy} onClick={closeInteraction}>
                         Hủy
@@ -462,7 +473,7 @@ export function CrmPage({
                 <p>Nội dung trao đổi đang nhập sẽ bị xóa.</p>
               </ConfirmDialog>
             )}
-            {newCustomer && (
+            {newCustomer && canCreateCustomer && (
               <ConfirmDialog
                 title="Tạo hồ sơ khách"
                 confirmText="Lưu hồ sơ"
