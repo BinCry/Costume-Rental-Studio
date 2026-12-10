@@ -581,3 +581,39 @@
     padding: 10px 12px 12px;
   }
 }
+
+.chat-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 13px;
+}
+.chat-order-chip button {
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+}
+.chat-order-chip button:hover {
+  background: var(--surface-muted, #f3f4f6);
+}
+
+/* Nút chat không nổi trên hộp thoại và không che nội dung cuối trang. */
+body:has([role='dialog'][aria-modal='true']) .chat-launcher {
+  display: none;
+}
+@media (max-width: 720px) {
+  body:has(.chat-launcher:not([hidden])) main {
+    padding-bottom: 76px;
+  }
+  .chat-widget-destination .branch-location-note {
+    display: none;
+  }
+}

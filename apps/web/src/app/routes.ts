@@ -145,8 +145,8 @@ export function portalAreaForPath(pathname: string): PortalArea | undefined {
     ['/dat-thue', '/don-cua-toi', '/tai-khoan'].includes(path)
   )
     return 'CUSTOMER';
-  if (path.startsWith('/quan-tri/')) return 'ADMIN';
-  if (path.startsWith('/van-hanh/')) return 'STAFF';
+  if (path === '/quan-tri' || path.startsWith('/quan-tri/')) return 'ADMIN';
+  if (path === '/van-hanh' || path.startsWith('/van-hanh/')) return 'STAFF';
   if (['/dang-nhap', '/dang-ky', '/quen-mat-khau', '/auth/google/callback'].includes(path))
     return 'AUTH';
   return undefined;
@@ -190,6 +190,12 @@ export function readRoute(): Route {
     return { screen: 'notFound', params };
   }
   if (path === '/auth/google/callback') return { screen: 'login', params };
+  // Gõ thẳng địa chỉ gốc của khu làm việc thì đưa về trang đầu của khu đó, thay vì báo 404.
+  if (path === '/van-hanh' || path === '/quan-tri') {
+    const target = path === '/van-hanh' ? paths.dashboard : paths.reports;
+    window.history.replaceState(window.history.state, '', `${target}${window.location.search}`);
+    return { screen: path === '/van-hanh' ? 'dashboard' : 'reports', params };
+  }
   if (path === paths.active || path === paths.adminActive) {
     if (!params.has('filter')) params.set('filter', 'Đang thuê');
     return { screen: path === paths.adminActive ? 'adminOrders' : 'orders', params };

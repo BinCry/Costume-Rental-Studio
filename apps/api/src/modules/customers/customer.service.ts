@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import { AppError } from '../../common/errors/app-error.js';
 import { prisma } from '../../database/prisma.js';
 import type { CreateCustomerInput } from './customer.schema.js';
@@ -14,6 +12,7 @@ import {
   lockGlobalAdminInvariant,
 } from '../rbac/admin-invariant.js';
 import type { UpdateCustomerInput } from './customer.schema.js';
+import { generateCustomerCode } from './customer-code.js';
 
 export type CustomerActor = AuthenticatedActor;
 
@@ -70,7 +69,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Customer
           customer: {
             create: {
               ...profile,
-              customerCode: `CUS-${randomUUID()}`,
+              customerCode: generateCustomerCode(),
               preferredBranchId: branchId,
               birthday: birthday ? new Date(`${birthday}T00:00:00.000Z`) : undefined,
             },

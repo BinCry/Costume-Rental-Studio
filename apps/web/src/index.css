@@ -923,6 +923,21 @@ small {
   font-size: 12px;
   margin: 12px 0 0;
 }
+.item-lines {
+  display: grid;
+  gap: 4px;
+}
+.order-action-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--warning-fg);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
 .dialog-backdrop {
   position: fixed;
   inset: 0;
@@ -2145,7 +2160,10 @@ small {
 }
 @media (max-width: 560px) {
   .booking-success-details {
-    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .booking-success-details > div {
+    padding: 8px 12px;
   }
 }
 .staff-page-heading {
@@ -2578,9 +2596,8 @@ small {
   }
   .customer-order-card > span:first-child > strong {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
   }
   .customer-order-card .status {
     flex: 0 1 auto;
@@ -11576,4 +11593,105 @@ small {
   .promotion-admin-table table {
     min-width: 0;
   }
+}
+
+.booking-costume-search {
+  width: 100%;
+  min-height: 40px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.costume-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+.costume-title-link:hover,
+.costume-title-link:focus-visible {
+  text-decoration: underline;
+}
+a.costume-media {
+  display: block;
+}
+
+/* Nút chọn tệp dùng chung kiểu nút phụ của hệ thống thay cho nút mặc định của trình duyệt. */
+input[type='file']::file-selector-button {
+  margin-right: 12px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius-md);
+  background: #fff;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+input[type='file']::file-selector-button:hover {
+  background: var(--surface-muted, #f3f4f6);
+}
+/* Chỗ đã tự ghi "Đã chọn N ảnh" thì ẩn dòng chữ mặc định của trình duyệt. */
+.file-input--quiet {
+  color: transparent;
+  max-width: 180px;
+}
+
+.task-order-labels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* UX-040: chia độ rộng cột hợp lý ở màn 1366 px. */
+.inventory-unit-table td:first-child {
+  max-width: 150px;
+}
+.inventory-unit-table td:nth-child(5) {
+  max-width: 180px;
+  white-space: normal;
+}
+.inventory-unit-table td:first-child strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inventory-unit-table td:nth-child(2) {
+  min-width: 220px;
+}
+@media (max-width: 1439px) {
+  .inventory-unit-table table {
+    min-width: 0;
+  }
+  .inventory-unit-table :is(th, td):nth-child(7) {
+    display: none;
+  }
+}
+.order-table td:first-child strong,
+.order-table .status,
+.review-admin-table .review-admin-metadata,
+.transfer-admin-table .status {
+  white-space: nowrap;
+}
+.admin-model-search {
+  display: grid;
+  gap: 6px;
+  max-width: 360px;
+  margin-bottom: 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.transfer-next-step {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+.role-description {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-weight: 400;
 }

@@ -156,14 +156,18 @@ export async function getOverview(actor: AuthenticatedActor, query: ReportQueryI
     }),
   ]);
   const revenueRows = revenueEntries(paymentRows, query);
+  const refundedIn = (payment: (typeof paymentRows)[number]) =>
+    payment.refunds
+      .filter((refund) => refund.status === 'COMPLETED' && inRange(refund.completedAt, query))
+      .reduce((refundSum, refund) => refundSum + refund.amountVnd, zero());
   const completedRefundVnd = paymentRows.reduce(
-    (sum, payment) =>
-      sum +
-      payment.refunds
-        .filter((refund) => refund.status === 'COMPLETED' && inRange(refund.completedAt, query))
-        .reduce((refundSum, refund) => refundSum + refund.amountVnd, zero()),
+    (sum, payment) => sum + refundedIn(payment),
     zero(),
   );
+  // Tách hoàn cọc khỏi tổng hoàn: hoàn cọc là trả lại tiền giữ hộ, không làm giảm doanh thu.
+  const completedDepositRefundVnd = paymentRows
+    .filter((payment) => payment.purpose === 'DEPOSIT')
+    .reduce((sum, payment) => sum + refundedIn(payment), zero());
   // The deposit balance is current, so completed refunds count across all periods.
   const depositBalances = new Map<string, bigint>();
   for (const payment of paymentRows) {
@@ -197,6 +201,7 @@ export async function getOverview(actor: AuthenticatedActor, query: ReportQueryI
       .reduce((sum, payment) => sum + payment.amountVnd, zero()),
     depositsHeldVnd,
     completedRefundVnd,
+    completedDepositRefundVnd,
     outstandingVnd,
     averageOrderValueVnd: orders.length ? revenueVnd / BigInt(orders.length) : zero(),
   };

@@ -1,5 +1,6 @@
 import { checkPublicAvailabilityBatch } from '../api/client';
 import type { CatalogItem } from '../fixtures/types';
+import { colorLabel } from '../components/statusLabels';
 
 export type CatalogAvailability = 'loading' | 'available' | 'unavailable' | 'error';
 
@@ -26,7 +27,7 @@ export async function checkCatalogAvailability(
       .map((variant) => ({
         modelId: item.id,
         variantId: variant.id,
-        label: `${variant.size} / ${variant.color}${variant.edition ? ` · ${variant.edition}` : ''}`,
+        label: `${variant.size} / ${colorLabel(variant.color)}${variant.edition ? ` · ${variant.edition}` : ''}`,
       })),
   );
   const checks: { modelId: string; label: string; available: boolean | null }[] = [];

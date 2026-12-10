@@ -400,7 +400,9 @@ function StudioAppContent({
       setApiSessionError(undefined);
       setApiSessionReady(true);
       window.dispatchEvent(new Event('api-session-changed'));
-      go('catalog');
+      const area = portalAreaForPath(window.location.pathname);
+      if (area === 'ADMIN' || area === 'STAFF') go('login', { portal: area });
+      else go('catalog');
       setSigningOut(false);
     }
   };
@@ -414,9 +416,29 @@ function StudioAppContent({
   // The callback restores the intended route after session recovery.
   const completingGoogleSignIn =
     route.screen === 'login' && route.params.get('status') === 'success';
+  useEffect(() => {
+    const area = portalAreaForPath(window.location.pathname);
+    document.title =
+      area === 'ADMIN'
+        ? 'Quản trị · Studio Trang Phục'
+        : area === 'STAFF'
+          ? 'Vận hành · Studio Trang Phục'
+          : 'Studio Trang Phục · Thuê trang phục';
+  }, [route.screen]);
   const wrongPortal = Boolean(
     apiIdentity && !completingGoogleSignIn && !canActorAccessScreen(actorGroup, route.screen),
   );
+  // Người dùng chủ động mở khu vận hành/quản trị bằng tài khoản không đủ quyền: giải thích thay vì
+  // âm thầm chuyển trang.
+  const requestedPortal =
+    route.screen === 'login'
+      ? new URLSearchParams(window.location.search).get('portal')?.toUpperCase()
+      : portalAreaForPath(window.location.pathname);
+  const portalDenied =
+    wrongPortal &&
+    actorGroup !== 'ADMIN' &&
+    (requestedPortal === 'STAFF' || requestedPortal === 'ADMIN') &&
+    requestedPortal !== actorGroup;
   const productionApiMode = apiEnabled && !import.meta.env.DEV;
   const authSessionResolving = productionApiMode && !apiSessionReady;
   const staffNavigationPending =
@@ -549,12 +571,12 @@ function StudioAppContent({
         ? actorHomeScreen
         : 'catalog';
   useEffect(() => {
-    if (!apiSessionReady || !wrongPortal) return;
+    if (!apiSessionReady || !wrongPortal || portalDenied) return;
     const destination = defaultPathForActor(actorGroup);
     if (window.location.pathname !== destination || window.location.search) {
       window.location.replace(destination);
     }
-  }, [actorGroup, apiSessionReady, route.screen, wrongPortal]);
+  }, [actorGroup, apiSessionReady, route.screen, wrongPortal, portalDenied]);
   const staffApiRoles =
     apiIdentity?.roles.filter(
       (entry) => entry.actorGroup === 'ADMIN' || entry.actorGroup === 'STAFF',
@@ -1338,6 +1360,39 @@ function StudioAppContent({
                   </button>
                 </div>
               </div>
+            ) : portalDenied ? (
+              <div className="feedback feedback-warning" role="alert">
+                <div>
+                  <strong>
+                    Tài khoản này không có quyền vào khu{' '}
+                    {requestedPortal === 'ADMIN' ? 'quản trị' : 'vận hành'}
+                  </strong>
+                  <p>
+                    Bạn đang đăng nhập bằng tài khoản {actorLabel.toLowerCase()}. Đăng xuất rồi đăng
+                    nhập bằng tài khoản do studio cấp để tiếp tục.
+                  </p>
+                  <div className="feature-actions">
+                    <button
+                      type="button"
+                      className="button button-primary"
+                      onClick={() => {
+                        void signOut().then(() =>
+                          go('login', { portal: requestedPortal ?? 'STAFF' }),
+                        );
+                      }}
+                    >
+                      Đăng xuất để đổi tài khoản
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => window.location.replace(defaultPathForActor(actorGroup))}
+                    >
+                      Về trang của tôi
+                    </button>
+                  </div>
+                </div>
+              </div>
             ) : wrongPortal ? (
               <div className="feedback feedback-info" role="status">
                 <div>
@@ -1383,10 +1438,23 @@ function StudioAppContent({
                 <section className="not-found-card" aria-labelledby="not-found-title">
                   <p className="eyebrow">KHÔNG TÌM THẤY TRANG</p>
                   <h1 id="not-found-title">Liên kết này không tồn tại</h1>
-                  <p>Kiểm tra lại địa chỉ hoặc quay về bộ sưu tập để tiếp tục tìm trang phục.</p>
-                  <Button onClick={() => go('catalog')}>
-                    Về bộ sưu tập <Icon name="arrow" size={18} />
-                  </Button>
+                  {portalAreaForPath(window.location.pathname) ? (
+                    <>
+                      <p>Kiểm tra lại địa chỉ, hoặc quay về bảng việc để tiếp tục.</p>
+                      <Button onClick={() => go(actorHomeScreen)}>
+                        Về trang làm việc <Icon name="arrow" size={18} />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        Kiểm tra lại địa chỉ hoặc quay về bộ sưu tập để tiếp tục tìm trang phục.
+                      </p>
+                      <Button onClick={() => go('catalog')}>
+                        Về bộ sưu tập <Icon name="arrow" size={18} />
+                      </Button>
+                    </>
+                  )}
                 </section>
               </div>
             )}

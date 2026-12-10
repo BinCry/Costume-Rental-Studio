@@ -204,6 +204,7 @@ export interface ReportSnapshot {
   overdueOrders?: number;
   /** Completed deposit refunds reported by the API, in VND. */
   completedRefund?: number;
+  completedDepositRefund?: number;
   inventoryTotalUnits?: number;
   inventoryByStatus?: { status: string; count: number }[];
   inventoryByCondition?: { condition: string; count: number }[];
@@ -239,6 +240,8 @@ export interface CustomerOrder {
   status: OrderStatus;
   branch: string;
   pickup: string;
+  /** ISO time from the API, used to tell a missed pickup. */
+  pickupAt?: string;
   due: string;
   costume: string;
   variant: string;
@@ -250,6 +253,8 @@ export interface CustomerOrder {
   advanceDepositVnd?: number;
   depositHoldUntil?: string;
   extra: number;
+  extraStatus?: string;
+  extraNote?: string;
   refund: number;
   rentalStatus: string;
   depositStatus: string;
@@ -878,7 +883,7 @@ const customerOrders: CustomerOrder[] = [
     refund: 0,
     rentalStatus: 'Chưa thu',
     depositStatus: 'Chưa thu',
-    refundStatus: 'Chưa phát sinh',
+    refundStatus: 'Chưa có',
     returnStatus: 'Chưa giao',
     history: ['03/10/2026 · Gửi yêu cầu thuê', '03/10/2026 · Chờ studio xác nhận'],
     canCancel: true,
@@ -898,7 +903,7 @@ const customerOrders: CustomerOrder[] = [
     refund: 0,
     rentalStatus: 'Chưa thu',
     depositStatus: 'Chưa thu',
-    refundStatus: 'Chưa phát sinh',
+    refundStatus: 'Chưa có',
     returnStatus: 'Chưa giao',
     history: ['03/10/2026 · Đã gán bộ BC-028', '03/10/2026 · Sẵn sàng nhận'],
     canCancel: false,
@@ -918,7 +923,7 @@ const customerOrders: CustomerOrder[] = [
     refund: 0,
     rentalStatus: 'Đã thu',
     depositStatus: 'Đang giữ',
-    refundStatus: 'Chưa phát sinh',
+    refundStatus: 'Chưa có',
     returnStatus: 'Chưa trả',
     history: ['01/10/2026 · Đã giao BC-031', '01/10/2026 · Đã thu thuê và cọc'],
     canCancel: false,
@@ -958,7 +963,7 @@ const customerOrders: CustomerOrder[] = [
     refund: 0,
     rentalStatus: 'Đã thu',
     depositStatus: 'Đang giữ',
-    refundStatus: 'Chưa phát sinh',
+    refundStatus: 'Chưa có',
     returnStatus: 'Chưa trả',
     history: ['02/10/2026 · Đã giao BC-035 và BC-036', '02/10/2026 · Đã thu thuê và cọc'],
     canCancel: false,
@@ -1181,7 +1186,7 @@ export const studioAdapter = {
       money: [
         { label: 'Tiền thuê', amount: quote.rental, status: 'Chưa thu', tone: 'neutral' },
         { label: 'Tiền cọc', amount: quote.deposit, status: 'Chưa thu', tone: 'neutral' },
-        { label: 'Phụ phí / hoàn', amount: 0, status: 'Chưa phát sinh', tone: 'neutral' },
+        { label: 'Phụ phí', amount: 0, status: 'Chưa có', tone: 'neutral' },
       ],
       history: [
         '03/10/2026 · Tạo yêu cầu fixture',
@@ -1212,7 +1217,7 @@ export const studioAdapter = {
       refund: 0,
       rentalStatus: 'Chưa thu',
       depositStatus: 'Chưa thu',
-      refundStatus: 'Chưa phát sinh',
+      refundStatus: 'Chưa có',
       returnStatus: 'Chưa giao',
       history: ['03/10/2026 · Tạo yêu cầu fixture', '03/10/2026 · Chờ studio xác nhận'],
       canCancel: true,

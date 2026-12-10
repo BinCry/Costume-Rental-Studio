@@ -9,6 +9,7 @@ import { assertEmailOtpDeliveryAvailable, deliverEmailOtp } from './otp.delivery
 import type { RegisterCustomerInput } from './registration.schema.js';
 import { accessSecret, issueSessionTokens, type SessionMetadata } from '../token.service.js';
 import { lockActiveBranch } from '../../branches/branch.service.js';
+import { generateCustomerCode } from '../../customers/customer-code.js';
 
 const otpLifetimeMs = 5 * 60 * 1000;
 const resendCooldownMs = 60 * 1000;
@@ -153,7 +154,7 @@ export async function registerCustomer(
             emailVerifiedAt: now,
             customer: {
               create: {
-                customerCode: `CUS-${randomUUID()}`,
+                customerCode: generateCustomerCode(),
                 preferredBranchId: input.preferredBranchId,
               },
             },

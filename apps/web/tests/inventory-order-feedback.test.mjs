@@ -114,7 +114,7 @@ describe('inventory and rental order feedback', () => {
     ).rejects.toMatchObject({
       status: 409,
       message:
-        'Thao tác chưa được thực hiện vì dữ liệu không còn ở trạng thái phù hợp. Hãy tải lại và kiểm tra trạng thái hiện tại trước khi thử lại.',
+        'Chưa thực hiện được vì đơn hoặc bộ vừa thay đổi ở nơi khác. Tải lại trang để xem trạng thái mới rồi thử lại.',
     });
   });
 });

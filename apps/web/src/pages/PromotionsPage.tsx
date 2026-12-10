@@ -93,8 +93,9 @@ function promotionPayload(form: PromotionFormState): PromotionMutation {
 }
 
 function promotionStatus(item: PromotionRecord, now: number) {
-  if (!item.isActive) return { label: 'Đã tắt', tone: 'neutral' as const };
+  // Hết hạn là thông tin quan trọng hơn bật/tắt: mã hết hạn không dùng được dù đang bật.
   if (new Date(item.endAt).getTime() <= now) return { label: 'Hết hạn', tone: 'neutral' as const };
+  if (!item.isActive) return { label: 'Đã tắt', tone: 'neutral' as const };
   if (new Date(item.startAt).getTime() > now)
     return { label: 'Sắp bắt đầu', tone: 'warning' as const };
   return { label: 'Đang áp dụng', tone: 'success' as const };
@@ -263,11 +264,24 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
     }
   };
 
-  const visibleItems = items.filter((item) =>
-    `${item.code} ${item.name}`
-      .toLocaleLowerCase('vi')
-      .includes(search.trim().toLocaleLowerCase('vi')),
-  );
+  const statusRank: Record<string, number> = {
+    'Đang áp dụng': 0,
+    'Sắp bắt đầu': 1,
+    'Đã tắt': 2,
+    'Hết hạn': 3,
+  };
+  const visibleItems = items
+    .filter((item) =>
+      `${item.code} ${item.name}`
+        .toLocaleLowerCase('vi')
+        .includes(search.trim().toLocaleLowerCase('vi')),
+    )
+    .sort(
+      (left, right) =>
+        (statusRank[promotionStatus(left, now).label] ?? 4) -
+          (statusRank[promotionStatus(right, now).label] ?? 4) ||
+        left.code.localeCompare(right.code, 'vi'),
+    );
   const formDirty = JSON.stringify(form) !== formBaseline;
   const openPromotion = (item: PromotionRecord) => {
     const nextForm = promotionFormFromRecord(item);
@@ -563,7 +577,11 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                             <strong>{item.code}</strong>
                             <span className="promotion-admin-name">{item.name}</span>
                             <details className="promotion-admin-conditions">
-                              <summary>Giới hạn lượt</summary>
+                              <summary>
+                                {item.totalUsageLimit === null
+                                  ? `Không giới hạn · ${item.perCustomerLimit} lượt/khách`
+                                  : `Giới hạn ${item.totalUsageLimit} lượt`}
+                              </summary>
                               {item.totalUsageLimit === null
                                 ? 'Không giới hạn tổng lượt'
                                 : `${item.totalUsageLimit} lượt tổng`}{' '}
@@ -609,17 +627,19 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                             >
                               Sửa
                             </Button>
-                            <Button
-                              variant={item.isActive ? 'danger' : 'secondary'}
-                              loading={busyId === item.id}
-                              disabled={!canManage || !realApiMode || (!item.isActive && expired)}
-                              onClick={() => {
-                                if (item.isActive) setPendingStatusPromotion(item);
-                                else void changeStatus(item);
-                              }}
-                            >
-                              {item.isActive ? 'Tắt mã' : expired ? 'Đã hết hạn' : 'Bật mã'}
-                            </Button>
+                            {!(expired && !item.isActive) && (
+                              <Button
+                                variant={item.isActive ? 'danger' : 'secondary'}
+                                loading={busyId === item.id}
+                                disabled={!canManage || !realApiMode}
+                                onClick={() => {
+                                  if (item.isActive) setPendingStatusPromotion(item);
+                                  else void changeStatus(item);
+                                }}
+                              >
+                                {item.isActive ? 'Tắt mã' : 'Bật mã'}
+                              </Button>
+                            )}
                           </div>
                         </td>
                       </tr>
