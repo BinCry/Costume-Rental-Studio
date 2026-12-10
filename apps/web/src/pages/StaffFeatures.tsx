@@ -162,7 +162,7 @@ function CounterCustomerPicker({
                   <span className="counter-customer-picker-option-name">{customer.name}</span>
                   <span className="counter-customer-picker-option-meta">
                     {[
-                      customer.phone.trim() ? customer.phone : customer.email,
+                      customer.phone.trim() ? displayPhone(customer.phone) : customer.email,
                       customer.code,
                       customer.preferredBranch,
                     ]

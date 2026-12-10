@@ -82,14 +82,13 @@ function orderTimestamp(value: string | undefined, fallback: string) {
       ).getTime()
     : Number.POSITIVE_INFINITY;
 }
-function compareOrders(left: Order, right: Order, sort: OrderSort) {
+function compareOrders(left: Order, right: Order, sort: OrderSort, now = Date.now()) {
   if (sort === 'code-asc') return left.id.localeCompare(right.id, 'vi');
   if (sort === 'upcoming') {
     // Đơn còn việc lên trước; trong đó đơn có mốc (nhận hoặc trả) gần hiện tại nhất lên đầu.
     const leftClosed = closedOrderStatuses.includes(left.status);
     const rightClosed = closedOrderStatuses.includes(right.status);
     if (leftClosed !== rightClosed) return leftClosed ? 1 : -1;
-    const now = Date.now();
     const nextMark = (order: Order) =>
       ['ACTIVE', 'RETURN_INSPECTION'].includes(order.status)
         ? orderTimestamp(order.apiPlannedDueAt, order.returnAt)
@@ -246,7 +245,7 @@ export function OrdersPage({
           .toLocaleLowerCase('vi')
           .includes(search.toLocaleLowerCase('vi')),
     )
-    .sort((left, right) => compareOrders(left, right, sort));
+    .sort((left, right) => compareOrders(left, right, sort, observedAt));
   const pageCount = Math.max(1, Math.ceil(visible.length / orderPageSize));
   const deepLinkIndex = initialOrderId
     ? visible.findIndex((entry) => entry.id === initialOrderId)

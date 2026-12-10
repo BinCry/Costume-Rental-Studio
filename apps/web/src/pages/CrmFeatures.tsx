@@ -313,7 +313,7 @@ export function CrmPage({
                       <KeyFacts
                         rows={[
                           { label: 'Mã khách', value: person.code },
-                          { label: 'Điện thoại', value: person.phone },
+                          { label: 'Điện thoại', value: displayPhone(person.phone) },
                           { label: 'Email', value: person.email },
                           { label: 'Chi nhánh ưu tiên', value: person.preferredBranch },
                         ]}

@@ -512,7 +512,7 @@ function ReturnSettlementWorkflow({
       else
         await recordBankTransferPayment(order.id, 'EXTRA', amount, extraTransferReference.trim());
       setExtraAttemptKey(crypto.randomUUID());
-      setMessage('Đã gửi khoản thu bổ sung. Đang tải lại số dư và trạng thái từ máy chủ.');
+      setMessage(`Đã ghi nhận khoản thu bổ sung ${money(amount)}. Đang cập nhật quyết toán.`);
       setReloadRevision((revision) => revision + 1);
       onRefresh();
     } catch (caught: unknown) {
@@ -556,8 +556,8 @@ function ReturnSettlementWorkflow({
       setCashRefundAttemptId(crypto.randomUUID());
       setMessage(
         closedBeforePickup
-          ? 'Đã ghi nhận hoàn tiền.'
-          : 'Đã ghi nhận hoàn cọc. Đang tải lại số dư quyết toán.',
+          ? `Đã ghi nhận hoàn ${money(Number(refund.amountVnd))} cho khách.`
+          : `Đã ghi nhận hoàn cọc ${money(Number(refund.amountVnd))} cho khách. Đang cập nhật quyết toán.`,
       );
     } catch (caught: unknown) {
       setIssue(
@@ -2357,6 +2357,11 @@ export function OrderDetailShell({
                 </span>
               </div>
             </section>
+            {progressRestored && !result?.completed && (
+              <Feedback tone="info" title="Đã khôi phục tiến độ lần trước">
+                Các bộ đã quét và ô đã tick vẫn còn. Ảnh bằng chứng cần chọn lại.
+              </Feedback>
+            )}
             {!backendReturnReady && (
               <section className="task-card" id="task-scan" hidden={displayedTaskStep !== 0}>
                 <div className="task-card-heading">
@@ -2369,11 +2374,7 @@ export function OrderDetailShell({
                   Quét từng bộ để chắc đúng đồ. Chưa có gì được ghi cho đến khi bạn bấm xác nhận ở
                   bước cuối.
                 </p>
-                {progressRestored && (
-                  <p className="section-help" role="status">
-                    Đã khôi phục các bộ đã quét và ô đã tick lần trước. Ảnh bằng chứng cần chọn lại.
-                  </p>
-                )}
+
                 <div className="scan-form">
                   <Field
                     label="Barcode bộ trang phục"
