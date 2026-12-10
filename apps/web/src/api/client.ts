@@ -1,3 +1,4 @@
+import { colorLabel, unitStatusLabels } from '../components/statusLabels';
 import type { BookingDraft, CatalogItem, Order, QueueTask, QuoteSnapshot } from '../fixtures/types';
 import { bookingItems } from '../fixtures/types';
 import type {
@@ -143,6 +144,7 @@ interface ApiOrder {
     unitDailyPriceVnd?: string | number | bigint;
     unitDepositVnd?: string | number | bigint;
     billableDays?: number;
+    damageNotes?: string | null;
     damageFeeVnd?: string | number | bigint;
     missingFeeVnd?: string | number | bigint;
     accessories?: {
@@ -172,6 +174,9 @@ interface ApiOrder {
   }[];
   lateFeeVnd?: string | number | bigint;
   otherFeeVnd?: string | number | bigint;
+  depositDeductionVnd?: string | number | bigint;
+  returnNotes?: string | null;
+  settlementNote?: string | null;
   events?: { occurredAt?: string; eventType?: string }[];
 }
 interface ApiUnit {
@@ -304,6 +309,7 @@ interface ApiInteraction {
   interactionType?: string;
   channel?: string;
   summary?: string;
+  staff?: { user?: { displayName?: string | null } | null } | null;
 }
 interface ApiTransfer {
   id: string;
@@ -403,6 +409,7 @@ interface ApiOverviewReport {
   rentalRevenueVnd: string | number | bigint;
   depositsHeldVnd: string | number | bigint;
   completedRefundVnd?: string | number | bigint;
+  completedDepositRefundVnd?: string | number | bigint;
 }
 interface ApiRentalReport {
   totalOrders: number;
@@ -657,8 +664,10 @@ function apiErrorMessage(status: number, code: string) {
       'Khung giờ này bị trùng với lịch xử lý khác. Hãy chọn thời gian khác.',
     CAPACITY_WINDOW_VERSION_CONFLICT:
       'Khung giờ vừa được người khác cập nhật. Hãy tải lại danh sách trước khi sửa.',
-    UNIT_STILL_WITH_CUSTOMER: 'Bộ trang phục chưa được trả tại chi nhánh nhận.',
-    UNIT_NOT_READY: 'Bộ được chọn chưa sẵn sàng để giao.',
+    UNIT_STILL_WITH_CUSTOMER:
+      'Bộ này chưa được trả từ đơn thuê trước. Đổi sang bộ khác cùng size, hoặc chờ khách trước trả đồ.',
+    UNIT_NOT_READY:
+      'Bộ được chọn chưa ở trạng thái Sẵn sàng (có thể đang vệ sinh hoặc sửa). Đổi sang bộ khác, hoặc nhờ kho chuyển bộ sang Sẵn sàng.',
     UNIT_BLOCK_NOT_STARTED:
       'Lịch xử lý chưa đến giờ bắt đầu. Bộ vẫn đang ở trạng thái chờ; thử lại khi đến giờ đã hẹn.',
     PAYMENT_AMOUNT_EXCEEDS_BALANCE: 'Số tiền vượt quá khoản còn phải thu. Hãy tải lại quyết toán.',
@@ -672,7 +681,7 @@ function apiErrorMessage(status: number, code: string) {
     PAYMENT_GATEWAY_STATUS_UNKNOWN:
       'Chưa xác minh được trạng thái cổng thanh toán. Hãy tải lại quyết toán trước khi thử lại.',
     PAYMENT_RECONCILIATION_REQUIRED:
-      'Giao dịch đang cần đối soát. Không tạo khoản thu mới trước khi kiểm tra.',
+      'Đơn có một chuyển khoản chưa được xác nhận. Xác nhận hoặc hủy giao dịch đó trong mục thanh toán của đơn, rồi mới thu khoản mới.',
     PROMOTION_INVALID:
       'Mã ưu đãi không hợp lệ, chưa đến hạn, đã hết hạn hoặc đơn chưa đạt mức tối thiểu.',
     PROMOTION_LIMIT_REACHED: 'Mã ưu đãi đã hết lượt sử dụng cho bạn hoặc toàn hệ thống.',
@@ -685,14 +694,13 @@ function apiErrorMessage(status: number, code: string) {
     ASSESSMENT_REQUIRED:
       'Cần lưu kết quả kiểm tra toàn bộ trang phục và phụ kiện trước khi quyết toán.',
     ASSESSMENT_LOCKED:
-      'Đánh giá đã bị khóa do giao dịch tài chính phát sinh. Tải lại dữ liệu và đối chiếu lịch sử.',
+      'Kết quả kiểm đồ không sửa được nữa vì đã có tiền thu hoặc hoàn theo kết quả này. Muốn điều chỉnh, hãy ghi thêm khoản thu hoặc hoàn.',
     SETTLEMENT_LOCKED:
-      'Quyết toán đã bị khóa do giao dịch tài chính phát sinh. Tải lại và đối chiếu lịch sử.',
-    SETTLEMENT_CONFLICT:
-      'Thông tin quyết toán đã thay đổi. Tải lại snapshot và kiểm tra lại số liệu.',
-    SETTLEMENT_REQUIRED: 'Các khoản thanh toán hoặc hoàn cọc chưa đáp ứng điều kiện đóng đơn.',
-    SETTLEMENT_NOT_READY:
-      'Snapshot máy chủ chưa xác nhận đủ điều kiện hoàn tất. Tải lại trước khi thao tác.',
+      'Quyết toán không sửa được nữa vì đã có tiền thu hoặc hoàn. Muốn điều chỉnh, hãy ghi thêm khoản thu hoặc hoàn.',
+    SETTLEMENT_CONFLICT: 'Số liệu quyết toán vừa thay đổi. Tải lại trang rồi kiểm tra lại số tiền.',
+    SETTLEMENT_REQUIRED:
+      'Chưa hoàn tất được đơn: còn khoản phải thu hoặc tiền cọc chưa hoàn. Xem dòng "Còn phải thu" và "Còn phải hoàn cọc" ở mục Quyết toán.',
+    SETTLEMENT_NOT_READY: 'Chưa đủ điều kiện hoàn tất đơn. Tải lại trang để xem khoản còn thiếu.',
 
     AI_SERVICE_NOT_CONFIGURED:
       'Ops Agent chưa được cấu hình dịch vụ AI. Hãy giữ nguyên câu hỏi và kiểm tra cấu hình máy chủ.',
@@ -729,7 +737,7 @@ function apiErrorMessage(status: number, code: string) {
       'Dữ liệu của tình huống vừa thay đổi. Kế hoạch cũ đã mất hiệu lực; hãy tải lại và phân tích lại trước khi xác nhận.',
 
     IDEMPOTENCY_CONFLICT:
-      'Yêu cầu đã thay đổi so với lần gửi trước. Hãy tải lại đơn và kiểm tra giao dịch.',
+      'Thao tác này vừa được gửi trước đó. Tải lại đơn để xem đã được ghi chưa, tránh thu hoặc hoàn hai lần.',
     QUOTE_CHANGED: 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
     QUOTE_CONTEXT_MISSING: 'Hãy tải lại báo giá trước khi gửi yêu cầu.',
     INVALID_ORDER_TRANSITION: 'Đơn đã chuyển sang trạng thái khác. Hãy tải lại trước khi thao tác.',
@@ -754,7 +762,7 @@ function apiErrorMessage(status: number, code: string) {
       'Tệp tải lên không thuộc mẫu này hoặc không phải ảnh được hỗ trợ. Hãy chọn lại tệp.',
     MEDIA_ALREADY_REGISTERED: 'Ảnh này đã được lưu. Tải lại danh sách ảnh để kiểm tra trạng thái.',
     MEDIA_NOT_FOUND: 'Ảnh không còn tồn tại. Tải lại danh sách ảnh trước khi thao tác.',
-    FILE_TOO_LARGE: 'Ảnh vượt quá giới hạn dung lượng được cấu hình. Hãy chọn tệp nhẹ hơn.',
+    FILE_TOO_LARGE: 'Ảnh quá lớn (tối đa 10 MB mỗi ảnh). Hãy chọn tệp nhẹ hơn.',
     INVALID_CATALOG_MEDIA: 'Định dạng ảnh chưa được hỗ trợ. Hãy chọn JPEG, PNG hoặc WebP.',
     CATALOG_MEDIA_UPLOAD_FAILED: 'Không tải được ảnh lên kho lưu trữ. Hãy thử lại.',
   };
@@ -764,10 +772,12 @@ function apiErrorMessage(status: number, code: string) {
   if (status === 403) return 'Tài khoản hiện không có quyền thực hiện thao tác này.';
   if (status === 404) return 'Dữ liệu không còn tồn tại. Hãy tải lại danh sách.';
   if (status === 409)
-    return 'Thao tác chưa được thực hiện vì dữ liệu không còn ở trạng thái phù hợp. Hãy tải lại và kiểm tra trạng thái hiện tại trước khi thử lại.';
+    return 'Chưa thực hiện được vì đơn hoặc bộ vừa thay đổi ở nơi khác. Tải lại trang để xem trạng thái mới rồi thử lại.';
   if (status === 422) return 'Thông tin chưa hợp lệ. Hãy kiểm tra các trường đã nhập.';
   if (status >= 500) return 'Máy chủ đang gặp sự cố. Thử lại sau ít phút.';
-  return 'Không thể hoàn thành thao tác. Hãy thử lại hoặc liên hệ quản trị viên.';
+  return code
+    ? `Không thể hoàn thành thao tác. Hãy thử lại; nếu vẫn lỗi, báo quản trị viên mã ${code}.`
+    : 'Không thể hoàn thành thao tác. Hãy thử lại hoặc liên hệ quản trị viên.';
 }
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   if (!apiEnabled) throw new ApiClientError(0, 'API_NOT_CONFIGURED', 'API chưa được cấu hình');
@@ -1411,13 +1421,44 @@ export async function checkPublicAvailabilityBatch(
     }),
   });
 }
+/** Status of return fees, counting both deposit deductions and separate EXTRA payments. */
+export function extraFeeStatus(
+  fee: number,
+  depositDeduction: number,
+  paid: number,
+  pending: number,
+) {
+  if (fee <= 0) return 'Không có';
+  if (pending > 0) return paid > 0 ? 'Có giao dịch đang xác minh' : 'Đang xác minh';
+  const fromDeposit = Math.min(fee, Math.max(0, depositDeduction));
+  if (fromDeposit + paid >= fee)
+    return fromDeposit <= 0 ? 'Đã thu đủ' : paid > 0 ? 'Trừ cọc và thu thêm đủ' : 'Đã trừ vào cọc';
+  if (fromDeposit + paid > 0) return 'Đã thu một phần';
+  return 'Chưa thu';
+}
+function feeNote(order: ApiOrder, fee: number, depositDeduction: number): string | undefined {
+  if (fee <= 0) return undefined;
+  const reasons = [
+    ...(order.items ?? []).map((item) => item.damageNotes?.trim()),
+    order.returnNotes?.trim(),
+    order.settlementNote?.trim(),
+  ].filter((reason): reason is string => !!reason);
+  const reasonText = reasons.length ? `Lý do: ${[...new Set(reasons)].join('; ')}.` : '';
+  const deductionText =
+    depositDeduction > 0
+      ? `Đã trừ ${depositDeduction.toLocaleString('vi-VN')} đ vào tiền cọc.`
+      : '';
+  return [reasonText, deductionText].filter(Boolean).join(' ') || undefined;
+}
 function mapOrder(order: ApiOrder): Order {
   const branch = order.pickupBranch?.name ?? 'Chi nhánh chưa xác định';
   const orderItems = order.items ?? [];
   const items = orderItems.map((item, index) => ({
     id: item.id ?? String(index + 1),
     costume: item.variant?.model?.name ?? 'Trang phục',
-    variant: [item.variant?.sizeCode, item.variant?.colorCode].filter(Boolean).join(' / '),
+    variant: [item.variant?.sizeCode, colorLabel(item.variant?.colorCode)]
+      .filter(Boolean)
+      .join(' / '),
     apiVariantId: item.variantId,
     apiAllocationStatus: item.allocationStatus,
     apiReturnConditionGrade: item.returnConditionGrade ?? undefined,
@@ -1426,7 +1467,10 @@ function mapOrder(order: ApiOrder): Order {
     unitStatus:
       order.status === 'ACTIVE' && item.allocationStatus === 'ACTIVE' && item.unit?.id
         ? 'Đang ở khách'
-        : item.unit?.operationalStatus,
+        : item.unit?.operationalStatus
+          ? (unitStatusLabels[item.unit.operationalStatus as keyof typeof unitStatusLabels] ??
+            item.unit.operationalStatus)
+          : undefined,
     apiUnitId: item.unit?.id,
     accessories: item.accessories?.map((accessory) => ({
       // Return endpoints validate the RentalItemAccessory row id, not its catalog model id.
@@ -1450,6 +1494,7 @@ function mapOrder(order: ApiOrder): Order {
       numberValue(order.lateFeeVnd) +
       numberValue(order.otherFeeVnd),
   );
+  const depositDeduction = numberValue(order.depositDeductionVnd);
   const successful = (payment: NonNullable<ApiOrder['payments']>[number]) =>
     payment.status === 'SUCCEEDED' || payment.status === 'PAID';
   const paidFor = (purpose: string) =>
@@ -1487,7 +1532,7 @@ function mapOrder(order: ApiOrder): Order {
       ? 'Cần kiểm tra'
       : refunded > 0
         ? 'Đã hoàn'
-        : 'Chưa phát sinh';
+        : 'Chưa có';
   const latestRefund = [...refunds].sort((left, right) =>
     (right.updatedAt ?? right.createdAt ?? '').localeCompare(
       left.updatedAt ?? left.createdAt ?? '',
@@ -1515,7 +1560,9 @@ function mapOrder(order: ApiOrder): Order {
     refundUpdatedAt: refundUpdatedAt ? formatDate(refundUpdatedAt) : undefined,
     refundPendingAmount,
     dayPolicy: policy
-      ? `${billingMode} (${policy.versionCode})`
+      ? billingMode === 'Chu kỳ 24 giờ'
+        ? 'Tính theo mỗi 24 giờ từ giờ nhận'
+        : 'Tính theo ngày lịch'
       : 'Chưa có dữ liệu chính sách của đơn',
     items,
     apiPayments: (order.payments ?? []).map((payment) => ({
@@ -1547,14 +1594,14 @@ function mapOrder(order: ApiOrder): Order {
         tone: 'info',
       },
       {
-        label: order.status === 'CANCELLED' ? 'Phí hủy' : 'Phụ phí / hoàn',
+        label: order.status === 'CANCELLED' ? 'Phí hủy' : 'Phụ phí',
         amount: extra,
         status:
           order.status === 'CANCELLED'
             ? extra > 0
               ? 'Đã khấu trừ'
               : 'Miễn phí'
-            : paymentStatus('EXTRA', extra),
+            : extraFeeStatus(extra, depositDeduction, paidFor('EXTRA'), pendingFor('EXTRA')),
         tone: extra > 0 ? 'warning' : 'neutral',
       },
       {
@@ -1564,6 +1611,7 @@ function mapOrder(order: ApiOrder): Order {
         tone: refundPending || refundFailed ? 'warning' : 'info',
       },
     ],
+    feeNote: feeNote(order, extra, depositDeduction),
     history: (order.events ?? []).map(
       (event) => formatDate(event.occurredAt) + ' · ' + (event.eventType ?? 'Cập nhật đơn'),
     ),
@@ -1612,7 +1660,11 @@ async function availableForOrder(order: ApiOrder) {
   const variantsInOrder = new Map<string, string>();
   for (const item of items) {
     const variantId = item.variantId!;
-    const label = [item.variant?.model?.name, item.variant?.sizeCode, item.variant?.colorCode]
+    const label = [
+      item.variant?.model?.name,
+      item.variant?.sizeCode,
+      colorLabel(item.variant?.colorCode),
+    ]
       .filter(Boolean)
       .join(' · ');
     variantsInOrder.set(variantId, label || 'Biến thể');
@@ -1668,9 +1720,7 @@ export async function listOrders(options: { loadPendingAvailability?: boolean } 
 function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrder {
   const rental = order.money.find((line) => line.label === 'Tiền thuê');
   const deposit = order.money.find((line) => line.label === 'Tiền cọc');
-  const extra = order.money.find(
-    (line) => line.label === 'Phụ phí / hoàn' || line.label === 'Phí hủy',
-  );
+  const extra = order.money.find((line) => line.label === 'Phụ phí' || line.label === 'Phí hủy');
   const refund = order.money.find((line) => line.label === 'Đã hoàn');
   return {
     id: order.id,
@@ -1678,6 +1728,7 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     status: order.status,
     branch: order.branch,
     pickup: order.pickup,
+    pickupAt: order.apiPlannedStartAt,
     due: order.returnAt,
     costume: order.items[0]?.costume ?? 'Trang phục',
     variant: order.items[0]?.variant ?? '',
@@ -1692,6 +1743,8 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     advanceDepositVnd: order.advanceDepositVnd,
     depositHoldUntil: order.depositHoldUntil,
     extra: extra?.amount ?? 0,
+    extraStatus: extra?.status,
+    extraNote: order.feeNote,
     refund: refund?.amount ?? 0,
     rentalStatus: rental?.status ?? 'Chưa có dữ liệu',
     depositStatus: deposit?.status ?? 'Chưa có dữ liệu',
@@ -1700,14 +1753,14 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     refundPendingAmount: order.refundPendingAmount,
     returnStatus:
       order.status === 'ACTIVE'
-        ? 'Đang ở khách'
+        ? 'Đang thuê'
         : order.status === 'RETURN_INSPECTION'
-          ? 'Đang kiểm tra trả'
+          ? 'Đã trả, studio đang kiểm tra'
           : order.status === 'COMPLETED'
-            ? 'Đã trả và quyết toán'
+            ? 'Đã trả, đã quyết toán'
             : ['CANCELLED', 'REJECTED', 'NO_SHOW'].includes(order.status)
-              ? 'Đơn đã kết thúc'
-              : 'Chưa giao',
+              ? ''
+              : 'Chưa nhận đồ',
     history: order.history,
     canCancel: [
       'PENDING_CONFIRMATION',
@@ -1726,6 +1779,44 @@ export async function listCustomerOrders(): Promise<CustomerOrder[]> {
     request<{ customerCode: string }>('/api/v1/customers/me'),
   ]);
   return orders.map((order) => customerOrderFromOrder(order, profile.customerCode));
+}
+const orderEventLabels: Record<string, string> = {
+  ORDER_CREATED: 'Tạo đơn',
+  ORDER_UPDATED: 'Cập nhật đơn',
+  ORDER_CONFIRMED: 'Studio xác nhận đơn',
+  PREPARATION_STARTED: 'Bắt đầu chuẩn bị đồ',
+  ORDER_READY: 'Đồ đã sẵn sàng để nhận',
+  PICKED_UP: 'Khách đã nhận đồ',
+  PARTIAL_RETURNED: 'Khách trả một phần đồ',
+  RETURNED: 'Khách đã trả đồ',
+  RETURN_ASSESSED: 'Studio kiểm tra xong đồ trả',
+  ORDER_EXTENDED: 'Gia hạn thời gian thuê',
+  ORDER_COMPLETED: 'Hoàn tất đơn',
+  CANCELLED: 'Hủy đơn',
+  REJECTED: 'Studio từ chối đơn',
+  NO_SHOW: 'Khách không đến nhận',
+};
+/** Lịch sử đơn lấy từ route sự kiện riêng (đơn thuê không kèm sự kiện), cũ nhất lên trước. */
+export async function listOrderHistory(orderCode: string): Promise<string[]> {
+  const orderId = orderRefs.get(orderCode)?.id;
+  if (!orderId) return [];
+  const result = await request<{
+    items: {
+      occurredAt: string;
+      eventType: string;
+      metadataJson?: { reason?: unknown } | null;
+    }[];
+  }>(`/api/v1/rentals/orders/${encodeURIComponent(orderId)}/events?page=1&pageSize=100`);
+  return [...result.items].reverse().map((event) => {
+    const reason = event.metadataJson?.reason;
+    return [
+      formatDate(event.occurredAt),
+      orderEventLabels[event.eventType] ?? 'Cập nhật đơn',
+      typeof reason === 'string' && reason.trim() ? `Lý do: ${reason.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  });
 }
 export async function getCustomerOrderEndReason(orderCode: string): Promise<string | undefined> {
   const orderId = orderRefs.get(orderCode)?.id;
@@ -1760,7 +1851,7 @@ export async function listActiveRentals(branchName?: string): Promise<ActiveUnit
       {
         barcode: unitCode,
         costume: item.unit?.variant?.model?.name ?? 'Trang phục',
-        variant: [item.unit?.variant?.sizeCode, item.unit?.variant?.colorCode]
+        variant: [item.unit?.variant?.sizeCode, colorLabel(item.unit?.variant?.colorCode)]
           .filter(Boolean)
           .join(' / '),
         customer: item.order.contactName ?? item.order.customer?.user?.displayName ?? 'Khách hàng',
@@ -1872,7 +1963,7 @@ export async function getQuote(
       return {
         variantId: line.variantId,
         variantLabel: variant
-          ? `${variant.model?.name ?? variant.variantCode} · ${variant.sizeCode} / ${variant.colorCode}`
+          ? `${variant.model?.name ?? variant.variantCode} · ${variant.sizeCode} / ${colorLabel(variant.colorCode)}`
           : 'Biến thể',
         quantity: variantIds.filter((id) => id === line.variantId).length,
         availableUnits: line.availableUnits,
@@ -1889,7 +1980,10 @@ export async function getQuote(
     discount: numberValue(response.discountVnd),
     promotionCode: response.promotion?.code,
     amountDueAtPickup: numberValue(response.totalDueVnd),
-    policy: 'Chính sách ' + (response.policy.versionCode ?? 'hiện hành') + ' · do máy chủ tính',
+    policy:
+      response.policy.billingDayMode === 'ROLLING_24_HOURS'
+        ? 'Tính theo mỗi 24 giờ từ giờ nhận'
+        : 'Tính theo ngày lịch',
     policyVersionId: response.policy.id,
     lateGraceMinutes: response.policy.lateGraceMinutes ?? 0,
     lateFeePercentPerDay: Number(response.policy.lateFeePercentPerDay ?? 0),
@@ -2181,7 +2275,7 @@ export async function listRentalAvailability(
     barcode: unit.unitCode,
     variantCode: variant.variantCode,
     model: variant.model?.name ?? 'Trang phục',
-    variant: [variant.sizeCode, variant.colorCode].filter(Boolean).join(' / '),
+    variant: [variant.sizeCode, colorLabel(variant.colorCode)].filter(Boolean).join(' / '),
     branch: branchName,
     status: 'READY',
     condition: unit.conditionGrade ?? 'UNINSPECTED',
@@ -2368,14 +2462,16 @@ export async function listDashboardTasks(branchName?: string): Promise<QueueTask
     if (!isPending && !isHandover && !isActive) return [];
     const taskDate = isActive ? dueAt : pickupAt;
     const overdue = isActive && dueAt.getTime() < now.getTime();
+    const missedPickup = (isPending || isHandover) && pickupAt.getTime() < now.getTime();
     const taskDay = localDateKey(taskDate);
-    const group: QueueTask['group'] = overdue
-      ? 'Quá hạn'
-      : taskDay === today && taskDate.getTime() <= soon
-        ? 'Trong 2 giờ tới'
-        : taskDay === today
-          ? 'Hôm nay'
-          : 'Ngày khác';
+    const group: QueueTask['group'] =
+      overdue || missedPickup
+        ? 'Quá hạn'
+        : taskDay === today && taskDate.getTime() <= soon
+          ? 'Trong 2 giờ tới'
+          : taskDay === today
+            ? 'Hôm nay'
+            : 'Ngày khác';
     const taskType: QueueTask['kind'] = overdue
       ? 'overdue'
       : isPending
@@ -2387,11 +2483,15 @@ export async function listDashboardTasks(branchName?: string): Promise<QueueTask
     const firstItem = order.items?.[0];
     const task = overdue
       ? `Đã quá hạn trả từ ${formatDate(order.plannedDueAt)}`
-      : isPending
-        ? 'Duyệt yêu cầu và kiểm tra khả dụng'
-        : isHandover
-          ? `Chuẩn bị giao lúc ${formatDate(order.plannedStartAt)}`
-          : `Theo dõi hạn trả ${formatDate(order.plannedDueAt)}`;
+      : missedPickup && isPending
+        ? `Đã qua giờ nhận ${formatDate(order.plannedStartAt)} mà chưa duyệt: liên hệ khách để dời lịch hoặc từ chối`
+        : missedPickup
+          ? `Khách chưa đến nhận (hẹn ${formatDate(order.plannedStartAt)}): gọi khách hoặc ghi không đến`
+          : isPending
+            ? 'Duyệt yêu cầu và kiểm tra khả dụng'
+            : isHandover
+              ? `Đồ đã sẵn sàng, giao cho khách lúc ${formatDate(order.plannedStartAt)}`
+              : `Theo dõi hạn trả ${formatDate(order.plannedDueAt)}`;
     return [
       {
         id: order.id,
@@ -2678,7 +2778,9 @@ function historyLine(entry: ApiCaseHistory) {
   return caseHistoryText(entry, formatDate(entry.occurredAt) || 'Vừa cập nhật');
 }
 function interactionLine(entry: ApiInteraction) {
-  return interactionText(entry, formatDate(entry.occurredAt) || 'Vừa cập nhật');
+  const line = interactionText(entry, formatDate(entry.occurredAt) || 'Vừa cập nhật');
+  const author = entry.staff?.user?.displayName?.trim();
+  return author ? `${line} · Ghi bởi ${author}` : line;
 }
 function localDateTimeInput(value: string) {
   const date = new Date(value);
@@ -2764,11 +2866,11 @@ export async function listCrmCaseHistory(caseCode: string) {
 function rentalHistoryLine(order: ApiOrder) {
   const statusLabels: Record<Order['status'], string> = {
     DRAFT: 'Bản nháp',
-    PENDING_CONFIRMATION: 'Chờ studio xác nhận',
+    PENDING_CONFIRMATION: 'Chờ xác nhận',
     PENDING_DEPOSIT: 'Chờ đặt cọc',
     CONFIRMED: 'Đã xác nhận',
     PREPARING: 'Đang chuẩn bị',
-    READY_FOR_PICKUP: 'Chờ nhận đồ',
+    READY_FOR_PICKUP: 'Sẵn sàng giao',
     ACTIVE: 'Đang thuê',
     RETURN_INSPECTION: 'Đang kiểm tra đồ trả',
     COMPLETED: 'Đã hoàn tất',
@@ -2791,7 +2893,25 @@ export async function listCustomerRentalHistory(customerCode: string): Promise<s
     '/api/v1/rentals/orders',
     new URLSearchParams({ customerUserId, sortBy: 'createdAt', sortOrder: 'desc' }),
   );
-  return orders.map(rentalHistoryLine);
+  // Dòng đầu là tổng quan để CRM thấy ngay khách đã thuê bao nhiêu và chi bao nhiêu.
+  const completed = orders.filter((order) => order.status === 'COMPLETED');
+  const spent = completed.reduce(
+    (sum, order) =>
+      sum +
+      (order.items ?? []).reduce(
+        (lineSum, item) => lineSum + numberValue(item.unitDailyPriceVnd) * (item.billableDays ?? 1),
+        0,
+      ) +
+      numberValue(order.additionalRentalFeeVnd) -
+      numberValue(order.promotionDiscountVnd),
+    0,
+  );
+  const summary = orders.length
+    ? [
+        `Tổng ${orders.length} đơn · ${completed.length} đơn hoàn tất · đã chi tiền thuê ${new Intl.NumberFormat('vi-VN').format(Math.max(0, spent))} đ`,
+      ]
+    : [];
+  return [...summary, ...orders.map(rentalHistoryLine)];
 }
 export async function listCustomerInteractions(customerCode: string, branchName?: string) {
   if (!customerRefs.has(customerCode)) await listCustomers(branchName);
@@ -3300,6 +3420,7 @@ export async function listReports(
       overdueUnits: 0,
       overdueOrders: rentals.overdueOrders,
       completedRefund: numberValue(overview.completedRefundVnd ?? 0),
+      completedDepositRefund: numberValue(overview.completedDepositRefundVnd ?? 0),
       inventoryTotalUnits: inventory.totalUnits,
       inventoryByStatus: inventory.byOperationalStatus.map((item) => ({
         status: item.operationalStatus,
@@ -3330,7 +3451,9 @@ function inventoryUnitFromApi(unit: ApiInventoryUnit): Unit {
     barcode: unit.unitCode,
     variantCode: unit.variant?.variantCode ?? '',
     model: unit.variant?.model?.name ?? 'Trang phục',
-    variant: [unit.variant?.sizeCode, unit.variant?.colorCode].filter(Boolean).join(' / '),
+    variant: [unit.variant?.sizeCode, colorLabel(unit.variant?.colorCode)]
+      .filter(Boolean)
+      .join(' / '),
     branch: unit.currentBranch?.name ?? 'Chi nhánh chưa xác định',
     status: unit.operationalStatus,
     condition: unit.conditionGrade ?? 'UNINSPECTED',
@@ -3677,7 +3800,7 @@ export async function createInventoryUnit(input: {
 }
 const inventoryUnitEventLabels = new Map([
   ['ACQUIRED', 'Nhập kho'],
-  ['REGISTERED', 'Đăng ký bộ'],
+  ['REGISTERED', 'Nhập bộ vào kho'],
   ['INSPECTED', 'Kiểm tra tình trạng'],
   ['STATUS_CHANGED', 'Đổi trạng thái'],
   ['RETIRED', 'Ngừng sử dụng'],

@@ -363,6 +363,17 @@ function ModelAccessoriesPanel({
   );
 }
 
+const roleGroupLabels: Record<string, string> = {
+  ADMIN: 'Quản trị',
+  STAFF: 'Nhân viên',
+  CUSTOMER: 'Khách hàng',
+};
+const roleGroupDescriptions: Record<string, string> = {
+  ADMIN: 'Vào khu quản trị: cấu hình chi nhánh, giá, chính sách, nhân sự',
+  STAFF: 'Vào khu vận hành: xử lý đơn, giao trả, kho tại chi nhánh được phân công',
+  CUSTOMER: 'Dùng website khách: đặt thuê, theo dõi đơn, đánh giá',
+};
+
 export function CatalogAdminPage({
   scenario,
   canManage = true,
@@ -379,6 +390,7 @@ export function CatalogAdminPage({
   const categoriesResource = useFixtureResource(scenario, loadCategories);
   const [selected, setSelected] = useState('ao-dai-lina');
   const [detailOpen, setDetailOpen] = useState(false);
+  const [modelSearch, setModelSearch] = useState('');
   const [catalogSection, setCatalogSection] = useState<'info' | 'variants' | 'media'>('info');
   const [model, setModel] = useState<CostumeDetail>();
   const [variant, setVariant] = useState<Variant>();
@@ -489,7 +501,7 @@ export function CatalogAdminPage({
         error={mediaFileIssue}
         disabled={disabled}
         onChange={(event) => chooseMediaFile(event.target.files?.[0])}
-        hint="JPEG, PNG hoặc WebP; giới hạn dung lượng theo cấu hình hệ thống."
+        hint="JPEG, PNG hoặc WebP; tối đa 10 MB mỗi ảnh."
       />
       {mediaFile && <p className="muted small-note">Đã chọn: {mediaFile.name}</p>}
       {mediaPreviewUrl && (
@@ -525,9 +537,7 @@ export function CatalogAdminPage({
       setSavedModelSnapshot({ id: saved.id, value: JSON.stringify(saved) });
       if (realApiMode) setSavedModelId(saved.id);
       if (realApiMode && mediaFile) setCatalogSection('media');
-      setNotice(
-        realApiMode ? 'Đã lưu mẫu vào danh mục trên máy chủ.' : 'Đã lưu mẫu trong fixture.',
-      );
+      setNotice(realApiMode ? 'Đã lưu mẫu vào danh mục.' : 'Đã lưu mẫu trong fixture.');
       retry();
     } catch (e) {
       setIssue(issueText(e));
@@ -610,7 +620,7 @@ export function CatalogAdminPage({
     setMediaInputKey((value) => value + 1);
     try {
       await refreshMedia(target.id);
-      setMediaNotice(replacement ? 'Đã tải ảnh mới cho mẫu.' : 'Đã thêm ảnh vào mẫu trên máy chủ.');
+      setMediaNotice(replacement ? 'Đã tải ảnh mới cho mẫu.' : 'Đã thêm ảnh vào mẫu.');
       retry();
     } catch (error) {
       setMediaItems([]);
@@ -711,7 +721,7 @@ export function CatalogAdminPage({
       setSavedVariantSnapshot({ code: variant.code, value: JSON.stringify(variant) });
       setNotice(
         realApiMode
-          ? 'Đã lưu biến thể và giá trên máy chủ. Đơn cũ vẫn giữ snapshot.'
+          ? 'Đã lưu biến thể và giá. Đơn đã đặt trước đó vẫn giữ giá cũ.'
           : 'Đã lưu biến thể và giá hiện hành trong fixture. Đơn cũ giữ snapshot.',
       );
       retry();
@@ -861,6 +871,15 @@ export function CatalogAdminPage({
             <div className="admin-table-workspace catalog-admin-workspace">
               <div role="region" aria-label="Danh sách mẫu trang phục" tabIndex={0}>
                 <Panel title="Danh mục mẫu">
+                  <label className="admin-model-search">
+                    Tìm mẫu
+                    <input
+                      type="search"
+                      value={modelSearch}
+                      placeholder="Tên, mã mẫu hoặc danh mục"
+                      onChange={(event) => setModelSearch(event.target.value)}
+                    />
+                  </label>
                   <div
                     className="responsive-table catalog-admin-table"
                     role="region"
@@ -881,55 +900,61 @@ export function CatalogAdminPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((item) => (
-                          <tr
-                            key={item.id}
-                            className={detailOpen && selected === item.id ? 'selected' : ''}
-                          >
-                            <td data-label="Mã mẫu">
-                              {item.modelCode?.trim() ? item.modelCode : item.id}
-                            </td>
-                            <td data-label="Tên mẫu">{item.name}</td>
-                            <td data-label="Danh mục">{item.category}</td>
-                            <td data-label="Biến thể">{item.variants.length}</td>
-                            <td data-label="Giá thuê từ">
-                              {item.variants.length
-                                ? money(Math.min(...item.variants.map((entry) => entry.price)))
-                                : '—'}
-                            </td>
-                            <td data-label="Cọc từ">
-                              {item.variants.length
-                                ? money(Math.min(...item.variants.map((entry) => entry.deposit)))
-                                : '—'}
-                            </td>
-                            <td data-label="Trạng thái">
-                              <StatusLabel
-                                text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang bán'}
-                                tone={item.status === 'INACTIVE' ? 'neutral' : 'success'}
-                              />
-                            </td>
-                            <td data-label="Chi tiết">
-                              <Button
-                                type="button"
-                                variant="quiet"
-                                disabled={mediaBusy || busy}
-                                aria-label={`Chi tiết mẫu ${item.name}`}
-                                onClick={() => {
-                                  if (detailOpen && selected === item.id) return;
-                                  if (hasUnsavedCatalogDraft && selected !== item.id) {
-                                    setPendingCatalogTarget(item.id);
-                                  } else if (selected === item.id) {
-                                    setDetailOpen(true);
-                                  } else {
-                                    selectExistingModel(item.id);
-                                  }
-                                }}
-                              >
-                                Chi tiết
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
+                        {items
+                          .filter((item) =>
+                            `${item.modelCode ?? ''} ${item.name} ${item.category}`
+                              .toLocaleLowerCase('vi')
+                              .includes(modelSearch.trim().toLocaleLowerCase('vi')),
+                          )
+                          .map((item) => (
+                            <tr
+                              key={item.id}
+                              className={detailOpen && selected === item.id ? 'selected' : ''}
+                            >
+                              <td data-label="Mã mẫu">
+                                {item.modelCode?.trim() ? item.modelCode : item.id}
+                              </td>
+                              <td data-label="Tên mẫu">{item.name}</td>
+                              <td data-label="Danh mục">{item.category}</td>
+                              <td data-label="Biến thể">{item.variants.length}</td>
+                              <td data-label="Giá thuê từ">
+                                {item.variants.length
+                                  ? money(Math.min(...item.variants.map((entry) => entry.price)))
+                                  : '—'}
+                              </td>
+                              <td data-label="Cọc từ">
+                                {item.variants.length
+                                  ? money(Math.min(...item.variants.map((entry) => entry.deposit)))
+                                  : '—'}
+                              </td>
+                              <td data-label="Trạng thái">
+                                <StatusLabel
+                                  text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang bán'}
+                                  tone={item.status === 'INACTIVE' ? 'neutral' : 'success'}
+                                />
+                              </td>
+                              <td data-label="Chi tiết">
+                                <Button
+                                  type="button"
+                                  variant="quiet"
+                                  disabled={mediaBusy || busy}
+                                  aria-label={`Chi tiết mẫu ${item.name}`}
+                                  onClick={() => {
+                                    if (detailOpen && selected === item.id) return;
+                                    if (hasUnsavedCatalogDraft && selected !== item.id) {
+                                      setPendingCatalogTarget(item.id);
+                                    } else if (selected === item.id) {
+                                      setDetailOpen(true);
+                                    } else {
+                                      selectExistingModel(item.id);
+                                    }
+                                  }}
+                                >
+                                  Chi tiết
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>
@@ -1005,7 +1030,7 @@ export function CatalogAdminPage({
                                   realApiMode
                                     ? isEditingModelPersisted
                                       ? 'Không thể đổi sau khi lưu.'
-                                      : 'Mã duy nhất; khóa sau khi lưu.'
+                                      : 'Mã không trùng với mẫu khác và không đổi được sau khi lưu.'
                                     : undefined
                                 }
                               />
@@ -1460,7 +1485,7 @@ export function CatalogAdminPage({
                                 onChange={(e) => setVariant({ ...variant, color: e.target.value })}
                               />
                               <Field
-                                label="Edition"
+                                label="Phiên bản may (không bắt buộc)"
                                 value={variant.edition ?? ''}
                                 onChange={(e) =>
                                   setVariant({ ...variant, edition: e.target.value })
@@ -1499,7 +1524,7 @@ export function CatalogAdminPage({
                               value={variant.fit}
                               onChange={(e) => setVariant({ ...variant, fit: e.target.value })}
                             />
-                            <Feedback tone="warning" title="Giá snapshot trên đơn">
+                            <Feedback tone="warning" title="Giá mới chỉ áp cho đơn đặt sau">
                               Sửa giá hiện hành không thay đổi giá, cọc hoặc số ngày trên đơn đã
                               lập.
                             </Feedback>
@@ -2309,29 +2334,35 @@ export function BranchesPage({
             <div className="feature-two-column independent-scroll-workspace">
               <Panel title="Danh sách chi nhánh" scrollRegionLabel="Cuộn danh sách chi nhánh">
                 <div className="feature-card-list">
-                  {items.map((x) => (
-                    <button
-                      className={`feature-list-row selectable ${selected === x.code ? 'selected' : ''}`}
-                      key={x.code}
-                      onClick={() => {
-                        if (branchHasUnsavedChanges && selected !== x.code) {
-                          setPendingBranch(x.code);
-                          return;
-                        }
-                        setSelected(x.code);
-                        setEditing(undefined);
-                        setCoordinateEdit(undefined);
-                        setIssue('');
-                        revealBranchEditor();
-                      }}
-                    >
-                      <strong>{x.name}</strong>
-                      <span>{x.address}</span>
-                      <small>
-                        {x.code} · {x.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngừng hoạt động'}
-                      </small>
-                    </button>
-                  ))}
+                  {[...items]
+                    .sort(
+                      (left, right) =>
+                        Number(left.status !== 'ACTIVE') - Number(right.status !== 'ACTIVE') ||
+                        left.name.localeCompare(right.name, 'vi'),
+                    )
+                    .map((x) => (
+                      <button
+                        className={`feature-list-row selectable ${selected === x.code ? 'selected' : ''}`}
+                        key={x.code}
+                        onClick={() => {
+                          if (branchHasUnsavedChanges && selected !== x.code) {
+                            setPendingBranch(x.code);
+                            return;
+                          }
+                          setSelected(x.code);
+                          setEditing(undefined);
+                          setCoordinateEdit(undefined);
+                          setIssue('');
+                          revealBranchEditor();
+                        }}
+                      >
+                        <strong>{x.name}</strong>
+                        <span>{x.address}</span>
+                        <small>
+                          {x.code} · {x.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngừng hoạt động'}
+                        </small>
+                      </button>
+                    ))}
                 </div>
               </Panel>
               <Panel
@@ -2575,11 +2606,14 @@ export function RolesPage({
                         >
                           <td data-label="Vai trò">
                             <strong>{item.name}</strong>
+                            <small className="role-description">
+                              {roleGroupDescriptions[item.group] ?? ''}
+                            </small>
                           </td>
                           <td data-label="Mã vai trò">
                             <code>{item.code}</code>
                           </td>
-                          <td data-label="Nhóm">{item.group}</td>
+                          <td data-label="Nhóm">{roleGroupLabels[item.group] ?? item.group}</td>
                           <td data-label="Số quyền">{item.permissions.length}</td>
                           <td data-label="Chi tiết">
                             <Button
@@ -2879,62 +2913,79 @@ export function PoliciesPage({
                       </tr>
                     </thead>
                     <tbody>
-                      {items.map((item) => (
-                        <tr
-                          key={item.code}
-                          className={detailOpen && selected === item.code ? 'selected' : ''}
-                        >
-                          <td data-label="Phiên bản">
-                            <strong>{item.code}</strong>
-                          </td>
-                          <td data-label="Hiệu lực">
-                            {formatPolicyDate(item.from)} → {formatPolicyDate(item.to)}
-                          </td>
-                          <td data-label="Đếm ngày">
-                            {item.billingMode === 'ROLLING_24_HOURS' ? '24 giờ' : 'Ngày lịch'}
-                          </td>
-                          <td data-label="Lý do thay đổi">{item.reason || '—'}</td>
-                          <td data-label="Trạng thái">
-                            <StatusLabel
-                              text={
-                                policyEffectiveState(item) === 'upcoming'
-                                  ? 'Sắp hiệu lực'
-                                  : policyEffectiveState(item) === 'current'
-                                    ? 'Hiện hành'
-                                    : 'Lịch sử'
-                              }
-                              tone={
-                                policyEffectiveState(item) === 'current'
-                                  ? 'success'
-                                  : policyEffectiveState(item) === 'upcoming'
-                                    ? 'info'
-                                    : 'neutral'
-                              }
-                            />
-                          </td>
-                          <td data-label="Chi tiết">
-                            <Button
-                              type="button"
-                              variant="quiet"
-                              disabled={busy}
-                              aria-pressed={detailOpen && selected === item.code}
-                              aria-label={`Chi tiết phiên bản ${item.code}`}
-                              onClick={() => {
-                                if (detailOpen && selected === item.code) return;
-                                if (draft && selected !== item.code) {
-                                  setPendingPolicyAction(item.code);
-                                  return;
+                      {[...items]
+                        .sort((left, right) => {
+                          const rank: Record<string, number> = {
+                            current: 0,
+                            upcoming: 1,
+                            history: 2,
+                          };
+                          return (
+                            (rank[policyEffectiveState(left)] ?? 2) -
+                              (rank[policyEffectiveState(right)] ?? 2) ||
+                            // Sắp hiệu lực: gần nhất trước; lịch sử: mới nhất trước.
+                            (policyEffectiveState(left) === 'upcoming'
+                              ? String(left.from).localeCompare(String(right.from))
+                              : String(right.from).localeCompare(String(left.from)))
+                          );
+                        })
+                        .map((item) => (
+                          <tr
+                            key={item.code}
+                            className={detailOpen && selected === item.code ? 'selected' : ''}
+                          >
+                            <td data-label="Phiên bản">
+                              <strong>Áp dụng từ {formatPolicyDate(item.from)}</strong>
+                              <small className="role-description">Mã {item.code}</small>
+                            </td>
+                            <td data-label="Hiệu lực">
+                              {formatPolicyDate(item.from)} → {formatPolicyDate(item.to)}
+                            </td>
+                            <td data-label="Đếm ngày">
+                              {item.billingMode === 'ROLLING_24_HOURS' ? '24 giờ' : 'Ngày lịch'}
+                            </td>
+                            <td data-label="Lý do thay đổi">{item.reason || '—'}</td>
+                            <td data-label="Trạng thái">
+                              <StatusLabel
+                                text={
+                                  policyEffectiveState(item) === 'upcoming'
+                                    ? 'Sắp hiệu lực'
+                                    : policyEffectiveState(item) === 'current'
+                                      ? 'Hiện hành'
+                                      : 'Lịch sử'
                                 }
-                                setSelected(item.code);
-                                setIssue('');
-                                setDetailOpen(true);
-                              }}
-                            >
-                              Chi tiết
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                                tone={
+                                  policyEffectiveState(item) === 'current'
+                                    ? 'success'
+                                    : policyEffectiveState(item) === 'upcoming'
+                                      ? 'info'
+                                      : 'neutral'
+                                }
+                              />
+                            </td>
+                            <td data-label="Chi tiết">
+                              <Button
+                                type="button"
+                                variant="quiet"
+                                disabled={busy}
+                                aria-pressed={detailOpen && selected === item.code}
+                                aria-label={`Chi tiết phiên bản ${item.code}`}
+                                onClick={() => {
+                                  if (detailOpen && selected === item.code) return;
+                                  if (draft && selected !== item.code) {
+                                    setPendingPolicyAction(item.code);
+                                    return;
+                                  }
+                                  setSelected(item.code);
+                                  setIssue('');
+                                  setDetailOpen(true);
+                                }}
+                              >
+                                Chi tiết
+                              </Button>
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 </div>
@@ -3528,7 +3579,7 @@ const refundStatusLabel = (status: string) =>
 const inventoryStatusLabel = (status: string) =>
   ({
     INBOUND: 'Chờ kiểm tra',
-    READY: 'Đạt chuẩn vận hành',
+    READY: 'Sẵn sàng',
     RENTED: 'Đang thuê',
     CLEANING: 'Đang vệ sinh',
     REPAIR: 'Đang sửa',
@@ -3801,19 +3852,32 @@ export function ReportsPage({
                     <strong className="report-number">
                       {report.rentalCount.toLocaleString('vi-VN')}
                     </strong>
-                    <p className="report-card-note">Đơn tạo trong kỳ</p>
+                    <p className="report-card-note">Số đơn tạo trong kỳ, kể cả đơn đã hủy</p>
                   </Panel>
                   <Panel title="Doanh thu tiền thuê">
                     <strong className="report-number">{money(report.rentalRevenue)}</strong>
-                    <p className="report-card-note">Sau khi trừ tiền thuê đã hoàn</p>
+                    <p className="report-card-note">
+                      Tiền thuê đã thu trong kỳ, đã trừ tiền thuê hoàn lại. Không gồm tiền cọc
+                    </p>
                   </Panel>
-                  <Panel title="Đã hoàn tiền">
+                  <Panel title="Đã hoàn cho khách">
                     <strong className="report-number">{money(report.completedRefund ?? 0)}</strong>
-                    <p className="report-card-note">Hoàn tất trong kỳ báo cáo</p>
+                    <p className="report-card-note">
+                      {report.completedDepositRefund !== undefined
+                        ? `Gồm hoàn cọc ${money(report.completedDepositRefund)} và hoàn tiền thuê ${money(
+                            Math.max(
+                              0,
+                              (report.completedRefund ?? 0) - report.completedDepositRefund,
+                            ),
+                          )}. Hoàn cọc là trả lại tiền giữ hộ, không làm giảm doanh thu`
+                        : 'Hoàn tất trong kỳ báo cáo, gồm cả hoàn cọc'}
+                    </p>
                   </Panel>
                   <Panel title="Cọc đang giữ">
                     <strong className="report-number">{money(report.depositsHeld)}</strong>
-                    <p className="report-card-note">Số dư tại chi nhánh</p>
+                    <p className="report-card-note">
+                      Cọc của các đơn chưa hoàn, tính đến hiện tại (không theo kỳ)
+                    </p>
                   </Panel>
                 </div>
                 {realApiMode && (

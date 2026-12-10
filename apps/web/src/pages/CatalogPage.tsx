@@ -8,6 +8,7 @@ import {
   type TransitionEvent,
 } from 'react';
 import type { Navigate } from '../App';
+import { pathFor } from '../app/routes';
 import { CatalogPreviewGrid } from '../components/CatalogPreviewGrid';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
@@ -35,6 +36,7 @@ import {
 } from '../utils/date-format';
 import { rentalPeriodIssues } from '../utils/rental-period';
 import { checkCatalogAvailability, type CatalogAvailability } from './catalogAvailability';
+import { colorLabel } from '../components/statusLabels';
 
 const loadCatalog = (scenario: DemoScenario) => fixtureAdapter.listCatalog(scenario);
 const catalogPageSize = 12;
@@ -284,6 +286,8 @@ function CostumeCard({
   availableVariants,
   onRetry,
   onView,
+  detailHref,
+  onOpenDetail,
 }: {
   item: CatalogItem;
   periodSelected: boolean;
@@ -294,7 +298,14 @@ function CostumeCard({
   availableVariants?: string[];
   onRetry?: () => void;
   onView: (trigger: HTMLButtonElement) => void;
+  detailHref: string;
+  onOpenDetail: () => void;
 }) {
+  const openDetail = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    onOpenDetail();
+  };
   const available = availabilityOverride ?? item.availableAtFixturePeriod;
   const availability = availabilityState
     ? availabilityState === 'loading'
@@ -303,17 +314,21 @@ function CostumeCard({
         ? 'Chưa kiểm tra được lịch'
         : availabilityState === 'available'
           ? 'Có sẵn'
-          : 'Không có size/màu phù hợp theo kỳ này'
+          : 'Hết size/màu trong kỳ này. Thử ngày khác hoặc chi nhánh khác'
     : periodSelected && fixtureAvailabilityKnown
       ? available && !conflict
-        ? 'Còn theo kỳ chọn'
-        : 'Không còn theo kỳ chọn'
+        ? 'Còn trống trong ngày đã chọn'
+        : 'Hết trong ngày đã chọn'
       : undefined;
   const review = item.reviewSummary;
   const rentalCount = item.rentalCount ?? 0;
   return (
     <article className="costume-card">
-      <div
+      <a
+        href={detailHref}
+        onClick={openDetail}
+        tabIndex={-1}
+        aria-hidden="true"
         className={`costume-media costume-${item.imagePosition}`}
         role={item.imageUrl ? undefined : 'img'}
         aria-label={item.imageUrl ? undefined : (item.imageAlt ?? `Ảnh minh họa mẫu ${item.name}`)}
@@ -325,12 +340,16 @@ function CostumeCard({
             <Icon name="spark" size={30} /> Chưa có ảnh
           </span>
         ) : null}
-      </div>
+      </a>
       <div className="costume-body">
         <div className="costume-top">
           <div>
             <p className="eyebrow">{item.category}</p>
-            <h3>{item.name}</h3>
+            <h3>
+              <a className="costume-title-link" href={detailHref} onClick={openDetail}>
+                {item.name}
+              </a>
+            </h3>
           </div>
         </div>
         {review?.count || rentalCount ? (
@@ -352,7 +371,7 @@ function CostumeCard({
           </div>
         ) : null}
         <p className="costume-variant">
-          {item.sizes.join(', ')} <span>·</span> {item.colors.join(', ')}
+          {item.sizes.join(', ')} <span>·</span> {item.colors.map(colorLabel).join(', ')}
         </p>
         <div className="costume-price">
           <span>
@@ -866,11 +885,13 @@ export function CatalogPage({
               <SelectField
                 label="Màu sắc"
                 value={color}
-                selectedText={color}
+                selectedText={color === 'Tất cả' ? color : colorLabel(color)}
                 onChange={(event) => changeOptions({ color: event.target.value })}
               >
                 {['Tất cả', ...colorOptions].map((entry) => (
-                  <option key={entry}>{entry}</option>
+                  <option key={entry} value={entry}>
+                    {entry === 'Tất cả' ? entry : colorLabel(entry)}
+                  </option>
                 ))}
               </SelectField>
             </div>
@@ -941,9 +962,9 @@ export function CatalogPage({
                     type="button"
                     className="chip chip-filter"
                     onClick={() => changeOptions({ color: 'Tất cả' })}
-                    aria-label={`Xóa lọc màu ${color}`}
+                    aria-label={`Xóa lọc màu ${colorLabel(color)}`}
                   >
-                    Màu: {color} <span aria-hidden="true">×</span>
+                    Màu: {colorLabel(color)} <span aria-hidden="true">×</span>
                   </button>
                 )}
                 {search.trim() && (
@@ -1000,7 +1021,7 @@ export function CatalogPage({
                     )}
                     <p>
                       <strong>Size:</strong> {selectedItem.sizes.join(', ')} · <strong>Màu:</strong>{' '}
-                      {selectedItem.colors.join(', ')}
+                      {selectedItem.colors.map(colorLabel).join(', ')}
                     </p>
                     <p>
                       <strong>Giá tham khảo:</strong> từ {money(selectedItem.priceFrom)}/ngày ·{' '}
@@ -1140,6 +1161,8 @@ export function CatalogPage({
                         availableVariants={currentAvailableVariants[item.id]}
                         onRetry={() => setAvailabilityRetry((value) => value + 1)}
                         onView={(trigger) => openPreview(item, trigger)}
+                        detailHref={pathFor('detail', { id: item.id, ...context })}
+                        onOpenDetail={() => go('detail', { id: item.id, ...context })}
                       />
                     ))}
                   </CatalogPreviewGrid>

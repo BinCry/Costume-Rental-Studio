@@ -39,6 +39,8 @@ import { useBranchOptions } from '../components/useBranchOptions';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { quoteNeedsConfirmation } from './quoteConfirmation';
 import { bookingDraftStorageKey, readResumedBooking, type ResumedBooking } from './bookingResume';
+import { displayPhone } from '../utils/phone';
+import { colorLabel } from '../components/statusLabels';
 
 const steps = ['Chọn bộ, lịch & báo giá', 'Liên hệ & gửi'];
 type BookingLine = NonNullable<BookingDraft['items']>[number];
@@ -173,6 +175,7 @@ export function BookingPage({
     initialDraft(costumeId, initialContext, resumed),
   );
   const [mobilePicker, setMobilePicker] = useState<'closed' | 'preview' | 'all'>('closed');
+  const [costumeQuery, setCostumeQuery] = useState('');
   const [quote, setQuote] = useState<QuoteSnapshot>();
   const [promotionCode, setPromotionCode] = useState('');
   const [appliedPromotionCode, setAppliedPromotionCode] = useState('');
@@ -235,7 +238,9 @@ export function BookingPage({
     revealBookingField(result, panelRef.current);
   }, [quote, quoteIssue]);
   useEffect(() => {
-    if (submittedId) successHeadingRef.current?.focus();
+    if (!submittedId) return;
+    window.scrollTo({ top: 0 });
+    successHeadingRef.current?.focus({ preventScroll: true });
   }, [submittedId]);
   const { loading, data, error, retry } = useFixtureResource(scenario, loadCatalog);
   useEffect(() => {
@@ -247,7 +252,7 @@ export function BookingPage({
         setDraft((current) => ({
           ...current,
           name: current.name.trim() ? current.name : profile.displayName,
-          phone: current.phone.trim() ? current.phone : (profile.phone ?? ''),
+          phone: current.phone.trim() ? current.phone : displayPhone(profile.phone),
         }));
       })
       .catch(() => {
@@ -263,7 +268,7 @@ export function BookingPage({
     return costume?.apiVariants?.length
       ? costume.apiVariants.map((variant) => ({
           value: variant.code,
-          label: `${variant.size} / ${variant.color}`,
+          label: `${variant.size} / ${colorLabel(variant.color)}`,
         }))
       : costume
         ? costume.sizes.map((size) => ({
@@ -488,6 +493,24 @@ export function BookingPage({
     }
   };
   const loadQuoteAndReveal = () => void loadQuote(appliedPromotionCode, true);
+  const autoResumeRef = useRef(false);
+  useEffect(() => {
+    if (
+      autoResumeRef.current ||
+      loading ||
+      !resumed ||
+      resumed.expired ||
+      !customerAuthenticated ||
+      initialContext.get('resume') !== '1'
+    )
+      return;
+    autoResumeRef.current = true;
+    void loadQuote(appliedPromotionCode).then((ok) => {
+      if (ok) setStep(1);
+    });
+    // loadQuote đọc draft hiện tại; chỉ cần chạy một lần khi danh mục tải xong.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, resumed, customerAuthenticated, initialContext]);
   const submit = async (reserveOnline = false) => {
     if (submittingRef.current || submittedId) return;
     if (pendingRequest) {
@@ -707,7 +730,7 @@ export function BookingPage({
             }
           >
             {apiMode
-              ? 'Sau khi Studio xác nhận và giữ trang phục, bạn có thể thanh toán trong chi tiết đơn.'
+              ? 'Studio kiểm tra lịch và xác nhận trong giờ mở cửa của chi nhánh. Sau khi xác nhận, bạn thanh toán trong chi tiết đơn; trạng thái mới hiện ở mục Đơn của tôi.'
               : 'Thông tin chỉ được lưu tạm trong trình duyệt này, không tạo đơn thật.'}
           </Feedback>
           <div className="booking-success-details">
@@ -727,6 +750,12 @@ export function BookingPage({
               <span>Trang phục</span>
               <strong>{submittedDetails?.quantity ?? totalQuantity} bộ</strong>
             </div>
+            {quote && (
+              <div>
+                <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
+                <strong>{money(quote.amountDueAtPickup)}</strong>
+              </div>
+            )}
           </div>
           <Button onClick={() => go('myRentalDetail', { order: submittedId })}>
             Theo dõi yêu cầu <Icon name="arrow" size={18} />
@@ -848,68 +877,92 @@ export function BookingPage({
                 Chưa tải được danh sách. Hãy thử lại ở phần thông tin thuê.
               </p>
             ) : data?.length ? (
-              <div
-                ref={costumeListRef}
-                id="booking-costume-list"
-                className="booking-costumes"
-                data-mobile-picker={mobilePicker}
-                tabIndex={-1}
-              >
-                {data.map((entry) => {
-                  const isSelected = lines.some((line) => line.costumeId === entry.id);
-                  return (
-                    <button
-                      key={entry.id}
-                      type="button"
-                      className={`booking-costume ${isSelected ? 'selected' : ''}`}
-                      aria-label={
-                        isSelected
-                          ? `Bỏ ${entry.name} khỏi yêu cầu thuê`
-                          : `Thêm ${entry.name} vào yêu cầu thuê`
-                      }
-                      aria-pressed={isSelected}
-                      disabled={!isSelected && totalQuantity >= 50}
-                      onClick={() => {
-                        if (isSelected) {
-                          updateLines(lines.filter((line) => line.costumeId !== entry.id));
-                          return;
-                        }
-                        updateLines([
-                          ...lines,
-                          {
-                            costumeId: entry.id,
-                            variant: apiMode ? '' : `${entry.sizes[0]} / ${entry.colors[0]}`,
-                            quantity: 1,
-                          },
-                        ]);
-                      }}
-                    >
-                      <span
-                        className={`booking-costume-image costume-${entry.imagePosition}`}
-                        role="img"
-                        aria-label={entry.imageAlt ?? `Ảnh ${entry.name}`}
-                      >
-                        <ImageWithFallback
-                          src={entry.imageUrl}
-                          alt=""
-                          compact
-                          missingText="Chưa có ảnh"
-                          failedText="Ảnh chưa tải được"
-                        />
-                      </span>
-                      <span>
-                        <strong>{entry.name}</strong>
-                        <small>
-                          {entry.category} · Từ {money(entry.priceFrom)}/ngày
-                        </small>
-                      </span>
-                      <span className="booking-add-icon" aria-hidden="true">
-                        {isSelected ? '−' : '+'}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                {data.length > 6 && (
+                  <input
+                    type="search"
+                    className="booking-costume-search"
+                    aria-label="Tìm mẫu trang phục"
+                    placeholder="Tìm theo tên mẫu"
+                    value={costumeQuery}
+                    onChange={(event) => setCostumeQuery(event.target.value)}
+                  />
+                )}
+                <div
+                  ref={costumeListRef}
+                  id="booking-costume-list"
+                  className="booking-costumes"
+                  data-mobile-picker={mobilePicker}
+                  tabIndex={-1}
+                >
+                  {[...data]
+                    .filter((entry) =>
+                      entry.name
+                        .toLocaleLowerCase('vi')
+                        .includes(costumeQuery.trim().toLocaleLowerCase('vi')),
+                    )
+                    .sort((left, right) => {
+                      const leftSelected = lines.some((line) => line.costumeId === left.id);
+                      const rightSelected = lines.some((line) => line.costumeId === right.id);
+                      if (leftSelected !== rightSelected) return leftSelected ? -1 : 1;
+                      return left.name.localeCompare(right.name, 'vi');
+                    })
+                    .map((entry) => {
+                      const isSelected = lines.some((line) => line.costumeId === entry.id);
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          className={`booking-costume ${isSelected ? 'selected' : ''}`}
+                          aria-label={
+                            isSelected
+                              ? `Bỏ ${entry.name} khỏi yêu cầu thuê`
+                              : `Thêm ${entry.name} vào yêu cầu thuê`
+                          }
+                          aria-pressed={isSelected}
+                          disabled={!isSelected && totalQuantity >= 50}
+                          onClick={() => {
+                            if (isSelected) {
+                              updateLines(lines.filter((line) => line.costumeId !== entry.id));
+                              return;
+                            }
+                            updateLines([
+                              ...lines,
+                              {
+                                costumeId: entry.id,
+                                variant: apiMode ? '' : `${entry.sizes[0]} / ${entry.colors[0]}`,
+                                quantity: 1,
+                              },
+                            ]);
+                          }}
+                        >
+                          <span
+                            className={`booking-costume-image costume-${entry.imagePosition}`}
+                            role="img"
+                            aria-label={entry.imageAlt ?? `Ảnh ${entry.name}`}
+                          >
+                            <ImageWithFallback
+                              src={entry.imageUrl}
+                              alt=""
+                              compact
+                              missingText="Chưa có ảnh"
+                              failedText="Ảnh chưa tải được"
+                            />
+                          </span>
+                          <span>
+                            <strong>{entry.name}</strong>
+                            <small>
+                              {entry.category} · Từ {money(entry.priceFrom)}/ngày
+                            </small>
+                          </span>
+                          <span className="booking-add-icon" aria-hidden="true">
+                            {isSelected ? '−' : '+'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </>
             ) : (
               <p className="booking-selection-status">Chưa có mẫu trang phục để chọn.</p>
             )}
@@ -1054,7 +1107,7 @@ export function BookingPage({
                   )}
                   {Boolean(data?.length) && (
                     <>
-                      <h3 className="booking-subheading">Bộ đã chọn · {totalQuantity}</h3>
+                      <h3 className="booking-subheading">Chọn size và số lượng</h3>
                       {lines.length ? (
                         <div className="booking-lines">
                           {[...selectedCostumes].map(([costumeId, selections]) => {
@@ -1391,11 +1444,11 @@ export function BookingPage({
                           </div>
                         )}
                         <div className="quote-total">
-                          <span>Tổng dự kiến</span>
+                          <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
                           <strong>{money(quote.amountDueAtPickup)}</strong>
                         </div>
                         <small>
-                          Báo giá có hiệu lực đến: {quote.expiresAt} · {quote.policy}
+                          Giá giữ đến {quote.expiresAt} · {quote.policy}
                         </small>
                         <PolicyDetails title="Chính sách trả trễ và cọc">
                           <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
@@ -1478,7 +1531,7 @@ export function BookingPage({
                   <div>
                     <span>Liên hệ</span>
                     <strong>
-                      {draft.name} · {draft.phone}
+                      {draft.name} · {displayPhone(draft.phone)}
                     </strong>
                   </div>
                   <div>
@@ -1498,7 +1551,7 @@ export function BookingPage({
                     </div>
                   )}
                   <div>
-                    <span>Tổng dự kiến</span>
+                    <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
                     <strong>{money(quote?.amountDueAtPickup ?? 0)}</strong>
                   </div>
                   {advanceDeposit !== undefined && advanceDeposit > 0 && quote && (
@@ -1661,7 +1714,7 @@ function BookingSummaryContent({
             </div>
           )}
           <div className="sidebar-money">
-            <span>Tổng dự kiến</span>
+            <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
             <strong>{money(quote.amountDueAtPickup)}</strong>
           </div>
           <small>Chưa thu tiền · Báo giá {apiMode ? 'từ hệ thống' : 'xem thử'}</small>

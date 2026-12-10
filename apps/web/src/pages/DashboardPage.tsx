@@ -165,6 +165,7 @@ export function DashboardPage({
         </SelectField>
         <DateField
           label="Ngày cần xử lý"
+          hint="Việc chờ xác nhận và việc quá hạn luôn hiện, kể cả khác ngày."
           value={workDate}
           onChange={setWorkDateOverride}
           onValidityChange={setWorkDateInputValid}
@@ -211,6 +212,12 @@ export function DashboardPage({
               .filter(Boolean)
               .join(' ')}
             onClick={() => setKind(entry.kind)}
+            aria-pressed={effectiveKind === entry.kind}
+            aria-label={`${entry.label}: ${
+              loading
+                ? 'đang tải'
+                : visibleForDate.filter((task) => task.kind === entry.kind).length
+            } việc`}
           >
             <span>{entry.label}</span>
             <strong>

@@ -26,6 +26,7 @@ import {
   UnitDetailPanel,
 } from '../components/studio';
 import {
+  blockOverdueLabel,
   blockStatusLabels,
   blockTypeLabels,
   conditionLabels,
@@ -159,11 +160,13 @@ function CreateInventoryUnitPanel({
               onChange={(event) => setVariantId(event.target.value)}
             >
               <option value="">Chọn biến thể</option>
-              {variants.map((variant) => (
-                <option value={variant.id} key={variant.id}>
-                  {variant.label}
-                </option>
-              ))}
+              {[...variants]
+                .sort((left, right) => left.label.localeCompare(right.label, 'vi'))
+                .map((variant) => (
+                  <option value={variant.id} key={variant.id}>
+                    {variant.label}
+                  </option>
+                ))}
             </SelectField>
             <DateField
               label="Ngày nhập"
@@ -222,6 +225,11 @@ const transferStatus: Record<TransferStatus, string> = {
   RECEIVED: 'Đã nhận đủ',
   REJECTED: 'Từ chối',
   CANCELLED: 'Đã hủy',
+};
+const transferNextStep: Partial<Record<TransferStatus, string>> = {
+  REQUESTED: 'Chờ quản lý duyệt',
+  APPROVED: 'Chờ chi nhánh xuất gửi đi',
+  IN_TRANSIT: 'Chờ chi nhánh nhận kiểm và nhận',
 };
 
 export function InventoryPage({
@@ -478,7 +486,7 @@ export function InventoryPage({
       !Number.isInteger(availableMinutes) ||
       availableMinutes < 1
     ) {
-      setCapacityIssue('Kiểm tra khoảng thời gian và số phút năng lực.');
+      setCapacityIssue('Kiểm tra khoảng thời gian và số phút làm việc.');
       return;
     }
     setBusy(true);
@@ -494,7 +502,7 @@ export function InventoryPage({
           expectedUpdatedAt: editingWindow.updatedAt,
         });
         setEditingWindow(undefined);
-        setCapacityNotice('Đã cập nhật năng lực xử lý.');
+        setCapacityNotice('Đã cập nhật ca xử lý.');
       } else {
         await createCapacityWindow(branch, {
           startsAt: windowStart,
@@ -502,12 +510,12 @@ export function InventoryPage({
           availableMinutes,
           notes: windowNotes.trim() || undefined,
         });
-        setCapacityNotice('Đã ghi nhận năng lực xử lý cho chi nhánh.');
+        setCapacityNotice('Đã thêm ca xử lý cho chi nhánh.');
       }
       capacityResource.retry();
       setWindowNotes('');
     } catch (error) {
-      setCapacityIssue(error instanceof Error ? error.message : 'Không thể tạo khung năng lực.');
+      setCapacityIssue(error instanceof Error ? error.message : 'Không thể tạo ca xử lý.');
     } finally {
       setBusy(false);
     }
@@ -524,10 +532,10 @@ export function InventoryPage({
       capacityResource.retry();
       blocksResource.retry();
       setCapacityNotice(
-        'Đã xóa khung năng lực. Các lịch xử lý liên quan vẫn còn và không còn gắn với khung này.',
+        'Đã xóa ca xử lý. Các lịch xử lý đã gắn vẫn giữ nguyên, chỉ không còn thuộc ca này.',
       );
     } catch (error) {
-      setCapacityIssue(error instanceof Error ? error.message : 'Không xóa được khung năng lực.');
+      setCapacityIssue(error instanceof Error ? error.message : 'Không xóa được ca xử lý.');
     } finally {
       setBusy(false);
     }
@@ -741,10 +749,12 @@ export function InventoryPage({
                         <tr>
                           <th>Barcode</th>
                           <th>Mẫu / biến thể</th>
-                          <th>Tình trạng</th>
-                          <th>Vận hành</th>
-                          <th>Khả dụng</th>
-                          <th>Lịch chặn</th>
+                          <th title="Chất lượng đồ: như mới, trầy xước, hư hỏng…">Tình trạng</th>
+                          <th title="Bộ đang ở khâu nào: sẵn sàng, đang cho thuê, vệ sinh, sửa…">
+                            Vận hành
+                          </th>
+                          <th title="Có cho thuê được trong kỳ đang chọn hay không">Khả dụng</th>
+                          <th>Lịch xử lý</th>
                           <th>Ngày nhập</th>
                           <th>Chi tiết</th>
                         </tr>
@@ -756,7 +766,7 @@ export function InventoryPage({
                             className={selected?.barcode === u.barcode ? 'selected' : ''}
                           >
                             <td>
-                              <strong>{u.barcode}</strong>
+                              <strong title={u.barcode}>{u.barcode}</strong>
                             </td>
                             <td>
                               {u.model}
@@ -909,6 +919,9 @@ export function InventoryPage({
                                             : 'info'
                                     }
                                   />
+                                  {blockOverdueLabel(block) && (
+                                    <StatusLabel text={blockOverdueLabel(block)!} tone="danger" />
+                                  )}
                                 </td>
                                 <td>
                                   {canManage && block.status === 'PLANNED' && (
@@ -1187,7 +1200,7 @@ export function InventoryPage({
                           Lịch xử lý làm bộ không khả dụng trong khoảng đã chọn.
                         </p>
                         <SelectField
-                          label="Loại block"
+                          label="Loại lịch xử lý"
                           value={blockType}
                           onChange={(e) => setBlockType(e.target.value as UnitBlock['type'])}
                         >
@@ -1223,11 +1236,11 @@ export function InventoryPage({
                         </div>
                         {realApiMode && (capacityResource.data?.length ?? 0) > 0 && (
                           <SelectField
-                            label="Khung năng lực (nếu có)"
+                            label="Ca xử lý (nếu có)"
                             value={capacityWindowId}
                             onChange={(event) => setCapacityWindowId(event.target.value)}
                           >
-                            <option value="">Không gắn khung</option>
+                            <option value="">Không gắn ca</option>
                             {capacityResource.data?.map((window) => (
                               <option key={window.id} value={window.id}>
                                 {formatVietnamDateTime(window.startsAt)} · {window.availableMinutes}{' '}
@@ -1273,12 +1286,12 @@ export function InventoryPage({
                   conflict={scenario === 'conflict' || scenario === 'version'}
                 />
                 {capacityNotice && (
-                  <Feedback tone="success" title="Đã cập nhật năng lực">
+                  <Feedback tone="success" title="Đã lưu ca xử lý">
                     {capacityNotice}
                   </Feedback>
                 )}
                 {capacityResource.error && (
-                  <Feedback tone="danger" title="Không tải được năng lực xử lý">
+                  <Feedback tone="danger" title="Không tải được ca xử lý">
                     {String(capacityResource.error)}{' '}
                     <button type="button" className="text-button" onClick={capacityResource.retry}>
                       Thử lại
@@ -1287,7 +1300,7 @@ export function InventoryPage({
                 )}
                 {capacityResource.loading ? (
                   <p className="muted" role="status">
-                    Đang tải khung năng lực…
+                    Đang tải ca xử lý…
                   </p>
                 ) : (
                   <div className="feature-card-list">
@@ -1297,7 +1310,7 @@ export function InventoryPage({
                           {formatVietnamDateTime(window.startsAt)} –{' '}
                           {formatVietnamDateTime(window.endsAt)}
                         </strong>
-                        <span>{window.availableMinutes} phút năng lực</span>
+                        <span>{window.availableMinutes} phút làm việc</span>
                         {window.notes && <small>{window.notes}</small>}
                         {canManage && (
                           <div className="catalog-media-card__actions">
@@ -1321,20 +1334,20 @@ export function InventoryPage({
                               disabled={busy}
                               onClick={() => setDeleteWindowTarget(window)}
                             >
-                              Xóa khung
+                              Xóa ca
                             </Button>
                           </div>
                         )}
                       </div>
                     ))}
                     {!capacityResource.data?.length && (
-                      <p className="muted">Chưa khai báo khung năng lực.</p>
+                      <p className="muted">Chưa khai báo ca xử lý nào.</p>
                     )}
                   </div>
                 )}
                 {canManage && realApiMode && (
                   <form className="stack-form" onSubmit={(event) => void addCapacityWindow(event)}>
-                    <h3>{editingWindow ? 'Điều chỉnh khung năng lực' : 'Thêm khung năng lực'}</h3>
+                    <h3>{editingWindow ? 'Điều chỉnh ca xử lý' : 'Thêm ca xử lý'}</h3>
                     <div className="feature-filters">
                       <DateTimeField
                         label="Bắt đầu"
@@ -1358,7 +1371,7 @@ export function InventoryPage({
                     />
                     <div className="feature-actions">
                       <Button type="submit" loading={busy}>
-                        {editingWindow ? 'Cập nhật khung' : 'Lưu năng lực chi nhánh'}
+                        {editingWindow ? 'Cập nhật ca' : 'Lưu ca xử lý'}
                       </Button>
                       {editingWindow && (
                         <Button
@@ -1408,16 +1421,16 @@ export function InventoryPage({
             )}
             {deleteWindowTarget && (
               <ConfirmDialog
-                title="Xóa khung năng lực?"
-                confirmText="Xóa khung"
+                title="Xóa ca xử lý?"
+                confirmText="Xóa ca"
                 danger
                 loading={busy}
                 onClose={() => setDeleteWindowTarget(undefined)}
                 onConfirm={() => void confirmDeleteCapacityWindow()}
               >
                 <p>
-                  Thao tác này gỡ khung khỏi lịch năng lực chi nhánh. Lịch xử lý đang gắn với khung
-                  vẫn được giữ lại nhưng sẽ không còn liên kết.
+                  Thao tác này gỡ ca này khỏi lịch chi nhánh. Lịch xử lý đang gắn với ca vẫn được
+                  giữ lại nhưng sẽ không còn liên kết.
                 </p>
                 <p>
                   <strong>
@@ -1478,6 +1491,7 @@ export function TransfersPage({
   } = useBranchOptions();
   const { loading, error, data, retry } = useFixtureResource(scenario, loadTransfers, branch);
   const [selected, setSelected] = useState('DC-001');
+  const [transferFilter, setTransferFilter] = useState<'open' | 'all' | TransferStatus>('open');
   const [from, setFrom] = useState(branch);
   const [to, setTo] = useState(
     realApiMode ? '' : branch === 'Chi nhánh Quận 1' ? 'Chi nhánh Thủ Đức' : 'Chi nhánh Quận 1',
@@ -1700,6 +1714,23 @@ export function TransfersPage({
                 </DetailDialog>
               )}
               <Panel title="Phiếu điều chuyển">
+                <label className="admin-model-search">
+                  Lọc theo trạng thái
+                  <select
+                    value={transferFilter}
+                    onChange={(event) =>
+                      setTransferFilter(event.target.value as typeof transferFilter)
+                    }
+                  >
+                    <option value="open">Đang cần xử lý</option>
+                    <option value="all">Tất cả</option>
+                    {Object.entries(transferStatus).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 {transfers.length === 0 ? (
                   <EmptyState title="Chưa có phiếu điều chuyển">
                     Tạo phiếu đầu tiên để theo dõi quá trình chuyển bộ.
@@ -1724,58 +1755,71 @@ export function TransfersPage({
                         </tr>
                       </thead>
                       <tbody>
-                        {transfers.map((transfer) => (
-                          <tr
-                            key={transfer.code}
-                            className={
-                              detailOpen && current?.code === transfer.code ? 'selected' : ''
-                            }
-                          >
-                            <td data-label="Mã phiếu">
-                              <strong>{transfer.code}</strong>
-                            </td>
-                            <td data-label="Chi nhánh xuất">{transfer.from}</td>
-                            <td data-label="Chi nhánh nhận">{transfer.to}</td>
-                            <td data-label="Bộ">
-                              {transfer.units.length} bộ ·{' '}
-                              {transfer.units.map((unit) => unit.barcode).join(', ')}
-                            </td>
-                            <td data-label="Lý do">{transfer.note || '—'}</td>
-                            <td data-label="Trạng thái">
-                              <StatusLabel
-                                text={transferStatus[transfer.status]}
-                                tone={
-                                  transfer.status === 'RECEIVED'
-                                    ? 'success'
-                                    : transfer.status === 'REJECTED' ||
-                                        transfer.status === 'CANCELLED'
-                                      ? 'danger'
-                                      : 'warning'
-                                }
-                              />
-                            </td>
-                            <td data-label="Chi tiết">
-                              <Button
-                                type="button"
-                                variant="quiet"
-                                disabled={busy}
-                                aria-pressed={detailOpen && current?.code === transfer.code}
-                                aria-label={`Chi tiết phiếu ${transfer.code}`}
-                                onClick={() => {
-                                  if (detailOpen && selected === transfer.code) return;
-                                  setSelected(transfer.code);
-                                  setChecks({});
-                                  setReason('');
-                                  setIssue('');
-                                  setNotice('');
-                                  setDetailOpen(true);
-                                }}
-                              >
-                                Chi tiết
-                              </Button>
-                            </td>
-                          </tr>
-                        ))}
+                        {transfers
+                          .filter((transfer) =>
+                            transferFilter === 'all'
+                              ? true
+                              : transferFilter === 'open'
+                                ? Boolean(transferNextStep[transfer.status])
+                                : transfer.status === transferFilter,
+                          )
+                          .map((transfer) => (
+                            <tr
+                              key={transfer.code}
+                              className={
+                                detailOpen && current?.code === transfer.code ? 'selected' : ''
+                              }
+                            >
+                              <td data-label="Mã phiếu">
+                                <strong>{transfer.code}</strong>
+                              </td>
+                              <td data-label="Chi nhánh xuất">{transfer.from}</td>
+                              <td data-label="Chi nhánh nhận">{transfer.to}</td>
+                              <td data-label="Bộ">
+                                {transfer.units.length} bộ ·{' '}
+                                {transfer.units.map((unit) => unit.barcode).join(', ')}
+                              </td>
+                              <td data-label="Lý do">{transfer.note || '—'}</td>
+                              <td data-label="Trạng thái">
+                                <StatusLabel
+                                  text={transferStatus[transfer.status]}
+                                  tone={
+                                    transfer.status === 'RECEIVED'
+                                      ? 'success'
+                                      : transfer.status === 'REJECTED' ||
+                                          transfer.status === 'CANCELLED'
+                                        ? 'danger'
+                                        : 'warning'
+                                  }
+                                />
+                                {transferNextStep[transfer.status] && (
+                                  <small className="transfer-next-step">
+                                    {transferNextStep[transfer.status]}
+                                  </small>
+                                )}
+                              </td>
+                              <td data-label="Chi tiết">
+                                <Button
+                                  type="button"
+                                  variant="quiet"
+                                  disabled={busy}
+                                  aria-pressed={detailOpen && current?.code === transfer.code}
+                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
+                                  onClick={() => {
+                                    if (detailOpen && selected === transfer.code) return;
+                                    setSelected(transfer.code);
+                                    setChecks({});
+                                    setReason('');
+                                    setIssue('');
+                                    setNotice('');
+                                    setDetailOpen(true);
+                                  }}
+                                >
+                                  Chi tiết
+                                </Button>
+                              </td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>
@@ -1924,7 +1968,7 @@ export function TransfersPage({
                       </Feedback>
                     )}
                     {scenario === 'unitBlocked' && (
-                      <Feedback tone="warning" title="Bộ bị block">
+                      <Feedback tone="warning" title="Bộ đang có lịch xử lý">
                         Bộ đang vệ sinh hoặc sửa chữa không được xuất.
                       </Feedback>
                     )}
