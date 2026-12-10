@@ -2923,7 +2923,10 @@ export function PoliciesPage({
                           return (
                             (rank[policyEffectiveState(left)] ?? 2) -
                               (rank[policyEffectiveState(right)] ?? 2) ||
-                            String(right.from).localeCompare(String(left.from))
+                            // Sắp hiệu lực: gần nhất trước; lịch sử: mới nhất trước.
+                            (policyEffectiveState(left) === 'upcoming'
+                              ? String(left.from).localeCompare(String(right.from))
+                              : String(right.from).localeCompare(String(left.from)))
                           );
                         })
                         .map((item) => (
