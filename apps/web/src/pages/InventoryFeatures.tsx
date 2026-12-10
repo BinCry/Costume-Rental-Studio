@@ -797,12 +797,13 @@ export function InventoryPage({
                                   : 'Không khả dụng'}
                             </td>
                             <td>
-                              {
-                                u.blocks.filter(
+                              {(() => {
+                                const open = u.blocks.filter(
                                   (block) =>
                                     block.status !== 'COMPLETED' && block.status !== 'CANCELLED',
-                                ).length
-                              }
+                                ).length;
+                                return open ? `${open} việc đang mở` : 'Không có';
+                              })()}
                             </td>
                             <td>{u.acquiredAt ? formatVietnamDateTime(u.acquiredAt) : '—'}</td>
                             <td className="inventory-unit-action">

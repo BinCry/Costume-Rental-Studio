@@ -1,3 +1,4 @@
+import { displayCustomerCode } from '../components/support';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Button,
@@ -245,7 +246,9 @@ export function CrmPage({
                               <td data-label="Khách hàng">
                                 <span className="crm-customer-identity">
                                   <strong>{customer.name}</strong>
-                                  <small>{customer.code}</small>
+                                  <small title={customer.code}>
+                                    {displayCustomerCode(customer.code)}
+                                  </small>
                                 </span>
                               </td>
                               <td data-label="Điện thoại">{displayPhone(customer.phone) || '—'}</td>
@@ -312,7 +315,7 @@ export function CrmPage({
                       )}
                       <KeyFacts
                         rows={[
-                          { label: 'Mã khách', value: person.code },
+                          { label: 'Mã khách', value: displayCustomerCode(person.code) },
                           { label: 'Điện thoại', value: displayPhone(person.phone) },
                           { label: 'Email', value: person.email },
                           { label: 'Chi nhánh ưu tiên', value: person.preferredBranch },

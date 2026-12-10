@@ -87,7 +87,11 @@ const employeeDisplayCode = (employee: Employee) => {
 const staffRoleLabels: Record<string, string> = {
   SALES_STAFF: 'Nhân viên bán hàng',
   INVENTORY_STAFF: 'Nhân viên kho',
+  CUSTOMER: 'Tài khoản khách',
 };
+/** Vai trò khách đi kèm tài khoản, không phải phân công công việc: không tính vào cột chi nhánh/vai trò. */
+const workAssignments = (employee: Employee) =>
+  employee.assignments.filter((assignment) => assignment.roleCode !== 'CUSTOMER');
 
 function ModelAccessoriesPanel({
   modelId,
@@ -372,6 +376,12 @@ const roleGroupDescriptions: Record<string, string> = {
   ADMIN: 'Vào khu quản trị: cấu hình chi nhánh, giá, chính sách, nhân sự',
   STAFF: 'Vào khu vận hành: xử lý đơn, giao trả, kho tại chi nhánh được phân công',
   CUSTOMER: 'Dùng website khách: đặt thuê, theo dõi đơn, đánh giá',
+};
+const roleDescriptions: Record<string, string> = {
+  SALES_STAFF:
+    'Vào khu vận hành: tạo và xác nhận đơn, giao trả, thu và hoàn tiền, chăm sóc khách tại chi nhánh được phân công',
+  INVENTORY_STAFF:
+    'Vào khu vận hành: nhập bộ, kiểm tình trạng, vệ sinh, sửa chữa, điều chuyển kho tại chi nhánh được phân công',
 };
 
 export function CatalogAdminPage({
@@ -1897,19 +1907,21 @@ export function EmployeesPage({
                               {employee.email}
                             </td>
                             <td data-label="Chi nhánh">
-                              {employee.assignments.length
+                              {workAssignments(employee).length
                                 ? [
                                     ...new Set(
-                                      employee.assignments.map((assignment) => assignment.branch),
+                                      workAssignments(employee).map(
+                                        (assignment) => assignment.branch,
+                                      ),
                                     ),
                                   ].join(', ')
                                 : 'Chưa phân công'}
                             </td>
                             <td data-label="Vai trò">
-                              {employee.assignments.length
+                              {workAssignments(employee).length
                                 ? [
                                     ...new Set(
-                                      employee.assignments.map(
+                                      workAssignments(employee).map(
                                         (assignment) =>
                                           staffRoleLabels[assignment.roleCode] ??
                                           assignment.roleCode,
@@ -2046,17 +2058,21 @@ export function EmployeesPage({
                             <div className="feature-list-row" key={i}>
                               <strong>{a.branch}</strong>
                               <span>{staffRoleLabels[a.roleCode] ?? a.roleCode}</span>
-                              <Button
-                                variant="quiet"
-                                onClick={() =>
-                                  setEditing({
-                                    ...person,
-                                    assignments: person.assignments.filter((_, n) => n !== i),
-                                  })
-                                }
-                              >
-                                Bỏ phân công
-                              </Button>
+                              {a.roleCode === 'CUSTOMER' ? (
+                                <small className="muted">Tài khoản này cũng dùng để đặt thuê</small>
+                              ) : (
+                                <Button
+                                  variant="quiet"
+                                  onClick={() =>
+                                    setEditing({
+                                      ...person,
+                                      assignments: person.assignments.filter((_, n) => n !== i),
+                                    })
+                                  }
+                                >
+                                  Bỏ phân công
+                                </Button>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -2607,7 +2623,9 @@ export function RolesPage({
                           <td data-label="Vai trò">
                             <strong>{item.name}</strong>
                             <small className="role-description">
-                              {roleGroupDescriptions[item.group] ?? ''}
+                              {roleDescriptions[item.code] ??
+                                roleGroupDescriptions[item.group] ??
+                                ''}
                             </small>
                           </td>
                           <td data-label="Mã vai trò">
@@ -3917,7 +3935,10 @@ export function ReportsPage({
                 <div
                   className={`feature-two-column report-detail-grid ${realApiMode ? 'report-detail-grid--single' : ''}`}
                 >
-                  <Panel title="Giao dịch theo trạng thái">
+                  <Panel title="Giao dịch thanh toán theo trạng thái">
+                    <p className="section-help">
+                      Đếm từng lần thu tiền (thuê, cọc, phụ phí), không phải số đơn.
+                    </p>
                     <KeyFacts
                       rows={report.transactions.map((item) => ({
                         label: paymentStatusLabel(item.status),
