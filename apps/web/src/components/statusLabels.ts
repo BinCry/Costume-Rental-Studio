@@ -19,11 +19,11 @@ export const blockTypeLabels: Record<UnitBlock['type'], string> = {
 };
 export const conditionLabels: Record<string, string> = {
   GOOD: 'Tốt',
-  FAIR: 'Cần theo dõi',
-  DAMAGED: 'Hư hỏng',
-  POOR: 'Kém',
+  FAIR: 'Trầy xước nhẹ',
+  DAMAGED: 'Hư hỏng nặng',
+  POOR: 'Hư hỏng nhẹ, sửa được',
   UNINSPECTED: 'Chưa kiểm tra',
-  NEW: 'Mới',
+  NEW: 'Như mới',
 };
 export const blockStatusLabels: Record<UnitBlock['status'], string> = {
   PLANNED: 'Đã lên lịch',
@@ -31,3 +31,41 @@ export const blockStatusLabels: Record<UnitBlock['status'], string> = {
   COMPLETED: 'Đã hoàn tất',
   CANCELLED: 'Đã hủy',
 };
+
+const colorNames: Record<string, string> = {
+  BLACK: 'Đen',
+  WHITE: 'Trắng',
+  RED: 'Đỏ',
+  BLUE: 'Xanh lam',
+  NAVY: 'Xanh navy',
+  GREEN: 'Xanh lá',
+  YELLOW: 'Vàng',
+  GOLD: 'Vàng ánh kim',
+  SILVER: 'Bạc',
+  PINK: 'Hồng',
+  PURPLE: 'Tím',
+  ORANGE: 'Cam',
+  BROWN: 'Nâu',
+  BEIGE: 'Be',
+  CREAM: 'Kem',
+  GREY: 'Xám',
+  GRAY: 'Xám',
+  IVORY: 'Trắng ngà',
+};
+/** Mã màu lưu trong hệ thống (RED, BLACK) → tên màu tiếng Việt để hiển thị. Mã khác giữ nguyên. */
+export function colorLabel(code: string | null | undefined): string {
+  if (!code) return '';
+  return colorNames[code.trim().toUpperCase()] ?? code;
+}
+
+/** Lịch xử lý đã qua giờ kết thúc mà chưa ai bấm bắt đầu/hoàn tất: cần nhắc kho. */
+export function blockOverdueLabel(
+  block: { status: string; until: string },
+  now = Date.now(),
+): string | undefined {
+  const until = Date.parse(block.until);
+  if (!Number.isFinite(until) || until >= now) return undefined;
+  if (block.status === 'PLANNED') return 'Quá giờ, chưa bắt đầu';
+  if (block.status === 'IN_PROGRESS') return 'Quá giờ kết thúc, chưa hoàn tất';
+  return undefined;
+}

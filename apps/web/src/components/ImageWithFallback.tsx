@@ -8,6 +8,8 @@ interface ImageWithFallbackProps {
   missingText?: string;
   failedText?: string;
   compact?: boolean;
+  /** Ô quá nhỏ cho chữ: chỉ hiện icon, chữ nằm trong tooltip và aria-label. */
+  iconOnly?: boolean;
 }
 
 export function ImageWithFallback({
@@ -17,6 +19,7 @@ export function ImageWithFallback({
   missingText = 'Chưa có ảnh',
   failedText = 'Ảnh đang được cập nhật',
   compact = false,
+  iconOnly = false,
 }: ImageWithFallbackProps) {
   const [failedSource, setFailedSource] = useState<string>();
   const source = src?.trim();
@@ -26,13 +29,14 @@ export function ImageWithFallback({
     const fallbackText = failed ? failedText : missingText;
     return (
       <span
-        className={`product-image-fallback${compact ? ' is-compact' : ''}`}
+        className={`product-image-fallback${compact ? 'is-compact' : ''}`}
         role={alt ? 'img' : undefined}
         aria-label={alt ? `${alt}. ${fallbackText}` : undefined}
         aria-hidden={alt ? undefined : true}
+        title={iconOnly ? fallbackText : undefined}
       >
-        <Icon name="spark" size={compact ? 17 : 25} />
-        <span>{fallbackText}</span>
+        <Icon name="spark" size={compact || iconOnly ? 17 : 25} />
+        {!iconOnly && <span>{fallbackText}</span>}
       </span>
     );
   }

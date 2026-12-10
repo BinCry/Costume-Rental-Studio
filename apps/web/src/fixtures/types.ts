@@ -125,6 +125,8 @@ export interface Order {
     expiresAt?: string | null;
   }[];
   money: MoneyLine[];
+  /** Why return fees were charged and how they were paid, for staff and customers. */
+  feeNote?: string;
   history: string[];
   note: string;
   eligibleUnits: UnitOption[];

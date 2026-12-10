@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Navigate } from '../App';
 import {
   Button,
+  ConfirmDialog,
   DateTimeField,
   EmptyState,
   Feedback,
@@ -12,7 +13,11 @@ import {
   StatusLabel,
   TextAreaField,
 } from '../components/ui';
-import { money, orderStatus, returnConditionLabel } from '../components/support';
+import {
+  money,
+  staffOrderStatus as orderStatus,
+  returnConditionLabel,
+} from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
 import { branches, fixtureAdapter, returnSnapshots } from '../fixtures/adapter';
 import type { DemoScenario, Order } from '../fixtures/types';
@@ -44,12 +49,28 @@ import {
   uploadRentalEvidence,
 } from '../api/client';
 import { PickupQrPayment, type PickupQrAction } from './PickupQrPayment';
+import { displayPhone } from '../utils/phone';
 
 function parseVndAmount(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value !== 'string' || !value.trim()) return null;
   const amount = Number(value);
   return Number.isFinite(amount) ? amount : null;
+}
+
+function completionSummary(snapshot?: SettlementSnapshot): string {
+  if (!snapshot) return 'Đơn đã chuyển sang Hoàn tất. Bộ trang phục được chuyển sang vệ sinh.';
+  const amount = (value?: string) => parseVndAmount(value) ?? 0;
+  const parts = [
+    `Đã thu tiền thuê ${settlementMoney(snapshot.rental.paidVnd)}`,
+    `cọc ${settlementMoney(snapshot.deposit.paidVnd)}`,
+  ];
+  if (amount(snapshot.deposit.deductionVnd) > 0)
+    parts.push(`trừ vào cọc ${settlementMoney(snapshot.deposit.deductionVnd)}`);
+  if (amount(snapshot.extra.paidVnd) > 0)
+    parts.push(`thu thêm ${settlementMoney(snapshot.extra.paidVnd)}`);
+  parts.push(`đã hoàn khách ${settlementMoney(snapshot.deposit.refundedVnd)}`);
+  return `Đơn đã chuyển sang Hoàn tất. ${parts.join(', ')}.`;
 }
 
 function settlementMoney(value: unknown): string {
@@ -80,10 +101,10 @@ function validVndInput(value: string) {
   return /^\d+$/.test(value);
 }
 function inspectionLabel(status: string | null | undefined) {
-  if (status === 'PENDING_ASSESSMENT') return 'Chờ đánh giá';
-  if (status === 'PASSED') return 'Đã đánh giá · không có phí';
-  if (status === 'HAS_DAMAGE') return 'Đã đánh giá · có hư hỏng/thiếu';
-  if (status === 'HAS_MISSING_ITEM') return 'Đã đánh giá · có đồ thiếu';
+  if (status === 'PENDING_ASSESSMENT') return 'Chờ lưu kết quả kiểm';
+  if (status === 'PASSED') return 'Đã kiểm · không có phí';
+  if (status === 'HAS_DAMAGE') return 'Đã kiểm · có hư hỏng/thiếu';
+  if (status === 'HAS_MISSING_ITEM') return 'Đã kiểm · có đồ thiếu';
   return status ?? 'Chưa có trạng thái';
 }
 function refundLabel({ status, paymentPurpose }: OrderRefundRecord) {
@@ -122,11 +143,17 @@ function ReturnSettlementWorkflow({
   canComplete: boolean;
   onRefresh: () => void;
   onRefreshSettlement: () => void;
-  onCompleted?: () => void;
+  onCompleted?: (summary: string) => void;
 }) {
   const closedBeforePickup = order.status === 'CANCELLED' || order.status === 'NO_SHOW';
   const refundLabelText = closedBeforePickup ? 'hoàn tiền' : 'hoàn cọc';
   const [reloadRevision, setReloadRevision] = useState(0);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    body: string;
+    confirmText: string;
+    run: () => Promise<void>;
+  }>();
   const workflowKey = JSON.stringify([order.id, order.version, canReadPayments, reloadRevision]);
   const [detailsResource, setDetailsResource] = useState<ReturnWorkflowDetailsResource>({
     orderId: order.id,
@@ -217,6 +244,10 @@ function ReturnSettlementWorkflow({
     (parseVndAmount(snapshot?.deposit.refundRemainingVnd) ?? 0) - refundAwaitingConfirmation,
   );
   const depositRefundAvailable = parseVndAmount(snapshot?.deposit.refundAvailableVnd) ?? 0;
+  const currentDeduction = parseVndAmount(details?.depositDeductionVnd) ?? 0;
+  const suggestedDeduction =
+    currentDeduction +
+    Math.min(parseVndAmount(snapshot?.extra.remainingVnd) ?? 0, depositRefundAvailable);
   const rentalRefundAvailable = closedBeforePickup
     ? (parseVndAmount(snapshot?.rental.refundAvailableVnd) ?? 0)
     : 0;
@@ -400,7 +431,7 @@ function ReturnSettlementWorkflow({
     setMessage('');
     try {
       await assessOrderReturn(order.id, details.version, items);
-      setMessage('Đã lưu đánh giá trên máy chủ. Đang tải lại version và số liệu mới nhất.');
+      setMessage('Đã lưu kết quả kiểm. Số tiền quyết toán bên dưới đã được cập nhật.');
       setReloadRevision((revision) => revision + 1);
       onRefresh();
     } catch (caught: unknown) {
@@ -411,13 +442,10 @@ function ReturnSettlementWorkflow({
       setBusy(false);
     }
   };
-  const prepare = async () => {
+  const prepare = async (depositDeduction = settlementDraft.depositDeduction) => {
     if (details?.status !== 'RETURN_INSPECTION' || !assessmentComplete || !canPrepare || busy)
       return;
-    if (
-      !validVndInput(settlementDraft.depositDeduction) ||
-      !validVndInput(settlementDraft.otherFee)
-    ) {
+    if (!validVndInput(depositDeduction) || !validVndInput(settlementDraft.otherFee)) {
       setIssue('Nhập khoản cấn trừ và phí khác bằng số nguyên VND không âm.');
       return;
     }
@@ -428,11 +456,12 @@ function ReturnSettlementWorkflow({
       await prepareOrderSettlement(
         order.id,
         details.version,
-        settlementDraft.depositDeduction,
+        depositDeduction,
         settlementDraft.otherFee,
         settlementDraft.note,
       );
-      setMessage('Đã lưu khoản cấn trừ và phí khác trên máy chủ; đang tải lại quyết toán.');
+      setSettlementDraft((current) => ({ ...current, depositDeduction }));
+      setMessage('Đã lưu quyết toán. Số tiền cần thu và cần hoàn bên dưới đã được cập nhật.');
       setReloadRevision((revision) => revision + 1);
       onRefresh();
     } catch (caught: unknown) {
@@ -547,10 +576,8 @@ function ReturnSettlementWorkflow({
     setMessage('');
     try {
       await completeOrderSettlement(order.id);
-      setMessage(
-        'Máy chủ đã hoàn tất đơn sau khi lấy snapshot và version mới nhất; đang tải lại danh sách.',
-      );
-      onCompleted?.();
+      setMessage('Đã hoàn tất đơn.');
+      onCompleted?.(completionSummary(snapshot));
       setReloadRevision((revision) => revision + 1);
       onRefresh();
     } catch (caught: unknown) {
@@ -573,6 +600,21 @@ function ReturnSettlementWorkflow({
       className="task-card return-settlement-workflow"
       aria-labelledby="return-workflow-title"
     >
+      {pendingConfirm && (
+        <ConfirmDialog
+          title={pendingConfirm.title}
+          confirmText={pendingConfirm.confirmText}
+          loading={busy}
+          onClose={() => setPendingConfirm(undefined)}
+          onConfirm={() => {
+            const action = pendingConfirm.run;
+            setPendingConfirm(undefined);
+            void action();
+          }}
+        >
+          <p>{pendingConfirm.body}</p>
+        </ConfirmDialog>
+      )}
       <div className="task-card-heading">
         {!closedBeforePickup && <span className="round-step">04</span>}
         <div>
@@ -630,7 +672,7 @@ function ReturnSettlementWorkflow({
                       </p>
                       <div className="two-fields">
                         <Field
-                          label="Phí hư hỏng theo chính sách hiện hành (VND)"
+                          label="Phí hư hỏng (VND)"
                           type="text"
                           inputMode="numeric"
                           value={draft.damage}
@@ -639,7 +681,7 @@ function ReturnSettlementWorkflow({
                           onChange={(event) => setFee(item.id, 'damage', event.target.value)}
                         />
                         <Field
-                          label="Phí thiếu theo chính sách hiện hành (VND)"
+                          label="Phí thiếu đồ (VND)"
                           type="text"
                           inputMode="numeric"
                           value={draft.missing}
@@ -703,8 +745,8 @@ function ReturnSettlementWorkflow({
                     onClick={() => void assess()}
                   >
                     {details.inspectionStatus === 'PENDING_ASSESSMENT'
-                      ? 'Lưu đánh giá'
-                      : 'Cập nhật đánh giá'}
+                      ? 'Lưu kết quả kiểm'
+                      : 'Cập nhật kết quả kiểm'}
                   </Button>
                 </div>
               ) : (
@@ -713,16 +755,34 @@ function ReturnSettlementWorkflow({
                 </Feedback>
               )}
               {!assessmentComplete ? (
-                <Feedback tone="warning" title="Chưa thể chuẩn bị quyết toán">
-                  Lưu đánh giá đủ tất cả bộ và phụ kiện trước. Không tạo khoản thu hoặc hoàn cọc tại
-                  bước này.
+                <Feedback tone="warning" title="Chưa thể quyết toán">
+                  Bấm Lưu kết quả kiểm cho tất cả bộ và phụ kiện trước. Chưa có khoản thu hoặc hoàn
+                  cọc nào được ghi.
                 </Feedback>
               ) : (
                 <div className="return-settlement-form">
                   <h3>Chuẩn bị quyết toán</h3>
+                  {canPrepare && suggestedDeduction > currentDeduction && (
+                    <Feedback
+                      tone="info"
+                      title={`Gợi ý: trừ ${money(suggestedDeduction - currentDeduction)} vào tiền cọc`}
+                      action={
+                        <Button
+                          variant="secondary"
+                          disabled={busy || details.status !== 'RETURN_INSPECTION'}
+                          onClick={() => void prepare(String(suggestedDeduction))}
+                        >
+                          Trừ vào cọc
+                        </Button>
+                      }
+                    >
+                      Khách không phải trả thêm tiền mặt; số cọc còn lại sẽ được hoàn. Nếu khách
+                      muốn trả phí riêng, bỏ qua gợi ý này và dùng mục Thu phí còn thiếu.
+                    </Feedback>
+                  )}
                   <div className="two-fields">
                     <Field
-                      label="Cấn trừ từ tiền cọc (VND)"
+                      label="Trừ phí vào tiền cọc (VND)"
                       type="text"
                       inputMode="numeric"
                       value={settlementDraft.depositDeduction}
@@ -735,7 +795,7 @@ function ReturnSettlementWorkflow({
                       }
                     />
                     <Field
-                      label="Phí khác đã được duyệt (VND)"
+                      label="Phí khác đã thống nhất với khách (VND)"
                       type="text"
                       inputMode="numeric"
                       value={settlementDraft.otherFee}
@@ -794,7 +854,7 @@ function ReturnSettlementWorkflow({
                       }
                     >
                       <option value="CASH">Tiền mặt</option>
-                      <option value="BANK_TRANSFER">Chuyển khoản đã đối soát</option>
+                      <option value="BANK_TRANSFER">Chuyển khoản (đã thấy tiền vào)</option>
                     </SelectField>
                     {extraMethod === 'BANK_TRANSFER' && (
                       <Field
@@ -817,7 +877,14 @@ function ReturnSettlementWorkflow({
                           (extraMethod === 'BANK_TRANSFER' && !extraTransferReference.trim())
                         }
                         loading={busy}
-                        onClick={() => void collectExtra()}
+                        onClick={() =>
+                          setPendingConfirm({
+                            title: `Thu thêm ${money(parseVndAmount(snapshot?.extra.remainingVnd) ?? 0)}?`,
+                            body: `Ghi nhận khách đã trả ${money(parseVndAmount(snapshot?.extra.remainingVnd) ?? 0)} bằng ${extraMethod === 'CASH' ? 'tiền mặt' : 'chuyển khoản'}. Chỉ bấm xác nhận khi tiền đã nhận đủ.`,
+                            confirmText: 'Đã nhận tiền, ghi nhận',
+                            run: collectExtra,
+                          })
+                        }
                       >
                         Ghi nhận khoản thu bổ sung
                       </Button>
@@ -916,7 +983,7 @@ function ReturnSettlementWorkflow({
                                 ? 'Tiền thuê'
                                 : 'Tiền cọc'
                               : 'Yêu cầu chờ xác nhận'}{' '}
-                            · {settlementMoney(refund.amountVnd)} · {refund.id.slice(-8)}
+                            · {settlementMoney(refund.amountVnd)}
                           </option>
                         ))}
                         {refundablePayments.map(({ payment, limit }) => (
@@ -928,8 +995,10 @@ function ReturnSettlementWorkflow({
                               : payment.method === 'CASH'
                                 ? 'Cọc tiền mặt'
                                 : 'Cọc thanh toán qua ngân hàng'}
-                            {' · '}
-                            {payment.transactionReference ?? payment.id.slice(-8)}
+                            {` · đã thu ${money(Number(payment.amountVnd))}`}
+                            {payment.transactionReference
+                              ? ` · mã chuyển khoản ${payment.transactionReference}`
+                              : ''}
                             {' · còn có thể hoàn '}
                             {money(limit)}
                           </option>
@@ -957,7 +1026,7 @@ function ReturnSettlementWorkflow({
                       )}
                       {refundSource && settlementEdited && (
                         <p role="status">
-                          Lưu đánh giá và quyết toán đã chỉnh sửa trước khi ghi nhận hoàn cọc.
+                          Lưu kết quả kiểm và quyết toán vừa sửa trước khi ghi nhận hoàn cọc.
                         </p>
                       )}
                       {refundTarget && (
@@ -1007,7 +1076,14 @@ function ReturnSettlementWorkflow({
                       <Button
                         disabled={!canRecordRefund}
                         loading={busy}
-                        onClick={() => void recordRefund()}
+                        onClick={() =>
+                          setPendingConfirm({
+                            title: `Hoàn ${money(pendingRefund ? Number(pendingRefund.amountVnd) : refundAmount)} cho khách?`,
+                            body: `Ghi nhận đã ${refundLabelText} ${money(pendingRefund ? Number(pendingRefund.amountVnd) : refundAmount)} bằng ${refundMethod === 'CASH' ? 'tiền mặt' : 'chuyển khoản'}. Chỉ bấm xác nhận sau khi đã đưa tiền hoặc chuyển khoản xong.`,
+                            confirmText: `Đã ${refundLabelText}, ghi nhận`,
+                            run: recordRefund,
+                          })
+                        }
                       >
                         Ghi nhận đã {refundLabelText}
                       </Button>
@@ -1034,7 +1110,14 @@ function ReturnSettlementWorkflow({
                   !!refundsError
                 }
                 loading={busy}
-                onClick={() => void complete()}
+                onClick={() =>
+                  setPendingConfirm({
+                    title: 'Hoàn tất đơn?',
+                    body: `${completionSummary(snapshot).replace('Đơn đã chuyển sang Hoàn tất. ', '')} Sau khi hoàn tất, đơn đóng lại và không ghi thêm khoản thu hay hoàn nào.`,
+                    confirmText: 'Hoàn tất đơn',
+                    run: complete,
+                  })
+                }
               >
                 Hoàn tất đơn
               </Button>
@@ -1068,12 +1151,45 @@ function ReturnSettlementWorkflow({
         </Feedback>
       )}
       {message && (
-        <Feedback tone="success" title="Đã nhận phản hồi từ máy chủ">
+        <Feedback tone="success" title="Đã lưu">
           {message}
         </Feedback>
       )}
     </section>
   );
+}
+
+function lateLabel(ms: number) {
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours >= 24) return `Trễ giờ nhận ${Math.floor(hours / 24)} ngày`;
+  if (hours >= 1) return `Trễ giờ nhận ${hours} giờ`;
+  return `Trễ giờ nhận ${Math.max(1, Math.floor(ms / 60_000))} phút`;
+}
+
+interface TaskProgress {
+  matchedCodes?: string[];
+  checks?: Record<string, boolean>;
+  returnConditions?: Record<
+    string,
+    'PASSED' | 'PENDING_ASSESSMENT' | 'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'DAMAGED'
+  >;
+  missingItems?: Record<string, boolean>;
+  missingConfirmed?: Record<string, boolean>;
+  missingNotes?: Record<string, string>;
+  repairBlockedUntil?: Record<string, string>;
+  returnAccessories?: Record<string, { quantityReturned: string; conditionIn: string }>;
+  note?: string;
+}
+function readTaskProgress(mode: string, orderId: string): TaskProgress | undefined {
+  if (!orderId || typeof window === 'undefined') return undefined;
+  const key = `costume-rental.task-progress.${mode}.${orderId}`;
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as TaskProgress | null;
+    return saved?.matchedCodes?.length ? saved : undefined;
+  } catch {
+    window.sessionStorage.removeItem(key);
+    return undefined;
+  }
 }
 
 export function OrderDetailShell({
@@ -1106,28 +1222,38 @@ export function OrderDetailShell({
   const realApiMode = apiEnabled && hasAccessToken();
   const [branch, setBranch] = useState(initialBranch);
   const [orderId, setOrderId] = useState(initialOrderId);
+  const [initialProgress] = useState(() => readTaskProgress(mode, initialOrderId));
+  const [progressRestored, setProgressRestored] = useState(Boolean(initialProgress));
   const [barcode, setBarcode] = useState('');
   const [matchedCode, setMatchedCode] = useState('');
-  const [matchedCodes, setMatchedCodes] = useState<string[]>([]);
+  const [matchedCodes, setMatchedCodes] = useState<string[]>(initialProgress?.matchedCodes ?? []);
   const [scanIssue, setScanIssue] = useState('');
   const [scanBusy, setScanBusy] = useState(false);
   const [reviewStep, setReviewStep] = useState<number | null>(null);
-  const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const [checks, setChecks] = useState<Record<string, boolean>>(initialProgress?.checks ?? {});
   const [returnConditions, setReturnConditions] = useState<
     Record<string, 'PASSED' | 'PENDING_ASSESSMENT' | 'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'DAMAGED'>
-  >({});
-  const [missingItems, setMissingItems] = useState<Record<string, boolean>>({});
-  const [missingConfirmed, setMissingConfirmed] = useState<Record<string, boolean>>({});
-  const [missingNotes, setMissingNotes] = useState<Record<string, string>>({});
-  const [repairBlockedUntil, setRepairBlockedUntil] = useState<Record<string, string>>({});
+  >(initialProgress?.returnConditions ?? {});
+  const [missingItems, setMissingItems] = useState<Record<string, boolean>>(
+    initialProgress?.missingItems ?? {},
+  );
+  const [missingConfirmed, setMissingConfirmed] = useState<Record<string, boolean>>(
+    initialProgress?.missingConfirmed ?? {},
+  );
+  const [missingNotes, setMissingNotes] = useState<Record<string, string>>(
+    initialProgress?.missingNotes ?? {},
+  );
+  const [repairBlockedUntil, setRepairBlockedUntil] = useState<Record<string, string>>(
+    initialProgress?.repairBlockedUntil ?? {},
+  );
   const [repairScheduleValidity, setRepairScheduleValidity] = useState<Record<string, boolean>>({});
   const [returnAccessories, setReturnAccessories] = useState<
     Record<string, { quantityReturned: string; conditionIn: string }>
-  >({});
+  >(initialProgress?.returnAccessories ?? {});
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER' | null>(null);
   const [rentPreview, setRentPreview] = useState(false);
   const [depositPreview, setDepositPreview] = useState(false);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(initialProgress?.note ?? '');
   const [pickupAction, setPickupAction] = useState<{
     orderId: string;
     busy?: PickupQrAction;
@@ -1142,6 +1268,7 @@ export function OrderDetailShell({
     >(),
   );
   const [operationBusy, setOperationBusy] = useState(false);
+  const [handoverConfirmOpen, setHandoverConfirmOpen] = useState(false);
   const [operationIssue, setOperationIssue] = useState('');
   const [operationIssueCode, setOperationIssueCode] = useState('');
   const [operationTime, setOperationTime] = useState(Date.now);
@@ -1155,6 +1282,54 @@ export function OrderDetailShell({
     signature: string;
     completed?: boolean;
   } | null>(null);
+  // Giữ tiến độ quét/kiểm theo đơn trong phiên trình duyệt, để rời màn rồi quay lại không mất.
+  // Ảnh không lưu được vào sessionStorage nên phải chọn lại.
+  const progressKey = orderId ? `costume-rental.task-progress.${mode}.${orderId}` : '';
+  useEffect(() => {
+    if (!progressKey) return;
+    if (!matchedCodes.length) {
+      window.sessionStorage.removeItem(progressKey);
+      return;
+    }
+    window.sessionStorage.setItem(
+      progressKey,
+      JSON.stringify({
+        matchedCodes,
+        checks,
+        returnConditions,
+        missingItems,
+        missingConfirmed,
+        missingNotes,
+        repairBlockedUntil,
+        returnAccessories,
+        note,
+      }),
+    );
+  }, [
+    progressKey,
+    matchedCodes,
+    checks,
+    returnConditions,
+    missingItems,
+    missingConfirmed,
+    missingNotes,
+    repairBlockedUntil,
+    returnAccessories,
+    note,
+  ]);
+  useEffect(() => {
+    if (!result?.completed || !progressKey) return;
+    window.sessionStorage.removeItem(progressKey);
+  }, [result, progressKey]);
+  useEffect(() => {
+    const unsavedEvidence = Object.values(evidenceFiles).some((files) => files.length > 0);
+    if (!unsavedEvidence || result?.completed) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [evidenceFiles, result]);
   const { loading, data, error, retry } = useFixtureResource(scenario, loadOrders);
   const eligible = (data ?? []).filter(
     (entry) =>
@@ -1168,6 +1343,26 @@ export function OrderDetailShell({
             ['CANCELLED', 'NO_SHOW'].includes(entry.status))),
   );
   const order: Order | undefined = eligible.find((entry) => entry.id === orderId);
+  const knownOrder = orderId ? (data ?? []).find((entry) => entry.id === orderId) : undefined;
+  const notEligibleTitle = !knownOrder
+    ? `Không tìm thấy đơn ${orderId} tại ${branch}`
+    : knownOrder.branch !== branch
+      ? `Đơn ${orderId} thuộc ${knownOrder.branch}. Đổi chi nhánh làm việc để xử lý.`
+      : mode === 'handover'
+        ? ['CONFIRMED', 'PREPARING'].includes(knownOrder.status)
+          ? `Đơn ${orderId} đang chuẩn bị, chưa thể giao. Hoàn tất kiểm bộ ở chi tiết đơn.`
+          : knownOrder.status === 'ACTIVE'
+            ? `Đơn ${orderId} đã giao cho khách. Dùng màn Nhận trả khi khách mang đồ về.`
+            : `Đơn ${orderId} đang ở trạng thái ${orderStatus[knownOrder.status].text}, không cần giao.`
+        : [
+              'PENDING_CONFIRMATION',
+              'PENDING_DEPOSIT',
+              'CONFIRMED',
+              'PREPARING',
+              'READY_FOR_PICKUP',
+            ].includes(knownOrder.status)
+          ? `Đơn ${orderId} chưa giao cho khách nên chưa có gì để nhận trả.`
+          : `Đơn ${orderId} đang ở trạng thái ${orderStatus[knownOrder.status].text}. Xem kết quả ở chi tiết đơn.`;
   const isScheduledHandover = realApiMode && mode === 'handover' && !!order;
   const pickupTime = Date.parse(order?.apiPlannedStartAt ?? '');
   const returnTime = Date.parse(order?.apiPlannedDueAt ?? '');
@@ -1450,20 +1645,22 @@ export function OrderDetailShell({
     };
   }, [activeOrderId, pickupPending, pickupBusy]);
   const onOrderChange = (id: string) => {
+    const saved = readTaskProgress(mode, id);
+    setProgressRestored(Boolean(saved));
     setOrderId(id);
     setBarcode('');
     setMatchedCode('');
-    setMatchedCodes([]);
-    setChecks({});
-    setReturnConditions({});
-    setMissingItems({});
-    setMissingConfirmed({});
-    setMissingNotes({});
-    setRepairBlockedUntil({});
-    setReturnAccessories({});
+    setMatchedCodes(saved?.matchedCodes ?? []);
+    setChecks(saved?.checks ?? {});
+    setReturnConditions(saved?.returnConditions ?? {});
+    setMissingItems(saved?.missingItems ?? {});
+    setMissingConfirmed(saved?.missingConfirmed ?? {});
+    setMissingNotes(saved?.missingNotes ?? {});
+    setRepairBlockedUntil(saved?.repairBlockedUntil ?? {});
+    setReturnAccessories(saved?.returnAccessories ?? {});
     setRentPreview(false);
     setDepositPreview(false);
-    setNote('');
+    setNote(saved?.note ?? '');
     setPickupAction(undefined);
     setEvidenceFiles({});
     setOperationIssue('');
@@ -1494,7 +1691,7 @@ export function OrderDetailShell({
               throw new ApiClientError(
                 404,
                 'BARCODE_NOT_FOUND',
-                'Không tìm thấy mã bộ trong dữ liệu đơn đang tải.',
+                'Không tìm thấy bộ có mã này. Kiểm tra lại tem hoặc nhập tay mã in trên bộ.',
               );
             return {
               order: hitOrder,
@@ -1732,9 +1929,16 @@ export function OrderDetailShell({
         await ensureCashPayment('RENTAL', parseVndAmount(backendSettlement?.rental.dueVnd) ?? 0);
         await ensureCashPayment('DEPOSIT', parseVndAmount(backendSettlement?.deposit.dueVnd) ?? 0);
       }
+      const collected =
+        effectiveMethod === 'CASH' && !paymentConfirmed
+          ? (parseVndAmount(backendSettlement?.rental.dueVnd) ?? 0) +
+            (parseVndAmount(backendSettlement?.deposit.dueVnd) ?? 0)
+          : 0;
       await pickupApiOrder(order.id, order.version, evidence);
       setResult({
-        text: 'Đã ghi nhận bằng chứng, thanh toán và giao trang phục. Đơn đã được chuyển sang trạng thái đang thuê.',
+        text: `Đã giao ${order.items.length} bộ cho ${order.customer}${
+          collected > 0 ? `, đã thu ${money(collected)} tiền mặt` : ''
+        }. Nhắc khách hẹn trả lúc ${order.returnAt}.`,
         signature: previewSignature,
         completed: true,
       });
@@ -1753,9 +1957,9 @@ export function OrderDetailShell({
       }
       setOperationIssue(
         code === 'UNIT_STILL_WITH_CUSTOMER'
-          ? 'Không thể giao: bộ vẫn đang ở khách trước hoặc chưa được xác nhận trả. Mọi khoản đã ghi nhận vẫn nằm trên đơn; hãy mở đơn để phân công bộ READY khác.'
+          ? 'Chưa giao được: bộ đã gán chưa được trả từ đơn thuê trước. Chưa có tiền nào bị trừ thêm. Bấm "Mở đơn để phân công bộ thay thế" để đổi sang bộ khác cùng size, hoặc chờ khách trước trả đồ.'
           : code === 'UNIT_NOT_READY'
-            ? 'Bộ được phân công chưa sẵn sàng tại chi nhánh. Các khoản đã ghi nhận vẫn nằm trên đơn; mở đơn để kiểm tra trạng thái và chọn bộ READY khác.'
+            ? 'Chưa giao được: bộ đã gán chưa ở trạng thái Sẵn sàng (có thể đang vệ sinh hoặc sửa). Chưa có tiền nào bị trừ thêm. Mở đơn để đổi sang bộ khác, hoặc nhờ kho chuyển bộ sang Sẵn sàng.'
             : caught instanceof Error
               ? caught.message
               : 'Không thể hoàn tất giao trang phục.',
@@ -1776,7 +1980,7 @@ export function OrderDetailShell({
     if (!order || !scannedEnough || !allChecked || !allEvidenceSelected || restricted) return;
     if (order.status !== 'ACTIVE') {
       setOperationIssue(
-        'Đơn đã ở bước kiểm tra/quyết toán. Không gửi lại thao tác nhận trả; hãy xử lý biên bản và hoàn cọc theo quyền được cấp.',
+        'Đơn đã ở bước kiểm tra/quyết toán. Không gửi lại thao tác nhận trả; hãy lưu kết quả kiểm và hoàn cọc ở bước 3. Nếu không thấy nút, nhờ quản lý chi nhánh làm bước này.',
       );
       return;
     }
@@ -2052,26 +2256,32 @@ export function OrderDetailShell({
           <div className="shimmer" />
         </div>
       )}
-      {!loading && !error && !order && !(mode === 'handover' && result?.completed) && (
+      {!loading && !error && !order && !result?.completed && (
         <EmptyState
           title={
             orderId
-              ? `Không tìm thấy đơn ${orderId} phù hợp tại ${branch}`
+              ? notEligibleTitle
               : mode === 'handover'
                 ? 'Chưa có đơn sẵn sàng giao tại chi nhánh này'
                 : 'Chưa có đơn cần nhận trả tại chi nhánh này'
           }
           action={
-            <Button variant="secondary" onClick={() => go('orders')}>
-              Mở danh sách đơn
-            </Button>
+            knownOrder ? (
+              <Button variant="secondary" onClick={() => go('orders', { order: knownOrder.id })}>
+                Mở chi tiết đơn
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={() => go('orders')}>
+                Mở danh sách đơn
+              </Button>
+            )
           }
         />
       )}
-      {!loading && !error && !order && mode === 'handover' && result?.completed && (
+      {!loading && !error && !order && result?.completed && (
         <Feedback
           tone="success"
-          title="Đã giao trang phục"
+          title={mode === 'handover' ? 'Đã giao trang phục' : 'Đã hoàn tất đơn'}
           action={
             <Button variant="secondary" onClick={() => go('orders', { order: orderId })}>
               Mở đơn thuê
@@ -2080,6 +2290,30 @@ export function OrderDetailShell({
         >
           {result.text}
         </Feedback>
+      )}
+      {handoverConfirmOpen && order && (
+        <ConfirmDialog
+          title={
+            Math.max(0, rentalRemaining) + Math.max(0, depositRemaining) > 0 &&
+            effectiveMethod === 'CASH' &&
+            !paymentConfirmed
+              ? `Thu ${money(Math.max(0, rentalRemaining) + Math.max(0, depositRemaining))} tiền mặt và giao ${order.items.length} bộ?`
+              : `Giao ${order.items.length} bộ cho ${order.customer}?`
+          }
+          confirmText="Xác nhận giao"
+          loading={operationBusy}
+          onClose={() => setHandoverConfirmOpen(false)}
+          onConfirm={() => {
+            setHandoverConfirmOpen(false);
+            void performHandover();
+          }}
+        >
+          <p>
+            Tiền thuê {money(Math.max(0, rentalRemaining))} · tiền cọc{' '}
+            {money(Math.max(0, depositRemaining))}. Hẹn trả lúc {order.returnAt}.
+          </p>
+          <p>Sau khi xác nhận, đơn chuyển sang Đang thuê và không hoàn tác được.</p>
+        </ConfirmDialog>
       )}
       {!loading && !error && order && (
         <div className="task-layout">
@@ -2090,13 +2324,29 @@ export function OrderDetailShell({
                   <p className="eyebrow">ĐƠN ĐANG MỞ · {order.id}</p>
                   <h2>{order.customer}</h2>
                   <p>
-                    {order.phone} · {order.branch}
+                    {displayPhone(order.phone)} · {order.branch}
                   </p>
                 </div>
-                <StatusLabel
-                  text={orderStatus[order.status].text}
-                  tone={orderStatus[order.status].tone}
-                />
+                <div className="task-order-labels">
+                  <StatusLabel
+                    text={orderStatus[order.status].text}
+                    tone={orderStatus[order.status].tone}
+                  />
+                  {mode === 'handover' &&
+                    pickupTime &&
+                    operationTime - pickupTime > 30 * 60_000 && (
+                      <StatusLabel text={lateLabel(operationTime - pickupTime)} tone="warning" />
+                    )}
+                  {mode === 'return' &&
+                    order.status === 'ACTIVE' &&
+                    order.apiPlannedDueAt &&
+                    operationTime > Date.parse(order.apiPlannedDueAt) && (
+                      <StatusLabel
+                        text={`Quá hạn trả ${lateLabel(operationTime - Date.parse(order.apiPlannedDueAt)).replace('Trễ giờ nhận ', '')}`}
+                        tone="warning"
+                      />
+                    )}
+                </div>
               </div>
               <div className="task-order-meta">
                 <span>
@@ -2115,7 +2365,15 @@ export function OrderDetailShell({
                     <h2>Quét hoặc nhập barcode</h2>
                   </div>
                 </div>
-                <p className="section-help">Quét để đối chiếu; chưa ghi giao hoặc trả.</p>
+                <p className="section-help">
+                  Quét từng bộ để chắc đúng đồ. Chưa có gì được ghi cho đến khi bạn bấm xác nhận ở
+                  bước cuối.
+                </p>
+                {progressRestored && (
+                  <p className="section-help" role="status">
+                    Đã khôi phục các bộ đã quét và ô đã tick lần trước. Ảnh bằng chứng cần chọn lại.
+                  </p>
+                )}
                 <div className="scan-form">
                   <Field
                     label="Barcode bộ trang phục"
@@ -2166,9 +2424,7 @@ export function OrderDetailShell({
                     mode === 'return' ? 'Mã bộ và tình trạng nhận trả' : 'Mã bộ cần đối chiếu'
                   }
                 >
-                  <span>
-                    {mode === 'return' ? 'Mã bộ và trạng thái xử lý:' : 'Mã cần đối chiếu:'}
-                  </span>
+                  <span>{'Bộ cần quét:'}</span>
                   {operationItems.map((item) => (
                     <span
                       className={
@@ -2189,7 +2445,7 @@ export function OrderDetailShell({
                 {mode === 'return' && returnableItems.length > 0 && (
                   <p className="section-help" role="status">
                     Đã đối chiếu hoặc báo thất lạc {selectedReturnItems.length}/
-                    {returnableItems.length} bộ. Cọc chỉ quyết toán sau khi hệ thống xác nhận.
+                    {returnableItems.length} bộ. Tiền cọc được quyết toán ở bước 3, sau khi kiểm đồ.
                   </p>
                 )}
               </section>
@@ -2244,8 +2500,8 @@ export function OrderDetailShell({
                       />
                       <span>
                         {mode === 'handover'
-                          ? 'Đã đối chiếu phụ kiện thực giao'
-                          : 'Đã đối chiếu phụ kiện thiếu/hỏng'}
+                          ? 'Đã kiểm đủ phụ kiện giao cho khách'
+                          : 'Đã kiểm phụ kiện trả về (ghi thiếu/hỏng bên dưới nếu có)'}
                       </span>
                     </label>
                     {((mode === 'handover' && matchedCodes.includes(item.unitCode ?? '')) ||
@@ -2261,6 +2517,7 @@ export function OrderDetailShell({
                         </span>
                         <input
                           type="file"
+                          className="file-input--quiet"
                           accept="image/jpeg,image/png,image/webp"
                           multiple
                           onChange={(event) =>
@@ -2358,11 +2615,11 @@ export function OrderDetailShell({
                             <option value="">Chọn tình trạng sau khi kiểm</option>
                             {realApiMode ? (
                               <>
-                                <option value="NEW">Mới</option>
-                                <option value="GOOD">Tốt, đủ điều kiện vệ sinh</option>
-                                <option value="FAIR">Trầy xước / cần đánh giá</option>
-                                <option value="POOR">Hư hỏng nặng / cần đánh giá</option>
-                                <option value="DAMAGED">Hư hỏng / cần đánh giá</option>
+                                <option value="NEW">Như mới</option>
+                                <option value="GOOD">Tốt, chỉ cần vệ sinh</option>
+                                <option value="FAIR">Trầy xước nhẹ (ghi phí nếu có)</option>
+                                <option value="POOR">Hư hỏng nhẹ, sửa được (ghi phí)</option>
+                                <option value="DAMAGED">Hư hỏng nặng (ghi phí)</option>
                               </>
                             ) : (
                               <>
@@ -2450,11 +2707,11 @@ export function OrderDetailShell({
                                       }
                                     >
                                       <option value="">Chọn tình trạng</option>
-                                      <option value="NEW">Mới</option>
+                                      <option value="NEW">Như mới</option>
                                       <option value="GOOD">Tốt</option>
-                                      <option value="FAIR">Trầy xước</option>
-                                      <option value="POOR">Hư hỏng nặng</option>
-                                      <option value="DAMAGED">Hỏng</option>
+                                      <option value="FAIR">Trầy xước nhẹ</option>
+                                      <option value="POOR">Hư hỏng nhẹ, sửa được</option>
+                                      <option value="DAMAGED">Hư hỏng nặng</option>
                                     </SelectField>
                                   </div>
                                 );
@@ -2473,14 +2730,14 @@ export function OrderDetailShell({
                   }
                   rows={3}
                   required={needsAssessment}
-                  placeholder="Ghi lại điều cần xử lý; nội dung chỉ tồn tại trong phiên demo"
+                  placeholder="Ví dụ: vết xước nhỏ ở tà áo, thiếu 1 thắt lưng"
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                 />
                 {needsAssessment && (
-                  <Feedback tone="warning" title="Chờ đánh giá, tiếp tục giữ cọc">
-                    Ghi rõ dấu hiệu và bộ liên quan. Chưa chốt phí, cấn trừ hoặc hoàn cọc từ lựa
-                    chọn này; cần biên bản và người xử lý ở backend.
+                  <Feedback tone="warning" title="Cần kiểm kỹ, tiếp tục giữ cọc">
+                    Ghi rõ vết hỏng và bộ liên quan. Phí và tiền hoàn cọc sẽ chốt ở bước Quyết toán
+                    sau khi nhận trả.
                   </Feedback>
                 )}
                 <p className="section-help">
@@ -2628,9 +2885,11 @@ export function OrderDetailShell({
                   ) : effectiveMethod === 'CASH' ? (
                     <div className="cash-checks">
                       <p className="section-help">
-                        {realApiMode
-                          ? 'Đánh dấu sau khi đã nhận đủ từng khoản tiền mặt tại quầy.'
-                          : 'Chỉ xem trước việc đối chiếu tiền mặt; chưa ghi giao dịch hoặc giao bộ.'}
+                        {realApiMode && tooEarlyForPickup
+                          ? `Các ô thu tiền mở lúc ${order.pickup} (giờ nhận đồ trên đơn). Chưa thu tiền trước giờ này.`
+                          : realApiMode
+                            ? 'Đánh dấu sau khi đã nhận đủ từng khoản tiền mặt tại quầy.'
+                            : 'Chỉ xem trước việc đối chiếu tiền mặt; chưa ghi giao dịch hoặc giao bộ.'}
                       </p>
                       <label className="check-row">
                         <input
@@ -2715,7 +2974,7 @@ export function OrderDetailShell({
                     <>
                       <div className="settlement-table">
                         <div>
-                          <span>Cọc phải thu</span>
+                          <span>Tiền cọc của đơn</span>
                           <strong>{settlementMoney(backendSettlement.deposit.dueVnd)}</strong>
                         </div>
                         <div>
@@ -2737,7 +2996,7 @@ export function OrderDetailShell({
                           <strong>{settlementMoney(backendSettlement.extra.remainingVnd)}</strong>
                         </div>
                         <div className="settlement-total">
-                          <span>Trạng thái máy chủ</span>
+                          <span>Trạng thái đơn</span>
                           <strong>
                             {orderStatus[backendSettlement.status as Order['status']]?.text ??
                               'Đang xử lý'}
@@ -2777,10 +3036,11 @@ export function OrderDetailShell({
                         void refreshSettlement();
                       }}
                       onRefreshSettlement={() => void refreshSettlement()}
-                      onCompleted={() =>
+                      onCompleted={(summary) =>
                         setResult({
-                          text: 'Đơn đã được máy chủ đóng sau khi snapshot xác nhận đủ điều kiện.',
+                          text: summary,
                           signature: previewSignature,
+                          completed: true,
                         })
                       }
                     />
@@ -2878,7 +3138,7 @@ export function OrderDetailShell({
               {operationIssue && (
                 <Feedback
                   tone="danger"
-                  title="Chưa hoàn tất thao tác"
+                  title={mode === 'handover' ? 'Chưa giao được đồ' : 'Chưa nhận trả được'}
                   action={
                     ['ORDER_VERSION_CONFLICT', 'INVALID_ORDER_TRANSITION'].includes(
                       operationIssueCode,
@@ -2955,7 +3215,8 @@ export function OrderDetailShell({
                 <div className="task-final">
                   <Button
                     onClick={() => {
-                      void (mode === 'handover' ? performHandover() : performReturn());
+                      if (mode === 'handover' && realApiMode) setHandoverConfirmOpen(true);
+                      else void (mode === 'handover' ? performHandover() : performReturn());
                     }}
                     loading={operationBusy}
                     disabled={
@@ -3007,8 +3268,8 @@ export function OrderDetailShell({
                   )}
                   {realApiMode && mode === 'return' && scannedEnough && !repairScheduleComplete && (
                     <p role="status">
-                      Với mỗi bộ được đánh giá hư hỏng nặng, nhập thời điểm dự kiến sửa xong trong
-                      tương lai.
+                      Bộ hư hỏng (nhẹ hoặc nặng) sẽ chuyển sang sửa: nhập ngày giờ dự kiến sửa xong,
+                      sau thời điểm hiện tại.
                     </p>
                   )}
                   {realApiMode && !allEvidenceSelected && (
@@ -3034,13 +3295,15 @@ export function OrderDetailShell({
                     effectiveMethod === 'CASH' &&
                     !cashChecksComplete && (
                       <p role="status">
-                        Đối chiếu riêng tiền thuê và tiền cọc trước khi xem điều kiện giao.
+                        {tooEarlyForPickup
+                          ? `Chưa đến giờ nhận đồ. Có thể thu tiền và giao từ ${order.pickup}.`
+                          : 'Tick từng ô tiền thuê và tiền cọc sau khi đã nhận đủ, rồi bấm xác nhận giao.'}
                       </p>
                     )}
                   {mode === 'return' && (
                     <p>
                       {realApiMode
-                        ? 'Sau khi nhận trả, đơn chuyển sang kiểm tra và chờ quyết toán cọc theo quyền được cấp.'
+                        ? 'Sau khi xác nhận nhận trả, đơn chuyển sang bước kiểm tra đồ rồi quyết toán cọc.'
                         : 'Cọc chỉ hoàn sau kiểm tra và quyết toán được xác nhận.'}
                     </p>
                   )}

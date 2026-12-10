@@ -79,6 +79,8 @@ const publicVariantSelect = {
 export async function listPublicVariants(query: PublicCatalogListInput) {
   const where: Prisma.CostumeVariantWhereInput = {
     status: 'ACTIVE',
+    // Mẫu mới tạo chưa nhập bộ nào thì khách không đặt được: không đưa ra bộ sưu tập.
+    units: { some: { operationalStatus: { not: 'RETIRED' } } },
     model: { is: { status: 'ACTIVE', category: { is: { status: 'ACTIVE' } } } },
     ...(query.modelId ? { modelId: query.modelId } : {}),
     ...(query.categoryId

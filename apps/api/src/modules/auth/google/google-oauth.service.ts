@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { CodeChallengeMethod, OAuth2Client, type TokenPayload } from 'google-auth-library';
 
 import { AppError } from '../../../common/errors/app-error.js';
@@ -11,6 +11,7 @@ import {
   type SessionMetadata,
 } from '../token.service.js';
 import type { GoogleOAuthFlow } from './google-oauth.cookie.js';
+import { generateCustomerCode } from '../../customers/customer-code.js';
 
 const provider = 'GOOGLE';
 
@@ -234,7 +235,7 @@ async function loginWithGoogleProfile(profile: GoogleProfile, metadata: SessionM
               emailAtLinkTime: profile.email,
             },
           },
-          customer: { create: { customerCode: `CUS-${randomUUID()}` } },
+          customer: { create: { customerCode: generateCustomerCode() } },
         },
       });
       await tx.userRoleAssignment.create({

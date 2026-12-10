@@ -12,11 +12,13 @@ import { Button, ConfirmDialog, Feedback, SelectField, TextAreaField } from '../
 export function OrderCancelDialog({
   orderCode,
   staff = false,
+  title = 'Hủy đơn thuê',
   onClose,
   onCancelled,
 }: {
   orderCode: string;
   staff?: boolean;
+  title?: string;
   onClose: () => void;
   onCancelled: (reason: string) => void;
 }) {
@@ -63,7 +65,7 @@ export function OrderCancelDialog({
 
   return (
     <ConfirmDialog
-      title="Hủy đơn thuê"
+      title={title}
       confirmText={
         Number(preview?.refundVnd ?? 0) > 0 ? 'Hủy và yêu cầu hoàn tiền' : 'Xác nhận hủy'
       }
@@ -114,7 +116,7 @@ export function OrderCancelDialog({
                 setRevision((value) => value + 1);
               }}
             >
-              Tính lại
+              Tải lại đơn
             </Button>
           }
         >
@@ -122,7 +124,8 @@ export function OrderCancelDialog({
         </Feedback>
       )}
       <TextAreaField
-        label="Lý do hủy"
+        label="Lý do hủy (bắt buộc)"
+        hint="Nút xác nhận chỉ bấm được sau khi nhập lý do."
         value={reason}
         rows={2}
         maxLength={10_000}

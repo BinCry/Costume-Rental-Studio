@@ -33,3 +33,14 @@ export function matchesCustomerSearch(
   const digits = phoneDigits(text);
   return digits !== '' && phoneDigits(customer.phone).includes(digits);
 }
+
+/** +84910000001 → 0910 000 001, the way Vietnamese readers write a mobile number. */
+export function displayPhone(value: string | null | undefined): string {
+  if (!value) return '';
+  const normalized = normalizePhone(value);
+  if (/^\+84\d{9}$/.test(normalized)) {
+    const local = `0${normalized.slice(3)}`;
+    return `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
+  }
+  return value;
+}

@@ -383,6 +383,10 @@ export async function listCaseHistory(
   ]);
   return pageResult(items, totalItems, page);
 }
+// Ghi kèm tên người ghi để lịch sử liên hệ cho biết ai đã làm việc với khách.
+const interactionAuthorInclude = {
+  staff: { select: { user: { select: { displayName: true } } } },
+} satisfies Prisma.CustomerInteractionInclude;
 export async function listCaseInteractions(
   actor: AuthenticatedActor,
   id: string,
@@ -394,6 +398,7 @@ export async function listCaseInteractions(
   const [items, totalItems] = await prisma.$transaction([
     prisma.customerInteraction.findMany({
       where,
+      include: interactionAuthorInclude,
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       ...pagination(page),
     }),
@@ -415,6 +420,7 @@ export async function listCustomerInteractions(
   const [items, totalItems] = await prisma.$transaction([
     prisma.customerInteraction.findMany({
       where,
+      include: interactionAuthorInclude,
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       ...pagination(page),
     }),
@@ -448,6 +454,7 @@ export async function createInteraction(
     }
     return tx.customerInteraction.create({
       data: { ...input, customerUserId, staffUserId: actor.id },
+      include: interactionAuthorInclude,
     });
   }, transactionOptions);
 }

@@ -17,6 +17,7 @@ import {
 } from '../api/client';
 import type { CustomerOrder } from '../fixtures/studio';
 import { formatVietnamDateTime } from '../utils/date-format';
+import { colorLabel } from '../components/statusLabels';
 
 const reviewStatus = {
   PUBLISHED: { text: 'Đang hiển thị', tone: 'success' as const },
@@ -211,7 +212,7 @@ export function CustomerOrderReviews({
           <div className="order-review-item-copy">
             <strong>{variant.model.name}</strong>
             <span>
-              {variant.sizeCode} / {variant.colorCode}
+              {variant.sizeCode} / {colorLabel(variant.colorCode)}
             </span>
             {review ? (
               <span className="order-review-saved">
@@ -246,7 +247,7 @@ export function CustomerOrderReviews({
             <p className="review-product-name">
               <strong>{activeItem.variant.model.name}</strong>
               <span>
-                {activeItem.variant.sizeCode} / {activeItem.variant.colorCode}
+                {activeItem.variant.sizeCode} / {colorLabel(activeItem.variant.colorCode)}
               </span>
             </p>
             <RatingPicker value={stars} onChange={setStars} />
@@ -267,6 +268,7 @@ export function CustomerOrderReviews({
             </label>
             <input
               id="rental-review-photos"
+              className="file-input--quiet"
               type="file"
               accept="image/jpeg,image/png,image/webp"
               multiple
@@ -511,8 +513,7 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
                 <time dateTime={review.createdAt}>{formatVietnamDateTime(review.createdAt)}</time>
               </div>
               <p className="product-review-author">
-                {review.authorName}
-                <span className="review-verified-badge">Đã thuê</span>
+                {review.authorName} <span className="review-verified-badge">Đã thuê</span>
               </p>
               {review.content ? (
                 <p className="product-review-content">{review.content}</p>
@@ -520,7 +521,7 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
                 <p className="muted">Khách chỉ chấm sao, không để lại nội dung.</p>
               )}
               <p className="product-review-variant">
-                Đã thuê {review.variant.sizeCode} / {review.variant.colorCode}
+                Đã thuê {review.variant.sizeCode} / {colorLabel(review.variant.colorCode)}
               </p>
               {review.media.length ? (
                 <div className="review-photo-grid">
@@ -541,7 +542,11 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
                         if (imageIndex >= 0) setGallery({ images, index: imageIndex });
                       }}
                     >
-                      <ImageWithFallback src={photo.mediaUrl ?? ''} alt="Ảnh khách thuê gửi" />
+                      <ImageWithFallback
+                        src={photo.mediaUrl ?? ''}
+                        alt="Ảnh khách thuê gửi"
+                        iconOnly
+                      />
                     </button>
                   ))}
                 </div>
@@ -644,6 +649,11 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   const [busy, setBusy] = useState(false);
   const [errorState, setErrorState] = useState<{ queryKey: string; message: string }>();
   const [revision, setRevision] = useState(0);
+  const [confirmHide, setConfirmHide] = useState(false);
+  const [moderationNotice, setModerationNotice] = useState<{
+    text: string;
+    undo?: { id: string; status: 'PUBLISHED' | 'HIDDEN' };
+  }>();
   const queryKey = JSON.stringify([page, search, status, rating, revision]);
   const error = errorState?.queryKey === queryKey ? errorState.message : '';
   const data = loaded?.queryKey === queryKey ? loaded.data : undefined;
@@ -691,7 +701,15 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
     setErrorState(undefined);
     try {
       await moderateRentalReview(selected.id, nextStatus, note);
+      setModerationNotice({
+        text:
+          nextStatus === 'HIDDEN'
+            ? `Đã ẩn đánh giá của ${selected.authorName} về ${selected.variant.model.name}. Khách khác không còn thấy đánh giá này.`
+            : `Đã hiển thị lại đánh giá của ${selected.authorName} về ${selected.variant.model.name}.`,
+        undo: { id: selected.id, status: selected.status === 'HIDDEN' ? 'HIDDEN' : 'PUBLISHED' },
+      });
       setSelected(undefined);
+      setConfirmHide(false);
       setNote('');
       setRevision((value) => value + 1);
     } catch (cause) {
@@ -753,6 +771,38 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
             Tải lại
           </Button>
         </div>
+        {moderationNotice ? (
+          <Feedback tone="success" title="Đã cập nhật đánh giá">
+            {moderationNotice.text}{' '}
+            {moderationNotice.undo && canManage ? (
+              <button
+                type="button"
+                className="text-button"
+                disabled={busy}
+                onClick={() => {
+                  const undo = moderationNotice.undo;
+                  if (!undo) return;
+                  setBusy(true);
+                  void moderateRentalReview(undo.id, undo.status, 'Hoàn tác thao tác vừa rồi')
+                    .then(() => {
+                      setModerationNotice({ text: 'Đã hoàn tác.' });
+                      setRevision((value) => value + 1);
+                    })
+                    .catch((cause: unknown) =>
+                      setErrorState({
+                        queryKey,
+                        message:
+                          cause instanceof Error ? cause.message : 'Không hoàn tác được thao tác.',
+                      }),
+                    )
+                    .finally(() => setBusy(false));
+                }}
+              >
+                Hoàn tác
+              </button>
+            ) : null}
+          </Feedback>
+        ) : null}
         {error ? (
           <Feedback
             tone="danger"
@@ -797,7 +847,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                         <div className="review-admin-model">
                           <strong>{review.variant.model.name}</strong>
                           <small>
-                            {review.variant.sizeCode} / {review.variant.colorCode}
+                            {review.variant.sizeCode} / {colorLabel(review.variant.colorCode)}
                           </small>
                         </div>
                       </td>
@@ -817,6 +867,8 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                           variant="quiet"
                           onClick={() => {
                             setSelected(review);
+                            setConfirmHide(false);
+                            setModerationNotice(undefined);
                             setNote(review.moderationNote ?? '');
                           }}
                         >
@@ -876,7 +928,10 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
       {selected ? (
         <DetailDialog
           title="Chi tiết đánh giá"
-          onClose={() => setSelected(undefined)}
+          onClose={() => {
+            setSelected(undefined);
+            setConfirmHide(false);
+          }}
           className="admin-review-dialog"
         >
           <div className="admin-review-detail">
@@ -885,7 +940,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                 <StarRow value={selected.stars} />
                 <h3>{selected.variant.model.name}</h3>
                 <p>
-                  {selected.variant.sizeCode} / {selected.variant.colorCode} · Đơn{' '}
+                  {selected.variant.sizeCode} / {colorLabel(selected.variant.colorCode)} · Đơn{' '}
                   {selected.order.orderCode}
                 </p>
               </div>
@@ -894,7 +949,12 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
             <dl>
               <div>
                 <dt>Người đăng</dt>
-                <dd>{selected.authorName}</dd>
+                <dd>
+                  {selected.authorName}
+                  {selected.isAnonymous
+                    ? ' (khách chọn ẩn danh, trang công khai ghi "Khách thuê")'
+                    : ''}
+                </dd>
               </div>
               <div>
                 <dt>Ngày gửi</dt>
@@ -925,7 +985,12 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
               <p className="muted">Không có ảnh đính kèm.</p>
             )}
             <label className="review-field-label" htmlFor="review-moderation-note">
-              Ghi chú quản trị <span>(không bắt buộc)</span>
+              {selected.status === 'PUBLISHED' ? 'Lý do ẩn' : 'Ghi chú quản trị'}{' '}
+              <span>
+                {selected.status === 'PUBLISHED'
+                  ? '(bắt buộc khi ẩn, chỉ quản trị thấy)'
+                  : '(không bắt buộc, chỉ quản trị thấy)'}
+              </span>
             </label>
             <textarea
               id="review-moderation-note"
@@ -939,15 +1004,23 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                 {error}
               </Feedback>
             ) : null}
+            {confirmHide ? (
+              <Feedback tone="warning" title="Ẩn đánh giá này?">
+                Khách khác sẽ không còn thấy đánh giá trên trang mẫu. Bạn có thể hiển thị lại sau.
+              </Feedback>
+            ) : null}
             <div className="review-form-actions">
               {selected.status === 'PUBLISHED' ? (
                 <Button
                   variant="danger"
                   loading={busy}
-                  disabled={!canManage}
-                  onClick={() => void moderate('HIDDEN')}
+                  disabled={!canManage || (confirmHide && !note.trim())}
+                  onClick={() => {
+                    if (!confirmHide) setConfirmHide(true);
+                    else void moderate('HIDDEN');
+                  }}
                 >
-                  Ẩn đánh giá
+                  {confirmHide ? 'Xác nhận ẩn' : 'Ẩn đánh giá'}
                 </Button>
               ) : (
                 <Button
@@ -958,8 +1031,14 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                   Khôi phục đánh giá
                 </Button>
               )}
-              <Button variant="secondary" onClick={() => setSelected(undefined)}>
-                Đóng
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (confirmHide) setConfirmHide(false);
+                  else setSelected(undefined);
+                }}
+              >
+                {confirmHide ? 'Không ẩn' : 'Đóng'}
               </Button>
             </div>
           </div>

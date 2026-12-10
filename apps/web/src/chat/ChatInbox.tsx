@@ -111,7 +111,7 @@ export function ChatInbox({
                     <tr key={item.id}>
                       <td>
                         <strong>{item.customerName}</strong>
-                        {item.unread && <span className="chat-new-dot">Tin mới</span>}
+                        {item.unread && <span className="chat-new-dot">Bạn chưa xem</span>}
                         <time
                           className="chat-inbox-mobile-updated-at"
                           dateTime={item.lastMessageAt}
@@ -128,7 +128,7 @@ export function ChatInbox({
                             item.awaitingReply ? 'chat-reply-state is-waiting' : 'chat-reply-state'
                           }
                         >
-                          {item.awaitingReply ? 'Chờ trả lời' : 'Đã trả lời'}
+                          {item.awaitingReply ? 'Khách đang chờ trả lời' : 'Studio đã trả lời'}
                         </span>
                       </td>
                       <td>
