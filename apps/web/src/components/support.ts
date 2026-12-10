@@ -23,9 +23,10 @@ export function defaultRentalDate(daysFromToday: number) {
 
 /** Counter rentals start now: round up to the next 5 minutes, at least 1 minute ahead. */
 export function counterRentalPeriod(rentalDays = 2, now = new Date()) {
+  // API yêu cầu giờ nhận ở tương lai và chặn giao trước giờ nhận: lấy phút kế tiếp để khách
+  // tại quầy chỉ phải chờ tối đa khoảng một phút, thay vì làm tròn lên bội số 5 phút.
   const pickup = new Date(now.getTime() + 60_000);
   pickup.setSeconds(0, 0);
-  pickup.setMinutes(Math.ceil(pickup.getMinutes() / 5) * 5);
   const due = new Date(pickup);
   due.setDate(due.getDate() + rentalDays);
   const pad = (value: number) => String(value).padStart(2, '0');
