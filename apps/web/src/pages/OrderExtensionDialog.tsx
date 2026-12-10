@@ -85,7 +85,7 @@ export function OrderExtensionDialog({
                 setRevision((value) => value + 1);
               }}
             >
-              Tính lại
+              Tải lại đơn
             </Button>
           }
         >

@@ -29,6 +29,7 @@ import { studioAdapter, type Customer } from '../fixtures/studio';
 import type { DemoScenario } from '../fixtures/types';
 import { visibleBranchCustomers } from '../utils/crm-customers';
 import { isValidPhone, samePhone } from '../utils/phone';
+import { displayPhone } from '../utils/phone';
 
 export function CrmPage({
   scenario,
@@ -141,7 +142,11 @@ export function CrmPage({
       setInteractionOpen(false);
       setInteractionHistoryOpen(true);
       setInteractionRetry((value) => value + 1);
-      setNotice('Đã lưu ghi chú liên hệ.');
+      setNotice(
+        interactionType === 'COMPLAINT'
+          ? 'Đã lưu ghi chú khiếu nại. Nếu cần theo dõi đến khi xử lý xong, hãy tạo yêu cầu hỗ trợ cho khách.'
+          : 'Đã lưu ghi chú liên hệ.',
+      );
     } catch (e) {
       setIssue(e instanceof Error ? e.message : 'Chưa lưu được ghi chú liên hệ.');
     } finally {
@@ -243,7 +248,7 @@ export function CrmPage({
                                   <small>{customer.code}</small>
                                 </span>
                               </td>
-                              <td data-label="Điện thoại">{customer.phone || '—'}</td>
+                              <td data-label="Điện thoại">{displayPhone(customer.phone) || '—'}</td>
                               <td data-label="Email">{customer.email || '—'}</td>
                               <td data-label="Chi nhánh ưu tiên">
                                 {customer.preferredBranch || '—'}
@@ -300,6 +305,11 @@ export function CrmPage({
                         ) : undefined
                       }
                     >
+                      {notice && (
+                        <Feedback tone="success" title="Đã lưu">
+                          {notice}
+                        </Feedback>
+                      )}
                       <KeyFacts
                         rows={[
                           { label: 'Mã khách', value: person.code },
@@ -351,11 +361,6 @@ export function CrmPage({
                         onToggle={(event) => setInteractionHistoryOpen(event.currentTarget.open)}
                       >
                         <summary>Lịch sử liên hệ</summary>
-                        {notice && (
-                          <p className="muted" role="status">
-                            {notice}
-                          </p>
-                        )}
                         {realApiMode &&
                         apiInteractions[JSON.stringify([person.code, branch])] === undefined &&
                         !apiInteractionErrors[JSON.stringify([person.code, branch])] ? (

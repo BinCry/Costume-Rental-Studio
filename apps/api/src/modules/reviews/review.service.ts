@@ -435,7 +435,8 @@ export async function listAdminReviews(actor: AuthenticatedActor, query: AdminRe
   return pageResult(
     items.map((review) => ({
       ...review,
-      authorName: review.isAnonymous ? 'Khách thuê' : review.customer.user.displayName,
+      // Quản trị cần biết ai viết để xử lý; ẩn danh chỉ áp dụng ở trang công khai.
+      authorName: review.customer.user.displayName,
       media: mediaView(review.media),
     })),
     totalItems,
@@ -466,7 +467,7 @@ export async function moderateReview(
     });
   return {
     ...review,
-    authorName: review.isAnonymous ? 'Khách thuê' : review.customer.user.displayName,
+    authorName: review.customer.user.displayName,
     media: mediaView(review.media),
   };
 }

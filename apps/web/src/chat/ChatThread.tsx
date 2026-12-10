@@ -369,11 +369,16 @@ export function ChatThread({
           </label>
           <textarea
             id={inputId}
-            placeholder="Nhập tin nhắn"
+            placeholder="Nhập tin nhắn (Enter để gửi, Shift+Enter xuống dòng)"
             maxLength={2000}
             rows={1}
             value={draft.text}
             disabled={sending}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (draft.text.trim()) event.currentTarget.form?.requestSubmit();
+            }}
             onChange={(event) => {
               const next = { text: event.target.value };
               setDraft(next);

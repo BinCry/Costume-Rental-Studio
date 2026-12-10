@@ -6,11 +6,13 @@ import type { DemoScenario, Tone } from '../fixtures/types';
 import type { Permission, Unit } from '../fixtures/studio';
 import { studioAdapter } from '../fixtures/studio';
 import {
+  blockOverdueLabel,
   blockStatusLabels,
   blockTypeLabels,
   conditionLabels,
   unitStatusLabels,
 } from './statusLabels';
+import { formatVietnamDateTime } from '../utils/date-format';
 
 export function PageHeading({
   eyebrow,
@@ -216,12 +218,18 @@ export function MoneySummary({
   deposit,
   extra = 0,
   extraLabel = 'Phụ phí',
+  extraStatus,
+  extraNote,
+  note,
   title = 'Chi tiết tiền',
 }: {
   rental: number;
   deposit: number;
   extra?: number;
   extraLabel?: string;
+  extraStatus?: string;
+  extraNote?: string;
+  note?: string;
   title?: string;
 }) {
   return (
@@ -230,9 +238,18 @@ export function MoneySummary({
         rows={[
           { label: 'Tiền thuê', value: money(rental) },
           ...(deposit > 0 ? [{ label: 'Tiền cọc', value: money(deposit) }] : []),
-          ...(extra > 0 ? [{ label: extraLabel, value: money(extra) }] : []),
+          ...(extra > 0
+            ? [
+                {
+                  label: extraLabel,
+                  value: extraStatus ? `${money(extra)} · ${extraStatus}` : money(extra),
+                },
+              ]
+            : []),
         ]}
       />
+      {extra > 0 && extraNote && <p className="money-note">{extraNote}</p>}
+      {note && <p className="money-note">{note}</p>}
     </Panel>
   );
 }
@@ -304,31 +321,37 @@ export function UnitDetailPanel({ unit, action }: { unit: Unit; action?: ReactNo
           { label: 'Chi nhánh', value: unit.branch },
           { label: 'Vận hành', value: unitStatusLabels[unit.status] },
           {
-            label: 'Khả dụng theo kỳ thuê',
+            label: 'Cho thuê',
             value: unit.activeRentalOrderCode
-              ? `Đang thuê · ${unit.activeRentalOrderCode}`
+              ? `Đang ở khách · ${unit.activeRentalOrderCode}`
               : unit.available
-                ? 'Có thể kiểm tra tiếp'
-                : 'Không khả dụng',
+                ? 'Có thể gán cho đơn (kiểm lịch khi gán)'
+                : 'Chưa cho thuê được',
           },
           { label: 'Tình trạng', value: conditionLabels[unit.condition] ?? unit.condition },
         ]}
       />
-      <h3>Block đang có</h3>
+      <h3>Lịch xử lý đang có</h3>
       {unit.blocks.length ? (
         unit.blocks.map((block, index) => (
           <div className="feature-list-row" key={index}>
             <strong>
               {blockTypeLabels[block.type]} · {blockStatusLabels[block.status]}
+              {blockOverdueLabel(block) && (
+                <>
+                  {' '}
+                  <StatusLabel text={blockOverdueLabel(block)!} tone="warning" />
+                </>
+              )}
             </strong>
             <span>
-              {block.from} → {block.until}
+              {formatVietnamDateTime(block.from)} → {formatVietnamDateTime(block.until)}
             </span>
             <small>{block.reason}</small>
           </div>
         ))
       ) : (
-        <p className="muted">Không có block.</p>
+        <p className="muted">Chưa có lịch xử lý nào.</p>
       )}
       <h3>Lịch sử bộ</h3>
       <Timeline items={unit.history} />

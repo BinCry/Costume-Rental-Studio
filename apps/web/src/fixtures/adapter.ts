@@ -145,7 +145,7 @@ const orders: Order[] = [
     money: [
       { label: 'Tiền thuê', amount: 1280000, status: 'Chưa thu', tone: 'neutral' },
       { label: 'Tiền cọc', amount: 1000000, status: 'Chưa thu', tone: 'neutral' },
-      { label: 'Phụ phí / hoàn', amount: 0, status: 'Chưa phát sinh', tone: 'neutral' },
+      { label: 'Phụ phí', amount: 0, status: 'Chưa có', tone: 'neutral' },
     ],
     history: [
       '03/10/2026 · Khách gửi yêu cầu thuê',
@@ -176,7 +176,7 @@ const orders: Order[] = [
     money: [
       { label: 'Tiền thuê', amount: 840000, status: 'Chưa thu', tone: 'neutral' },
       { label: 'Tiền cọc', amount: 700000, status: 'Chưa thu', tone: 'neutral' },
-      { label: 'Phụ phí / hoàn', amount: 0, status: 'Chưa phát sinh', tone: 'neutral' },
+      { label: 'Phụ phí', amount: 0, status: 'Chưa có', tone: 'neutral' },
     ],
     history: ['03/10/2026 · Đã xác nhận và gán BC-028', '03/10/2026 · Sẵn sàng nhận đồ'],
     note: 'Khách nhận tại quầy Quận 1.',
@@ -204,7 +204,7 @@ const orders: Order[] = [
     money: [
       { label: 'Tiền thuê', amount: 780000, status: 'Đã thu', tone: 'success' },
       { label: 'Tiền cọc', amount: 600000, status: 'Đang giữ', tone: 'info' },
-      { label: 'Phụ phí / hoàn', amount: 0, status: 'Chưa phát sinh', tone: 'neutral' },
+      { label: 'Phụ phí', amount: 0, status: 'Chưa có', tone: 'neutral' },
     ],
     history: ['01/10/2026 · Đã giao BC-031', '01/10/2026 · Đã thu thuê và cọc bằng tiền mặt'],
     note: 'Kiểm tra phụ kiện khi trả.',
@@ -232,7 +232,7 @@ const orders: Order[] = [
     money: [
       { label: 'Tiền thuê', amount: 640000, status: 'Đã thu', tone: 'success' },
       { label: 'Tiền cọc', amount: 500000, status: 'Đang giữ', tone: 'info' },
-      { label: 'Phụ phí / hoàn', amount: 0, status: 'Chờ quyết toán', tone: 'warning' },
+      { label: 'Phụ phí', amount: 0, status: 'Chờ quyết toán', tone: 'warning' },
     ],
     history: ['29/09/2026 · Đã giao BC-033', '01/10/2026 · Đã nhận lại bộ; đang kiểm tra'],
     note: 'Kiểm tra vết bẩn ở tà áo.',
@@ -267,7 +267,7 @@ const orders: Order[] = [
     money: [
       { label: 'Tiền thuê', amount: 1280000, status: 'Đã thu', tone: 'success' },
       { label: 'Tiền cọc', amount: 1000000, status: 'Đang giữ', tone: 'info' },
-      { label: 'Phụ phí / hoàn', amount: 0, status: 'Chưa phát sinh', tone: 'neutral' },
+      { label: 'Phụ phí', amount: 0, status: 'Chưa có', tone: 'neutral' },
     ],
     history: ['02/10/2026 · Đã giao BC-035 và BC-036', '02/10/2026 · Đã thu thuê và cọc'],
     note: 'Fixture để kiểm tra luồng trả từng bộ; chưa quyết toán.',

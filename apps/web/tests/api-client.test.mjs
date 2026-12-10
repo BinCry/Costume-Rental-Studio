@@ -66,7 +66,11 @@ it('shows inventory unit events in Vietnamese time with readable event names', a
   globalThis.fetch.mockResolvedValueOnce(
     success({
       items: [
-        { occurredAt: '2026-03-05T17:00:00.000Z', eventType: 'TRANSFER_RECEIVED', notes: 'Kho Quận 3' },
+        {
+          occurredAt: '2026-03-05T17:00:00.000Z',
+          eventType: 'TRANSFER_RECEIVED',
+          notes: 'Kho Quận 3',
+        },
         { occurredAt: '2026-03-05T15:00:00.000Z', eventType: 'NEW_EVENT' },
       ],
       pagination: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1 },
@@ -217,16 +221,26 @@ describe('web API client session and error handling', () => {
   });
 
   it('localizes permission text from the action, module and scope', async () => {
-    globalThis.fetch.mockResolvedValueOnce(success([{
-      id: 'permission-1', code: 'rentals.handover.branch', module: 'rentals',
-      action: 'handover', scope: 'BRANCH', description: 'Hand over rentals at the branch',
-    }]));
+    globalThis.fetch.mockResolvedValueOnce(
+      success([
+        {
+          id: 'permission-1',
+          code: 'rentals.handover.branch',
+          module: 'rentals',
+          action: 'handover',
+          scope: 'BRANCH',
+          description: 'Hand over rentals at the branch',
+        },
+      ]),
+    );
     const { listRbacPermissions } = await import('../src/api/client.ts');
-    await expect(listRbacPermissions()).resolves.toMatchObject([{
-      code: 'rentals.handover.branch',
-      label: 'Giao · Đơn thuê',
-      description: 'Phạm vi: Chi nhánh được phân công',
-    }]);
+    await expect(listRbacPermissions()).resolves.toMatchObject([
+      {
+        code: 'rentals.handover.branch',
+        label: 'Giao · Đơn thuê',
+        description: 'Phạm vi: Chi nhánh được phân công',
+      },
+    ]);
   });
 
   it('requests every report for the selected branch and date range', async () => {
@@ -270,8 +284,14 @@ describe('web API client session and error handling', () => {
       .mockResolvedValueOnce(
         success({
           totalUnits: 8,
-          byOperationalStatus: [{ operationalStatus: 'READY', count: 6 }, { operationalStatus: 'REPAIR', count: 2 }],
-          byConditionGrade: [{ conditionGrade: 'GOOD', count: 7 }, { conditionGrade: 'FAIR', count: 1 }],
+          byOperationalStatus: [
+            { operationalStatus: 'READY', count: 6 },
+            { operationalStatus: 'REPAIR', count: 2 },
+          ],
+          byConditionGrade: [
+            { conditionGrade: 'GOOD', count: 7 },
+            { conditionGrade: 'FAIR', count: 1 },
+          ],
         }),
       );
 
@@ -658,7 +678,7 @@ describe('web API client session and error handling', () => {
 
     const [order] = await listOrders({ loadPendingAvailability: false });
 
-    expect(order.dayPolicy).toBe('Chu kỳ 24 giờ (V2)');
+    expect(order.dayPolicy).toBe('Tính theo mỗi 24 giờ từ giờ nhận');
     expect(order.customer).toBe('Người nhận đồ');
     expect(order.phone).toBe('+84909998877');
     expect(order.items[0]).toMatchObject({
@@ -1023,7 +1043,8 @@ describe('web API client session and error handling', () => {
     await expect(login('khach@example.com', 'password-test')).rejects.toMatchObject({
       status: 409,
       code: 'CRM_CASE_OWNER_UNCHANGED',
-      message: 'Yêu cầu hỗ trợ đã được giao cho người này. Hãy chọn người phụ trách khác nếu muốn đổi.',
+      message:
+        'Yêu cầu hỗ trợ đã được giao cho người này. Hãy chọn người phụ trách khác nếu muốn đổi.',
     });
   });
 
@@ -1061,8 +1082,9 @@ describe('web API client session and error handling', () => {
 
     const statusCall = globalThis.fetch.mock.calls.find(([url]) => url.endsWith('/status'));
     expect(JSON.parse(statusCall[1].body)).toEqual({ status: 'RESOLVED' });
-    const casePatch = globalThis.fetch.mock.calls.find(([url, init]) =>
-      url.endsWith(`/crm/cases/${caseId}`) && init?.method === 'PATCH');
+    const casePatch = globalThis.fetch.mock.calls.find(
+      ([url, init]) => url.endsWith(`/crm/cases/${caseId}`) && init?.method === 'PATCH',
+    );
     expect(JSON.parse(casePatch[1].body).dueAt).toBe(apiCase.dueAt);
     for (const [, init] of globalThis.fetch.mock.calls)
       expect(String(init?.body ?? '')).not.toContain('03/10');
@@ -1363,7 +1385,7 @@ describe('web API client session and error handling', () => {
       quantityOut: 2,
       conditionIn: 'FAIR',
     });
-    expect(returnConditionLabel(loaded.items[0].accessories[0].conditionIn)).toBe('Khá');
+    expect(returnConditionLabel(loaded.items[0].accessories[0].conditionIn)).toBe('Trầy xước nhẹ');
     expect(returnConditionLabel(null)).toBe('Chưa ghi nhận');
   });
 
@@ -1437,7 +1459,9 @@ describe('web API client session and error handling', () => {
   });
 
   it('confirms a cash refund without a transfer reference', async () => {
-    globalThis.fetch.mockResolvedValueOnce(success({ id: 'refund-1', method: 'CASH', status: 'COMPLETED' }));
+    globalThis.fetch.mockResolvedValueOnce(
+      success({ id: 'refund-1', method: 'CASH', status: 'COMPLETED' }),
+    );
     const { completeDepositRefund } = await import('../src/api/client.ts');
 
     await expect(completeDepositRefund('refund-1', { method: 'CASH' })).resolves.toMatchObject({
@@ -1539,42 +1563,76 @@ describe('web API client session and error handling', () => {
 
   it('lets a guest see a server estimate without attaching customer identity', async () => {
     const api = stubQuoteApi();
-    api.quote = () => success({
-      quoteExpiresAt: '2099-11-13T15:38:00.000Z',
-      policy: { versionCode: 'POLICY-2026-BUFFER-01', billingDayMode: 'ROLLING_24_HOURS' },
-      period: { billableDays: 2 },
-      items: [{ variantId: 'variant-pearl-l', dailyRentalPriceVnd: '450000',
-        depositAmountVnd: '1250000', rentalAmountVnd: '900000', availableUnits: 2 }],
-      promotion: null, subtotalVnd: '900000', discountVnd: '0',
-      rentalAmountVnd: '900000', depositVnd: '1250000', totalDueVnd: '2150000', available: true,
-    });
+    api.quote = () =>
+      success({
+        quoteExpiresAt: '2099-11-13T15:38:00.000Z',
+        policy: { versionCode: 'POLICY-2026-BUFFER-01', billingDayMode: 'ROLLING_24_HOURS' },
+        period: { billableDays: 2 },
+        items: [
+          {
+            variantId: 'variant-pearl-l',
+            dailyRentalPriceVnd: '450000',
+            depositAmountVnd: '1250000',
+            rentalAmountVnd: '900000',
+            availableUnits: 2,
+          },
+        ],
+        promotion: null,
+        subtotalVnd: '900000',
+        discountVnd: '0',
+        rentalAmountVnd: '900000',
+        depositVnd: '1250000',
+        totalDueVnd: '2150000',
+        available: true,
+      });
     const { getQuote, listCatalog, createOrder } = await import('../src/api/client.ts');
     await listCatalog();
     const quote = await getQuote(quoteDraft, { publicEstimate: true });
     expect(quote.amountDueAtPickup).toBe(2150000);
     const request = globalThis.fetch.mock.calls.find(([url]) =>
-      String(url).includes('/api/v1/public/rental-estimate'));
+      String(url).includes('/api/v1/public/rental-estimate'),
+    );
     expect(request).toBeDefined();
     const body = JSON.parse(request[1].body);
     expect(body).not.toHaveProperty('customerUserId');
     expect(body).not.toHaveProperty('promotionCode');
-    expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/auth/me'))).toBe(false);
-    await expect(createOrder(quoteDraft, quote)).rejects.toMatchObject({ code: 'API_CONTEXT_MISSING' });
+    expect(
+      globalThis.fetch.mock.calls.some(([url]) => String(url).includes('/api/v1/auth/me')),
+    ).toBe(false);
+    await expect(createOrder(quoteDraft, quote)).rejects.toMatchObject({
+      code: 'API_CONTEXT_MISSING',
+    });
   });
 
   it('sends the chosen contact with this rental order', async () => {
     values.set(accessTokenKey, 'studio-access-token');
     const api = stubQuoteApi();
-    api.quote = () => success({
-      quoteExpiresAt: '2099-11-13T15:38:00.000Z',
-      policy: { id: '10000000-0000-4000-8000-000000000006',
-        versionCode: 'POLICY-1', billingDayMode: 'ROLLING_24_HOURS' },
-      period: { billableDays: 2 },
-      items: [{ variantId: 'variant-pearl-l', dailyRentalPriceVnd: '450000',
-        depositAmountVnd: '1250000', rentalAmountVnd: '900000', availableUnits: 1 }],
-      promotion: null, subtotalVnd: '900000', discountVnd: '0',
-      rentalAmountVnd: '900000', depositVnd: '1250000', totalDueVnd: '2150000', available: true,
-    });
+    api.quote = () =>
+      success({
+        quoteExpiresAt: '2099-11-13T15:38:00.000Z',
+        policy: {
+          id: '10000000-0000-4000-8000-000000000006',
+          versionCode: 'POLICY-1',
+          billingDayMode: 'ROLLING_24_HOURS',
+        },
+        period: { billableDays: 2 },
+        items: [
+          {
+            variantId: 'variant-pearl-l',
+            dailyRentalPriceVnd: '450000',
+            depositAmountVnd: '1250000',
+            rentalAmountVnd: '900000',
+            availableUnits: 1,
+          },
+        ],
+        promotion: null,
+        subtotalVnd: '900000',
+        discountVnd: '0',
+        rentalAmountVnd: '900000',
+        depositVnd: '1250000',
+        totalDueVnd: '2150000',
+        available: true,
+      });
     api.order = () => error(409, 'QUOTE_CHANGED', 'Rental quote changed before order creation');
     const { getQuote, listCatalog, createOrder } = await import('../src/api/client.ts');
     await listCatalog();
@@ -1585,10 +1643,10 @@ describe('web API client session and error handling', () => {
       message: 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
     });
     api.order = () => success({ id: 'order-id', orderCode: 'ORD-CONTACT-1', items: [] });
-    await expect(createOrder(draft, quote))
-      .resolves.toBe('ORD-CONTACT-1');
+    await expect(createOrder(draft, quote)).resolves.toBe('ORD-CONTACT-1');
     const request = globalThis.fetch.mock.calls.find(([url]) =>
-      String(url).includes('/api/v1/rentals/orders'));
+      String(url).includes('/api/v1/rentals/orders'),
+    );
     expect(JSON.parse(request[1].body)).toMatchObject({
       contactName: 'Người nhận',
       contactPhone: '0909 998 877',
@@ -1597,8 +1655,9 @@ describe('web API client session and error handling', () => {
         subtotalVnd: 900000,
         depositVnd: 1250000,
         totalDueVnd: 2150000,
-        items: [{ variantId: 'variant-pearl-l', dailyRentalPriceVnd: 450000,
-          depositAmountVnd: 1250000 }],
+        items: [
+          { variantId: 'variant-pearl-l', dailyRentalPriceVnd: 450000, depositAmountVnd: 1250000 },
+        ],
       },
     });
   });

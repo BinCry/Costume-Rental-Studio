@@ -20,7 +20,7 @@ import {
   StatusLabel,
   TextAreaField,
 } from '../components/ui';
-import { orderStatus } from '../components/support';
+import { overdueDays, staffOrderStatus as orderStatus } from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
 import { branches, fixtureAdapter, fixtureCatalog } from '../fixtures/adapter';
 import { studioAdapter } from '../fixtures/studio';
@@ -39,6 +39,8 @@ import {
 } from '../api/client';
 import { OrderCancelDialog } from './OrderCancelDialog';
 import { OrderExtensionDialog } from './OrderExtensionDialog';
+import { displayPhone } from '../utils/phone';
+import { OrderHistory } from '../components/OrderHistory';
 
 const loadOrders = (scenario: DemoScenario) => fixtureAdapter.listOrders(scenario);
 const toDateTimeLocal = (value?: string) => {
@@ -57,13 +59,15 @@ const groupDefs: { label: string; statuses: OrderStatus[] }[] = [
   { label: 'Chờ xác nhận', statuses: ['PENDING_CONFIRMATION'] },
   { label: 'Chờ đặt cọc', statuses: ['PENDING_DEPOSIT'] },
   { label: 'Sắp giao', statuses: ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'] },
-  { label: 'Lỡ lịch nhận', statuses: missedPickupStatuses },
+  { label: 'Không đến nhận', statuses: missedPickupStatuses },
   { label: 'Đang thuê', statuses: ['ACTIVE'] },
   { label: 'Quá hạn', statuses: ['ACTIVE'] },
   { label: 'Cần kiểm tra', statuses: ['RETURN_INSPECTION'] },
   { label: 'Khác', statuses: ['DRAFT', 'COMPLETED', 'REJECTED', 'CANCELLED', 'NO_SHOW'] },
 ];
-type OrderSort = 'pickup-asc' | 'pickup-desc' | 'return-asc' | 'return-desc' | 'code-asc';
+type OrderSort =
+  'upcoming' | 'pickup-asc' | 'pickup-desc' | 'return-asc' | 'return-desc' | 'code-asc';
+const closedOrderStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'];
 const orderPageSize = 15;
 function orderTimestamp(value: string | undefined, fallback: string) {
   if (value) return new Date(value).getTime();
@@ -80,6 +84,21 @@ function orderTimestamp(value: string | undefined, fallback: string) {
 }
 function compareOrders(left: Order, right: Order, sort: OrderSort) {
   if (sort === 'code-asc') return left.id.localeCompare(right.id, 'vi');
+  if (sort === 'upcoming') {
+    // Đơn còn việc lên trước; trong đó đơn có mốc (nhận hoặc trả) gần hiện tại nhất lên đầu.
+    const leftClosed = closedOrderStatuses.includes(left.status);
+    const rightClosed = closedOrderStatuses.includes(right.status);
+    if (leftClosed !== rightClosed) return leftClosed ? 1 : -1;
+    const now = Date.now();
+    const nextMark = (order: Order) =>
+      ['ACTIVE', 'RETURN_INSPECTION'].includes(order.status)
+        ? orderTimestamp(order.apiPlannedDueAt, order.returnAt)
+        : orderTimestamp(order.apiPlannedStartAt, order.pickup);
+    return (
+      Math.abs(nextMark(left) - now) - Math.abs(nextMark(right) - now) ||
+      left.id.localeCompare(right.id, 'vi')
+    );
+  }
   const pickup = sort.startsWith('pickup');
   const leftTime = orderTimestamp(
     pickup ? left.apiPlannedStartAt : left.apiPlannedDueAt,
@@ -147,11 +166,16 @@ export function OrdersPage({
   );
   const [sort, setSort] = useState<OrderSort>(() => {
     const value = new URLSearchParams(window.location.search).get('sort');
-    return ['pickup-asc', 'pickup-desc', 'return-asc', 'return-desc', 'code-asc'].includes(
-      value ?? '',
-    )
+    return [
+      'upcoming',
+      'pickup-asc',
+      'pickup-desc',
+      'return-asc',
+      'return-desc',
+      'code-asc',
+    ].includes(value ?? '')
       ? (value as OrderSort)
-      : 'pickup-asc';
+      : 'upcoming';
   });
   const [page, setPage] = useState(() => {
     const value = new URLSearchParams(window.location.search).get('page');
@@ -213,7 +237,7 @@ export function OrdersPage({
         (group === 'Tất cả' ||
           (group === 'Quá hạn'
             ? isOverdueRental(order)
-            : group === 'Lỡ lịch nhận'
+            : group === 'Không đến nhận'
               ? hasMissedPickup(order, observedAt)
               : groupDefs
                   .find((entry) => entry.label === group)
@@ -238,7 +262,7 @@ export function OrdersPage({
     else params.delete('q');
     if (group !== 'Tất cả') params.set('filter', group);
     else params.delete('filter');
-    if (sort !== 'pickup-asc') params.set('sort', sort);
+    if (sort !== 'upcoming') params.set('sort', sort);
     else params.delete('sort');
     if (currentPage > 1) params.set('page', String(currentPage));
     else params.delete('page');
@@ -408,7 +432,7 @@ export function OrdersPage({
       setDialog(null);
       setNotice(
         apiEnabled && hasAccessToken()
-          ? 'Đã xác nhận đơn và gán bộ trên máy chủ.'
+          ? 'Đã xác nhận đơn và gán bộ.'
           : 'Đã xem trước xác nhận và gán bộ trong phiên demo. Dữ liệu không được lưu lên máy chủ.',
       );
     } catch (caught) {
@@ -445,7 +469,7 @@ export function OrdersPage({
       }
       setNotice(
         realApiMode
-          ? `Đã ${dialog === 'reject' ? 'từ chối' : 'hủy'} đơn trên máy chủ.`
+          ? `Đã ${dialog === 'reject' ? 'từ chối' : 'hủy'} đơn.`
           : `Đã ${dialog === 'reject' ? 'từ chối' : 'hủy'} đơn trong fixture; lý do hiển thị cho khách.`,
       );
       setDialog(null);
@@ -485,7 +509,7 @@ export function OrdersPage({
           (updated.status === 'CONFIRMED'
             ? 'Đã nhận đủ cọc và xác nhận đơn.'
             : updated.status === 'CANCELLED'
-              ? 'Phiên cọc đã đóng và bộ đã được giải phóng.'
+              ? 'Đã đóng phiên cọc và trả bộ về kho.'
               : 'Chưa ghi nhận đủ tiền cọc.'),
       );
       retry();
@@ -516,7 +540,7 @@ export function OrdersPage({
       }));
       if (!options.length)
         setNotice(
-          'Không còn bộ READY phù hợp trong khoảng thuê này. Hãy đề xuất lịch khác hoặc xử lý đơn theo chính sách đã duyệt.',
+          'Không còn bộ Sẵn sàng phù hợp trong khoảng thuê này. Hãy đề xuất lịch khác hoặc xử lý đơn theo chính sách đã duyệt.',
         );
     } catch (caught) {
       setNotice(caught instanceof Error ? caught.message : 'Không tải được bộ thay thế.');
@@ -530,7 +554,7 @@ export function OrdersPage({
       (unit) => unit.barcode === replacementSelection[item.id],
     );
     if (!candidate?.apiId) {
-      setNotice('Chọn một bộ READY phù hợp trước khi phân công.');
+      setNotice('Chọn một bộ Sẵn sàng phù hợp trước khi phân công.');
       return;
     }
     setReplacementBusy(item.id);
@@ -566,7 +590,7 @@ export function OrdersPage({
       } else await studioAdapter.markReadyForPickup(order.id, scenario);
       setNotice(
         apiEnabled && hasAccessToken()
-          ? 'Đã chuyển đơn sang sẵn sàng giao trên máy chủ. Tiền thuê và cọc vẫn chưa thu.'
+          ? 'Đã chuyển đơn sang Sẵn sàng giao. Tiền thuê và cọc sẽ thu khi khách đến nhận.'
           : 'Đã kiểm đủ bộ và phụ kiện trong fixture; đơn sẵn sàng giao. Tiền thuê và cọc vẫn chưa thu.',
       );
       retry();
@@ -585,7 +609,13 @@ export function OrdersPage({
           <h1>Đơn thuê</h1>
         </div>
         <StatusLabel
-          text={loading ? 'Đang tải đơn' : `${scoped.length} đơn tại chi nhánh`}
+          text={
+            loading
+              ? 'Đang tải đơn'
+              : branch
+                ? `${scoped.length} đơn tại ${branch}`
+                : `${scoped.length} đơn`
+          }
           tone="neutral"
         />
       </div>
@@ -634,6 +664,7 @@ export function OrdersPage({
             setPage(1);
           }}
         >
+          <option value="upcoming">Việc gần nhất</option>
           <option value="pickup-asc">Nhận sớm nhất</option>
           <option value="pickup-desc">Nhận muộn nhất</option>
           <option value="return-asc">Trả sớm nhất</option>
@@ -648,7 +679,7 @@ export function OrdersPage({
             title={
               notice.startsWith('Đã ')
                 ? apiEnabled && hasAccessToken()
-                  ? 'Thao tác đã lưu trên máy chủ'
+                  ? 'Đã lưu'
                   : 'Thao tác fixture hoàn tất'
                 : 'Cần kiểm tra lại'
             }
@@ -677,6 +708,16 @@ export function OrdersPage({
           </Feedback>
         </div>
       )}
+      {!loading &&
+        !error &&
+        initialOrderId &&
+        data &&
+        !data.some((entry) => entry.id === initialOrderId) && (
+          <Feedback tone="warning" title={`Không tìm thấy đơn ${initialOrderId}`}>
+            Mã đơn không tồn tại hoặc thuộc chi nhánh bạn chưa được phân công. Kiểm tra lại mã, hoặc
+            tìm trong danh sách bên dưới.
+          </Feedback>
+        )}
       {scenario === 'permission' && (
         <Feedback tone="danger" title="Bạn không còn quyền xử lý đơn tại chi nhánh này">
           Không gửi thao tác cũ. Hãy chuyển chi nhánh có quyền hoặc về bảng việc.
@@ -751,7 +792,7 @@ export function OrdersPage({
                       </div>
                       <div className="order-mobile-card__customer">
                         <strong>{entry.customer}</strong>
-                        <small>{entry.phone}</small>
+                        <small>{displayPhone(entry.phone)}</small>
                       </div>
                       <dl className="order-mobile-card__facts">
                         <div>
@@ -813,7 +854,7 @@ export function OrdersPage({
                           </td>
                           <td className="order-customer-cell">
                             <strong>{entry.customer}</strong>
-                            <small>{entry.phone}</small>
+                            <small>{displayPhone(entry.phone)}</small>
                           </td>
                           <td>{entry.branch}</td>
                           <td>{entry.items.length} bộ</td>
@@ -880,7 +921,6 @@ export function OrdersPage({
               <section className="order-detail" aria-label={`Chi tiết đơn ${order.id}`}>
                 <div className="detail-head">
                   <div>
-                    <p className="muted small-note">Phiên bản {order.version}</p>
                     {canConfirmAction &&
                       order.status === 'PENDING_CONFIRMATION' &&
                       !order.pickupExpired && (
@@ -890,8 +930,12 @@ export function OrdersPage({
                       )}
                   </div>
                   <StatusLabel
-                    text={orderStatus[order.status].text}
-                    tone={orderStatus[order.status].tone}
+                    text={
+                      isOverdueRental(order)
+                        ? `Đang thuê · Quá hạn ${overdueDays(orderTimestamp(order.apiPlannedDueAt, order.returnAt))} ngày`
+                        : orderStatus[order.status].text
+                    }
+                    tone={isOverdueRental(order) ? 'warning' : orderStatus[order.status].tone}
                   />
                 </div>
                 <div className="detail-section">
@@ -903,7 +947,7 @@ export function OrdersPage({
                     </div>
                     <div>
                       <dt>Liên hệ</dt>
-                      <dd>{order.phone}</dd>
+                      <dd>{displayPhone(order.phone)}</dd>
                     </div>
                     <div>
                       <dt>Chi nhánh</dt>
@@ -948,7 +992,7 @@ export function OrdersPage({
                   <div className="detail-section unit-selection">
                     <h3>Đổi bộ dự phòng trước khi giao</h3>
                     <p>
-                      Dùng khi barcode đã phân công chưa về hoặc chưa READY. Bộ thay thế phải cùng
+                      Dùng khi bộ đã phân công chưa về hoặc chưa Sẵn sàng. Bộ thay thế phải cùng
                       biến thể, chi nhánh và còn trống trong cả kỳ thuê.
                     </p>
                     {order.items.map((item) => {
@@ -968,7 +1012,7 @@ export function OrdersPage({
                               disabled={!item.apiVariantId || replacementBusy !== ''}
                               onClick={() => void loadReplacementOptions(item)}
                             >
-                              Tìm bộ READY phù hợp
+                              Tìm bộ Sẵn sàng phù hợp
                             </Button>
                           ) : (
                             <div className="feature-filters">
@@ -1008,8 +1052,11 @@ export function OrdersPage({
                   lines={order.money}
                   footer={
                     <p className="money-note">
+                      {order.feeNote ? `${order.feeNote} ` : ''}
                       {realApiMode
-                        ? 'Xem giao dịch ở màn giao/trả.'
+                        ? ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'].includes(order.status)
+                          ? 'Đơn đã đóng; đây là số tiền cuối cùng của đơn.'
+                          : 'Thu và hoàn tiền ở màn Giao đồ hoặc Nhận trả của đơn này.'
                         : 'Số tiền theo dữ liệu demo; thao tác thu/hoàn không ghi lên máy chủ.'}
                     </p>
                   }
@@ -1136,7 +1183,7 @@ export function OrdersPage({
                                     unavailableUnits.includes(unit.code)
                                       ? 'Vừa hết khả dụng'
                                       : unit.status === 'READY' && unit.availableAtFixturePeriod
-                                        ? 'READY · Còn theo kỳ'
+                                        ? 'Sẵn sàng · còn trống trong kỳ thuê'
                                         : unit.status === 'CLEANING'
                                           ? 'Đang vệ sinh'
                                           : 'Đang sửa chữa'
@@ -1324,6 +1371,10 @@ export function OrdersPage({
                     >
                       Đánh dấu sẵn sàng giao
                     </Button>
+                    <p className="section-help">
+                      Sau khi đánh dấu, khách thấy đơn ở trạng thái sẵn sàng nhận trong mục Đơn của
+                      tôi.
+                    </p>
                     {!preparationComplete && (
                       <p role="status">Hoàn tất hai mục kiểm cho mỗi barcode để tiếp tục.</p>
                     )}
@@ -1392,13 +1443,10 @@ export function OrdersPage({
                         được thay sau khi kiểm tra lịch và báo giá lại.
                       </p>
                       {realApiMode ? (
-                        <Feedback
-                          tone="neutral"
-                          title="Chưa thể đổi biến thể an toàn trên màn hình này"
-                        >
-                          Cần xác nhận bộ READY thay thế và phần chênh lệch giá, cọc trước khi lưu.
-                          Màn hình hiện chưa hiển thị đủ hai thông tin đó; đơn và bộ đang giữ không
-                          thay đổi.
+                        <Feedback tone="neutral" title="Chưa hỗ trợ đổi size cho đơn đã gán bộ">
+                          Để đổi size, hủy đơn này (không mất phí nếu chưa thu tiền) rồi tạo đơn mới
+                          với size khách muốn, hoặc liên hệ quản lý chi nhánh. Đơn và bộ đang giữ
+                          không thay đổi.
                         </Feedback>
                       ) : (
                         <>
@@ -1428,11 +1476,19 @@ export function OrdersPage({
                 <div className="detail-section history">
                   <h3>Lịch sử và ghi chú</h3>
                   <p>{order.note}</p>
-                  <ol>
-                    {order.history.map((entry) => (
-                      <li key={entry}>{entry}</li>
-                    ))}
-                  </ol>
+                  <OrderHistory orderCode={order.id} fallback={order.history}>
+                    {(items) =>
+                      items.length ? (
+                        <ol>
+                          {items.map((entry, index) => (
+                            <li key={`${index}-${entry}`}>{entry}</li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="muted">Chưa có hoạt động nào.</p>
+                      )
+                    }
+                  </OrderHistory>
                 </div>
               </section>
             </DetailDialog>
@@ -1454,8 +1510,8 @@ export function OrdersPage({
             {order.pickup}.
           </p>
           <p>
-            Giá thuê và cọc giữ theo snapshot của đơn. Xung đột phiên bản hoặc lịch sẽ được hiển thị
-            ngay tại workspace.
+            Giá thuê và tiền cọc giữ nguyên như lúc khách đặt. Nếu bộ vừa bị đơn khác giữ, hệ thống
+            sẽ báo ngay để bạn chọn bộ khác.
           </p>
         </ConfirmDialog>
       )}

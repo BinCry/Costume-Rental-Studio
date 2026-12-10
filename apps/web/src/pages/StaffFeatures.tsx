@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Navigate } from '../App';
 import { Button, Feedback, Field, SelectField, StatusLabel } from '../components/ui';
-import { defaultRentalDate, money } from '../components/support';
+import { counterRentalPeriod, money } from '../components/support';
 import {
   BarcodeLookup,
   BranchSelector,
@@ -23,6 +23,8 @@ import { apiEnabled, hasAccessToken } from '../api/client';
 import { isValidPhone, samePhone } from '../utils/phone';
 import { rentalPeriodIssues } from '../utils/rental-period';
 import { matchesCustomerSearch } from '../utils/customer-search';
+import { displayPhone } from '../utils/phone';
+import { colorLabel } from '../components/statusLabels';
 
 interface CounterVariantOption {
   value: string;
@@ -198,7 +200,7 @@ function counterVariantOptions(item?: CatalogItem): CounterVariantOption[] {
   if (item.apiVariants?.length) {
     return item.apiVariants.map((variant) => ({
       value: variant.id,
-      label: `${variant.size} / ${variant.color}`,
+      label: `${variant.size} / ${colorLabel(variant.color)}`,
       apiId: variant.id,
     }));
   }
@@ -257,7 +259,10 @@ export function CounterRentalPage({
     retry: retryCatalog,
   } = useFixtureResource(scenario, loadCatalog, realApiMode ? 'api' : 'fixture');
   const catalog = useMemo(
-    () => catalogData ?? (realApiMode ? [] : fixtureCatalog),
+    () =>
+      [...(catalogData ?? (realApiMode ? [] : fixtureCatalog))].sort((left, right) =>
+        left.name.localeCompare(right.name, 'vi'),
+      ),
     [catalogData, realApiMode],
   );
   const [customerCode, setCustomerCode] = useState('KH-001');
@@ -269,13 +274,13 @@ export function CounterRentalPage({
   const [customerNotice, setCustomerNotice] = useState('');
   const [resolvedCustomer, setResolvedCustomer] = useState<Customer | null>(null);
   const [rentalLines, setRentalLines] = useState<CounterRentalLine[]>([
-    { id: 1, costumeId: 'ao-dai-lina', variant: '' },
+    { id: 1, costumeId: realApiMode ? '' : 'ao-dai-lina', variant: '' },
   ]);
   const [pickup, setPickup] = useState(() =>
-    realApiMode ? defaultRentalDate(1) : fixturePeriod.pickup,
+    realApiMode ? counterRentalPeriod().pickup : fixturePeriod.pickup,
   );
   const [due, setDue] = useState(() =>
-    realApiMode ? defaultRentalDate(3) : fixturePeriod.returnAt,
+    realApiMode ? counterRentalPeriod().returnAt : fixturePeriod.returnAt,
   );
   const [quote, setQuote] = useState<QuoteSnapshot>();
   const [quoteClock, setQuoteClock] = useState(Date.now);
@@ -306,7 +311,9 @@ export function CounterRentalPage({
   const selectedLines = rentalLines.map((line) => {
     const selectedCostume = catalog.some((entry) => entry.id === line.costumeId)
       ? line.costumeId
-      : (catalog[0]?.id ?? '');
+      : realApiMode
+        ? ''
+        : (catalog[0]?.id ?? '');
     const item = catalog.find((entry) => entry.id === selectedCostume);
     const variantOptions = counterVariantOptions(item);
     const selectedVariantOption =
@@ -351,6 +358,53 @@ export function CounterRentalPage({
     return () => window.clearTimeout(timeout);
   }, [expiresAt, realApiMode]);
   const { pickupIssue, returnIssue } = rentalPeriodIssues(pickup, due);
+  const stockVariantIds = [
+    ...new Set(
+      selectedLines.flatMap((line) =>
+        line.variantOptions.flatMap((option) => (option.apiId ? [option.apiId] : [])),
+      ),
+    ),
+  ].sort();
+  const stockKey =
+    realApiMode && pickup && due && !pickupIssue && !returnIssue && stockVariantIds.length
+      ? JSON.stringify([selectedBranch, pickup, due, stockVariantIds])
+      : '';
+  const [stock, setStock] = useState<{ key: string; counts: Record<string, number | undefined> }>();
+  useEffect(() => {
+    if (!stockKey) return;
+    let active = true;
+    const [branchName, from, until, ids] = JSON.parse(stockKey) as [
+      string,
+      string,
+      string,
+      string[],
+    ];
+    void Promise.all(
+      ids.map((id) =>
+        fixtureAdapter
+          .rentalAvailability(id, branchName, from, until)
+          .then(
+            (units) =>
+              [
+                id,
+                units.filter((unit) => unit.status === 'READY' && unit.available).length,
+              ] as const,
+          )
+          .catch(() => [id, undefined] as const),
+      ),
+    ).then((entries) => {
+      if (active) setStock({ key: stockKey, counts: Object.fromEntries(entries) });
+    });
+    return () => {
+      active = false;
+    };
+  }, [stockKey]);
+  const stockLabel = (variantId?: string) => {
+    if (!variantId || !stockKey || stock?.key !== stockKey) return '';
+    const count = stock.counts[variantId];
+    if (count === undefined) return '';
+    return count > 0 ? ` · còn ${count} bộ` : ' · hết bộ trong kỳ này';
+  };
   const validatePeriod = () => {
     const dates = rentalPeriodIssues(pickup, due);
     return (
@@ -378,7 +432,7 @@ export function CounterRentalPage({
       ...current,
       {
         id: ++rentalLineSequenceRef.current,
-        costumeId: firstItem?.id ?? '',
+        costumeId: realApiMode ? '' : (firstItem?.id ?? ''),
         variant: '',
       },
     ]);
@@ -599,7 +653,7 @@ export function CounterRentalPage({
       eligibleUnits[index]?.find((candidate) => candidate.barcode === selectedUnits[index]),
     );
     if (confirmNow && (!canConfirm || !canConfirmAllLines)) {
-      setIssue('Chọn một barcode READY còn khả dụng cho từng bộ trước khi xác nhận.');
+      setIssue('Chọn một bộ Sẵn sàng còn trống cho từng dòng trước khi xác nhận.');
       return;
     }
     submittingRef.current = true;
@@ -785,7 +839,11 @@ export function CounterRentalPage({
                                 })
                               }
                             >
-                              {!catalog.length && <option value="">Chưa có mẫu trang phục</option>}
+                              {!catalog.length ? (
+                                <option value="">Chưa có mẫu trang phục</option>
+                              ) : (
+                                realApiMode && <option value="">Chọn mẫu</option>
+                              )}
                               {catalog.map((entry) => (
                                 <option value={entry.id} key={entry.id}>
                                   {entry.name}
@@ -804,6 +862,7 @@ export function CounterRentalPage({
                               {line.variantOptions.map((option) => (
                                 <option key={option.value} value={option.value}>
                                   {option.label}
+                                  {stockLabel(option.apiId)}
                                 </option>
                               ))}
                             </SelectField>
@@ -920,7 +979,7 @@ export function CounterRentalPage({
                         </ul>
                       ) : null}
                       <p className="field-hint">
-                        Hết hạn: {quote.expiresAt} · {quote.policy} · Chưa thu tiền.
+                        Báo giá giữ đến {quote.expiresAt} · {quote.policy} · Chưa thu tiền.
                       </p>
                       {quoteExpired && (
                         <Feedback
@@ -998,7 +1057,7 @@ export function CounterRentalPage({
                       {quote.available !== false && canConfirm && missingReadyLine >= 0 && (
                         <Feedback
                           tone="warning"
-                          title={`Chưa có barcode READY cho bộ ${missingReadyLine + 1}`}
+                          title={`Chưa có bộ Sẵn sàng cho dòng ${missingReadyLine + 1}`}
                         >
                           Có thể tạo yêu cầu chờ để xử lý tiếp; hiện chưa thể xác nhận và giữ bộ.
                         </Feedback>
@@ -1034,7 +1093,7 @@ export function CounterRentalPage({
                     <div className="counter-actions">
                       {quote && (
                         <div className="counter-quote-sticky-total">
-                          <span>Tiền thuê và cọc</span>
+                          <span>Tiền thuê và cọc</span>{' '}
                           <strong>{money(quote.amountDueAtPickup)}</strong>
                         </div>
                       )}
@@ -1254,7 +1313,7 @@ export function ActiveRentalsPage({
                         },
                         {
                           label: 'Người đang giữ',
-                          value: `${selected.customer} · ${selected.phone}`,
+                          value: `${selected.customer} · ${displayPhone(selected.phone)}`,
                         },
                         { label: 'Đơn', value: selected.orderId },
                         { label: 'Đã giao', value: selected.pickedUp },

@@ -40,7 +40,7 @@ const authErrorMessage = (error: unknown) => {
     OTP_COOLDOWN: 'Bạn vừa yêu cầu mã. Vui lòng đợi trước khi gửi mã mới.',
     INVALID_OTP: 'Mã không đúng hoặc đã hết hạn. Hãy kiểm tra email và thử lại.',
     OTP_DELIVERY_UNAVAILABLE:
-      'Studio chưa gửi được email xác thực. Bạn có thể thử đăng ký bằng Google hoặc liên hệ studio.',
+      'Studio chưa gửi được email chứa mã. Thử lại sau ít phút. Nếu tài khoản của bạn dùng Google, hãy bấm nút Google; nếu không, nhắn studio để được hỗ trợ.',
     AUTH_NOT_CONFIGURED: 'Dịch vụ xác thực chưa được cấu hình. Vui lòng liên hệ studio.',
     ACCOUNT_NOT_ELIGIBLE: 'Email này đã có tài khoản. Hãy đăng nhập hoặc khôi phục mật khẩu.',
     ACCOUNT_CONFLICT:
@@ -524,6 +524,12 @@ export function AuthPage({
             {restrictedPortal && <p className="eyebrow">{portalLabel}</p>}
             <h1 id="auth-title">{pageTitle}</h1>
             {mode === 'login' && restrictedPortal && <p>Dùng tài khoản do studio cấp.</p>}
+            {!restrictedPortal && requestedNextPath === '/dat-thue' && (
+              <p>
+                Đăng nhập để gửi yêu cầu thuê. Lựa chọn trang phục và lịch thuê của bạn được giữ
+                nguyên.
+              </p>
+            )}
             {recoveryMode && <p>Nhập email để nhận mã đặt lại mật khẩu.</p>}
           </div>
 

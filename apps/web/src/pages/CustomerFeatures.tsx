@@ -11,7 +11,7 @@ import {
   SelectField,
   StatusLabel,
 } from '../components/ui';
-import { defaultRentalDate, money, orderStatus } from '../components/support';
+import { defaultRentalDate, groupCostumeNames, money, orderStatus } from '../components/support';
 import {
   BranchSelector,
   DateTimeField,
@@ -53,6 +53,9 @@ import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/dat
 import { CustomerOrderReviews, ProductReviews } from './ReviewFeatures';
 import { AdvanceDepositPanel } from './AdvanceDepositPanel';
 import { OrderCancelDialog } from './OrderCancelDialog';
+import { displayPhone } from '../utils/phone';
+import { colorLabel } from '../components/statusLabels';
+import { OrderHistory } from '../components/OrderHistory';
 
 const loadCostumeDetails =
   (id: string) =>
@@ -393,7 +396,7 @@ export function CostumeDetailPage({
                         }}
                         aria-pressed={variant.code === value.code}
                       >
-                        {value.size} · {value.color}
+                        {value.size} · {colorLabel(value.color)}
                       </button>
                     ))}
                   </div>
@@ -534,7 +537,21 @@ export function CostumeDetailPage({
   );
 }
 
-function customerOrderNextStep(order: CustomerOrder) {
+function customerOrderBadge(order: CustomerOrder) {
+  if (order.status === 'PENDING_DEPOSIT') return 'Cần đặt cọc';
+  if (order.status === 'COMPLETED') return 'Có thể đánh giá';
+  return undefined;
+}
+
+function customerOrderNextStep(order: CustomerOrder, now = Date.now()) {
+  const missedPickup =
+    !!order.pickupAt &&
+    ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) &&
+    new Date(order.pickupAt).getTime() < now;
+  if (missedPickup)
+    return order.status === 'PENDING_CONFIRMATION'
+      ? `Đã qua giờ nhận ${order.pickup} mà Studio chưa xác nhận. Nhắn Studio để dời lịch hoặc hủy yêu cầu.`
+      : `Bạn đã lỡ giờ nhận ${order.pickup}. Nhắn Studio để giữ đơn hoặc hủy đơn.`;
   switch (order.status) {
     case 'DRAFT':
       return 'Hoàn tất yêu cầu thuê để Studio kiểm tra lịch.';
@@ -542,9 +559,13 @@ function customerOrderNextStep(order: CustomerOrder) {
       return 'Chờ Studio xác nhận; chưa cần thanh toán.';
     case 'CONFIRMED':
     case 'PREPARING':
-      return 'Kiểm tra số dư và lịch nhận đồ.';
+      return order.status === 'CONFIRMED' &&
+        order.depositStatus !== 'Đã thu đủ' &&
+        order.advanceDepositVnd
+        ? `Đặt cọc ${money(order.advanceDepositVnd)} để giữ đồ, rồi đến nhận lúc ${order.pickup}.`
+        : `Studio đang chuẩn bị đồ. Đến nhận lúc ${order.pickup}, mang theo mã đơn.`;
     case 'READY_FOR_PICKUP':
-      return 'Đến chi nhánh đúng giờ và mang theo mã đơn.';
+      return `Đồ đã sẵn sàng. Đến chi nhánh lúc ${order.pickup} và mang theo mã đơn.`;
     case 'ACTIVE':
       return 'Trả đồ trước hạn ghi trên đơn.';
     case 'RETURN_INSPECTION':
@@ -552,7 +573,7 @@ function customerOrderNextStep(order: CustomerOrder) {
     case 'COMPLETED':
     case 'CANCELLED':
       if (order.refundStatus === 'Đang xử lý') return 'Theo dõi khoản hoàn tiền.';
-      if (order.refundStatus === 'Cần kiểm tra') return 'Liên hệ Studio để đối chiếu khoản hoàn.';
+      if (order.refundStatus === 'Cần kiểm tra') return 'Nhắn Studio để hỏi về khoản hoàn.';
       return undefined;
     case 'REJECTED':
       if (order.refundStatus === 'Đang xử lý') return 'Xem lý do và theo dõi khoản hoàn tiền.';
@@ -560,7 +581,7 @@ function customerOrderNextStep(order: CustomerOrder) {
         return 'Xem lý do và liên hệ Studio về khoản hoàn.';
       return 'Xem lý do bên dưới và chọn mẫu khác nếu cần.';
     case 'NO_SHOW':
-      return 'Liên hệ Studio nếu cần đối chiếu phí.';
+      return 'Đơn đã đóng vì không đến nhận. Nhắn Studio nếu bạn có thắc mắc về phí.';
   }
 }
 
@@ -583,6 +604,7 @@ export function MyRentalsPage({
   const [dialog, setDialog] = useState(false);
   const [reason, setReason] = useState('');
   const [issue, setIssue] = useState('');
+  const [cancelNotice, setCancelNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<CustomerOrder>();
   const [endReason, setEndReason] = useState<{ orderId: string; text?: string; error?: boolean }>();
@@ -639,9 +661,15 @@ export function MyRentalsPage({
             ? local
             : ownOrders.find((order) => order.id === id)
           : undefined;
+        const nextStepText = selected ? customerOrderNextStep(selected) : undefined;
         const nextStep =
-          selected && !(realApiMode && selected.status === 'PENDING_CONFIRMATION')
-            ? customerOrderNextStep(selected)
+          selected &&
+          !(
+            realApiMode &&
+            selected.status === 'PENDING_CONFIRMATION' &&
+            nextStepText === 'Chờ Studio xác nhận; chưa cần thanh toán.'
+          )
+            ? nextStepText
             : undefined;
         const advanceReceived =
           checkoutState === 'return' &&
@@ -664,6 +692,8 @@ export function MyRentalsPage({
             setLocal(await studioAdapter.cancelCustomerOrder(selected.id, reason, scenario));
             setEndReason({ orderId: selected.id, text: reason.trim() });
             setDialog(false);
+            setCancelNotice(`Đã hủy đơn ${selected.id}.`);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
             retry();
           } catch (e) {
             setIssue(e instanceof Error ? e.message : 'Không thể hủy đơn.');
@@ -683,7 +713,16 @@ export function MyRentalsPage({
         return (
           <div className="page">
             <PageHeading
-              title={selected ? selected.id : 'Đơn của tôi'}
+              title={
+                selected
+                  ? groupCostumeNames(
+                      selected.items?.length
+                        ? selected.items.map((item) => item.costume)
+                        : [selected.costume],
+                    )
+                  : 'Đơn của tôi'
+              }
+              description={selected ? `Mã đơn ${selected.id}` : undefined}
               action={
                 selected ? (
                   <Button variant="secondary" onClick={() => go('myRentals')}>
@@ -692,6 +731,14 @@ export function MyRentalsPage({
                 ) : undefined
               }
             />
+            {cancelNotice && selected && (
+              <div role="status">
+                <Feedback tone="success" title={cancelNotice}>
+                  Studio đã nhận yêu cầu hủy. Nếu bạn đã thanh toán, khoản hoàn sẽ hiện ở mục Hoàn
+                  tiền bên dưới.
+                </Feedback>
+              </div>
+            )}
             {selected ? (
               <>
                 <div className="feature-two-column">
@@ -739,16 +786,28 @@ export function MyRentalsPage({
                           }
                         />
                         <StatusLabel text={`Cọc: ${selected.depositStatus}`} tone="info" />
-                        <StatusLabel text={`Trả: ${selected.returnStatus}`} tone="neutral" />
+                        {selected.returnStatus && (
+                          <StatusLabel
+                            text={`Tình trạng đồ: ${selected.returnStatus}`}
+                            tone="neutral"
+                          />
+                        )}
                       </div>
                       <KeyFacts
                         rows={[
                           {
                             label: 'Trang phục',
-                            value:
-                              selected.items
-                                ?.map((item) => `${item.costume} · ${item.variant}`)
-                                .join(' / ') ?? `${selected.costume} · ${selected.variant}`,
+                            value: selected.items?.length ? (
+                              <span className="item-lines">
+                                {selected.items.map((item, index) => (
+                                  <span key={`${index}-${item.variantId ?? item.variant}`}>
+                                    {item.costume} · {item.variant}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              `${selected.costume} · ${selected.variant}`
+                            ),
                           },
                           { label: 'Chi nhánh nhận và trả', value: selected.branch },
                           { label: 'Nhận', value: selected.pickup },
@@ -792,7 +851,9 @@ export function MyRentalsPage({
                     </Panel>
                     <details className="customer-order-history">
                       <summary>Lịch sử đơn</summary>
-                      <Timeline items={selected.history} />
+                      <OrderHistory orderCode={selected.id} fallback={selected.history}>
+                        {(items) => <Timeline items={items} />}
+                      </OrderHistory>
                     </details>
                   </div>
                   <div>
@@ -801,8 +862,20 @@ export function MyRentalsPage({
                       deposit={selected.deposit}
                       extra={selected.extra}
                       extraLabel={selected.status === 'CANCELLED' ? 'Phí hủy' : undefined}
+                      extraStatus={
+                        selected.status === 'CANCELLED' ? undefined : selected.extraStatus
+                      }
+                      extraNote={selected.extraNote}
+                      note={
+                        ['CANCELLED', 'REJECTED', 'NO_SHOW'].includes(selected.status)
+                          ? selected.rentalStatus === 'Chưa thu' &&
+                            selected.depositStatus === 'Chưa thu'
+                            ? 'Đơn đã đóng và bạn chưa thanh toán khoản nào, nên không phải trả các số tiền trên.'
+                            : 'Đơn đã đóng. Các số trên là giá của đơn; số đã thu và đã hoàn xem ở mục Hoàn tiền.'
+                          : undefined
+                      }
                     />
-                    {selected.refundStatus !== 'Chưa phát sinh' &&
+                    {selected.refundStatus !== 'Chưa có' &&
                       selected.refundStatus !== 'Chưa có dữ liệu' && (
                         <Panel title="Hoàn tiền">
                           <KeyFacts
@@ -842,7 +915,13 @@ export function MyRentalsPage({
                     }}
                   >
                     <option>Tất cả</option>
-                    {Array.from(new Set(ownOrders.map((order) => order.status))).map((status) => (
+                    {Array.from(
+                      new Set(
+                        ownOrders
+                          .map((order) => order.status)
+                          .filter((status) => status !== 'DRAFT'),
+                      ),
+                    ).map((status) => (
                       <option key={status} value={status}>
                         {orderStatus[status].text}
                       </option>
@@ -877,8 +956,13 @@ export function MyRentalsPage({
                               </td>
                               <td>
                                 {order.items?.length
-                                  ? order.items.map((item) => item.costume).join(', ')
+                                  ? groupCostumeNames(order.items.map((item) => item.costume))
                                   : order.costume}
+                                {customerOrderBadge(order) && (
+                                  <span className="order-action-badge">
+                                    {customerOrderBadge(order)}
+                                  </span>
+                                )}
                               </td>
                               <td>{order.pickup}</td>
                               <td>{order.due}</td>
@@ -905,8 +989,13 @@ export function MyRentalsPage({
                           </span>
                           <span>
                             {order.items?.length
-                              ? order.items.map((item) => item.costume).join(', ')
+                              ? groupCostumeNames(order.items.map((item) => item.costume))
                               : order.costume}
+                            {customerOrderBadge(order) && (
+                              <span className="order-action-badge">
+                                {customerOrderBadge(order)}
+                              </span>
+                            )}
                           </span>
                           <small>
                             Nhận {order.pickup} · Trả {order.due}
@@ -968,10 +1057,15 @@ export function MyRentalsPage({
               <OrderCancelDialog
                 key={selected.id}
                 orderCode={selected.id}
+                title={
+                  selected.status === 'PENDING_CONFIRMATION' ? 'Hủy yêu cầu thuê' : 'Hủy đơn thuê'
+                }
                 onClose={() => setDialog(false)}
                 onCancelled={(cancelReason) => {
                   setEndReason({ orderId: selected.id, text: cancelReason });
                   setDialog(false);
+                  setCancelNotice(`Đã hủy đơn ${selected.id}.`);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                   retry();
                 }}
               />
@@ -990,10 +1084,10 @@ export function MyRentalsPage({
               >
                 <p>
                   Yêu cầu {selected.id} sẽ kết thúc ngay khi hủy. Nếu đã trả tiền tại chi nhánh, hãy
-                  liên hệ Studio để đối chiếu.
+                  nhắn Studio để được hoàn.
                 </p>
                 <Field
-                  label="Lý do hủy"
+                  label="Lý do hủy (bắt buộc)"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   error={issue && !reason.trim() ? issue : undefined}
@@ -1081,7 +1175,9 @@ function CustomerPaymentPanel({
       .catch((caught: unknown) => {
         if (active)
           setLoadError(
-            caught instanceof Error ? caught.message : 'Chưa tải được số dư. Hãy thử tải lại.',
+            caught instanceof Error
+              ? caught.message
+              : 'Chưa tải được trạng thái thanh toán. Hãy thử lại.',
           );
       })
       .finally(() => active && setLoading(false));
@@ -1201,12 +1297,12 @@ function CustomerPaymentPanel({
         </Feedback>
       ) : loading && !settlement ? (
         <p className="muted" role="status">
-          Đang tải số dư thanh toán…
+          Đang tải trạng thái thanh toán…
         </p>
       ) : loadError && !settlement ? (
         <Feedback
           tone="danger"
-          title="Chưa tải được số dư thanh toán"
+          title="Chưa tải được trạng thái thanh toán"
           action={
             <Button variant="secondary" onClick={retryPaymentState}>
               Thử lại
@@ -1235,6 +1331,19 @@ function CustomerPaymentPanel({
               toán để tránh thu sai; nếu tải lại vẫn còn, vui lòng liên hệ Studio.
             </Feedback>
           )}
+          {checkoutError && (
+            <Feedback
+              tone="danger"
+              title="Chưa tạo được phiên thanh toán"
+              action={
+                <Button variant="secondary" onClick={retryPaymentState}>
+                  Cập nhật trạng thái
+                </Button>
+              }
+            >
+              {checkoutError} Bấm “Cập nhật trạng thái” trước khi thử lại để tránh trả hai lần.
+            </Feedback>
+          )}
           {rows.map((row) => {
             const activeCheckout = checkout?.purpose === row.purpose ? checkout : undefined;
             const pending =
@@ -1247,7 +1356,7 @@ function CustomerPaymentPanel({
             const paymentStatus = pending
               ? 'Đang chờ xác nhận'
               : row.due <= 0
-                ? 'Chưa phát sinh'
+                ? 'Chưa có'
                 : row.remaining <= 0
                   ? 'Đã thanh toán đủ'
                   : row.paid > 0
@@ -1325,11 +1434,6 @@ function CustomerPaymentPanel({
               }
             >
               {loadError} Trạng thái đang hiển thị có thể chưa phải dữ liệu mới nhất.
-            </Feedback>
-          )}
-          {checkoutError && (
-            <Feedback tone="danger" title="Chưa tạo được phiên thanh toán">
-              {checkoutError} Tải lại số dư trước khi thử lại để tránh tạo khoản trùng.
             </Feedback>
           )}
           {rows.some((row) => {
@@ -1430,7 +1534,7 @@ export function AccountPage({
       .then((profile) => {
         if (!active) return;
         setAccountName(profile.displayName);
-        setAccountPhone(profile.phone ?? '');
+        setAccountPhone(displayPhone(profile.phone));
         setSavedAccountProfile({ name: profile.displayName, phone: profile.phone ?? '' });
         setProfileIssue('');
         setProfileAvailable(true);
@@ -1457,7 +1561,10 @@ export function AccountPage({
       return;
     }
     if (!phoneIsValid) {
-      setProfileFieldIssue({ name: 'phone', message: 'Số điện thoại chưa đúng định dạng.' });
+      setProfileFieldIssue({
+        name: 'phone',
+        message: 'Số điện thoại chưa đúng. Nhập 10 số, ví dụ 0912 345 678.',
+      });
       return;
     }
     setProfileSaving(true);
@@ -1467,7 +1574,7 @@ export function AccountPage({
         phone: accountPhone.trim() || null,
       });
       setAccountName(updated.displayName);
-      setAccountPhone(updated.phone ?? '');
+      setAccountPhone(displayPhone(updated.phone));
       setSavedAccountProfile({ name: updated.displayName, phone: updated.phone ?? '' });
       setAccountEditing(false);
       setProfileNotice('Đã lưu thông tin liên hệ.');
@@ -1509,18 +1616,23 @@ export function AccountPage({
                           {
                             label: 'Điện thoại',
                             value: profileAvailable
-                              ? savedAccountProfile.phone || 'Chưa thêm'
+                              ? displayPhone(savedAccountProfile.phone) || 'Chưa thêm'
                               : profileLoading
                                 ? 'Đang tải'
                                 : 'Chưa tải được',
                           },
                         ]
                       : []),
-                    {
-                      label: 'Vai trò',
-                      value:
-                        apiIdentity.roles.map((role) => role.name).join(', ') || 'Chưa được gán',
-                    },
+                    ...(isApiCustomer
+                      ? []
+                      : [
+                          {
+                            label: 'Vai trò',
+                            value:
+                              apiIdentity.roles.map((role) => role.name).join(', ') ||
+                              'Chưa được gán',
+                          },
+                        ]),
                   ]}
                 />
                 {isApiCustomer && (
@@ -1585,7 +1697,6 @@ export function AccountPage({
                               ? profileFieldIssue.message
                               : undefined
                           }
-                          required
                           disabled={profileSaving}
                         />
                         <Field

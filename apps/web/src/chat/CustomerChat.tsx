@@ -426,7 +426,23 @@ export function CustomerChat({
                   />
                 )}
                 {currentContext?.data?.orderCode && (
-                  <p className="chat-location-note">Đơn {currentContext.data.orderCode}</p>
+                  <p className="chat-order-chip">
+                    <span>
+                      Đang hỏi về đơn <strong>{currentContext.data.orderCode}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Bỏ gắn đơn ${currentContext.data.orderCode}, nhắn chung với chi nhánh`}
+                      onClick={() => {
+                        const branchId = currentContext.data?.branch.id;
+                        if (!branchId) return;
+                        setSelection({ branchId });
+                        setContext(undefined);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </p>
                 )}
                 {locationNotice && (
                   <p className="chat-location-note" role="status">

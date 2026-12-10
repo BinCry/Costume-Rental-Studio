@@ -25,7 +25,7 @@ export function WorkQueueItem({ task, onOpen }: { task: QueueTask; onOpen: () =>
           <b>{task.orderId}</b> · {task.customer} · {task.status}
         </small>
       </span>
-      <StatusLabel text={task.urgency} tone={tone} />
+      {task.urgency !== task.group && <StatusLabel text={task.urgency} tone={tone} />}
       <span className="work-open">
         <Icon name="arrow" size={19} />
       </span>
