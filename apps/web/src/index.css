@@ -11648,7 +11648,11 @@ input[type='file']::file-selector-button:hover {
 
 /* UX-040: chia độ rộng cột hợp lý ở màn 1366 px. */
 .inventory-unit-table td:first-child {
-  max-width: 170px;
+  max-width: 150px;
+}
+.inventory-unit-table td:nth-child(5) {
+  max-width: 180px;
+  white-space: normal;
 }
 .inventory-unit-table td:first-child strong {
   display: block;

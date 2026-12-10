@@ -652,7 +652,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
   const [confirmHide, setConfirmHide] = useState(false);
   const [moderationNotice, setModerationNotice] = useState<{
     text: string;
-    undo?: { id: string; status: 'PUBLISHED' | 'HIDDEN' };
+    undo?: { id: string; status: 'PUBLISHED' | 'HIDDEN'; note: string };
   }>();
   const queryKey = JSON.stringify([page, search, status, rating, revision]);
   const error = errorState?.queryKey === queryKey ? errorState.message : '';
@@ -706,7 +706,11 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
           nextStatus === 'HIDDEN'
             ? `Đã ẩn đánh giá của ${selected.authorName} về ${selected.variant.model.name}. Khách khác không còn thấy đánh giá này.`
             : `Đã hiển thị lại đánh giá của ${selected.authorName} về ${selected.variant.model.name}.`,
-        undo: { id: selected.id, status: selected.status === 'HIDDEN' ? 'HIDDEN' : 'PUBLISHED' },
+        undo: {
+          id: selected.id,
+          status: selected.status === 'HIDDEN' ? 'HIDDEN' : 'PUBLISHED',
+          note: selected.moderationNote ?? '',
+        },
       });
       setSelected(undefined);
       setConfirmHide(false);
@@ -783,7 +787,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                   const undo = moderationNotice.undo;
                   if (!undo) return;
                   setBusy(true);
-                  void moderateRentalReview(undo.id, undo.status, 'Hoàn tác thao tác vừa rồi')
+                  void moderateRentalReview(undo.id, undo.status, undo.note)
                     .then(() => {
                       setModerationNotice({ text: 'Đã hoàn tác.' });
                       setRevision((value) => value + 1);
@@ -977,6 +981,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                     <ImageWithFallback
                       src={photo.mediaUrl ?? ''}
                       alt="Ảnh khách gửi trong đánh giá"
+                      iconOnly
                     />
                   </a>
                 ))}
