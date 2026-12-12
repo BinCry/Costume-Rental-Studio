@@ -15,6 +15,25 @@ export function nextPollStep(step: number, outcome: PollOutcome): number {
   return Math.min(step + 1, slowestStep);
 }
 
+/**
+ * Nhớ dữ liệu lần hỏi trước để biết có gì mới. Khóa (bộ lọc, trang…) là một phần của ảnh chụp,
+ * nên đổi bộ lọc luôn tính là đổi; gọi `reset` khi màn hình vừa xóa dữ liệu đang hiện.
+ */
+export function createPollSnapshot() {
+  let last = '';
+  return {
+    update(key: string, data: unknown) {
+      const next = `${key}\n${JSON.stringify(data)}`;
+      if (next === last) return false;
+      last = next;
+      return true;
+    },
+    reset() {
+      last = '';
+    },
+  };
+}
+
 export function useChatPolling(
   load: ((signal: AbortSignal) => Promise<PollOutcome>) | undefined,
   revision = 0,

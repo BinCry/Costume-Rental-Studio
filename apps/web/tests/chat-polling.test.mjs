@@ -9,3 +9,14 @@ it('steps the poll delay by outcome', async () => {
   expect(nextPollStep(3, 'unchanged')).toBe(3);
   expect(nextPollStep(0, 'failed')).toBe(3);
 });
+
+it('treats a reset or a different query as a change even when the data is identical', async () => {
+  const { createPollSnapshot } = await import('../src/chat/useChatPolling.ts');
+  const snapshot = createPollSnapshot();
+  const empty = { items: [], pagination: { page: 1, totalPages: 1 } };
+  expect(snapshot.update('q1|false|1', empty)).toBe(true);
+  expect(snapshot.update('q1|false|1', empty)).toBe(false);
+  expect(snapshot.update('q1|true|1', empty)).toBe(true);
+  snapshot.reset();
+  expect(snapshot.update('q1|true|1', empty)).toBe(true);
+});
