@@ -3,8 +3,11 @@ import { useEffect } from 'react';
 /** Kết quả một lần hỏi: có gì mới, không đổi, hay lỗi. */
 export type PollOutcome = 'changed' | 'unchanged' | 'failed';
 
-/** Nhịp hỏi (ms): nhanh khi đang nhắn qua lại, giãn dần khi im lặng. */
-export const chatPollSteps = [1000, 2000, 5000, 10000] as const;
+/**
+ * Nhịp hỏi (ms): nhanh khi đang nhắn qua lại, giãn dần khi im lặng. Bậc chậm nhất giữ bằng nhịp
+ * cố định 3 giây trước đây để tin đầu tiên sau lúc im lặng không đến chậm hơn.
+ */
+export const chatPollSteps = [1000, 2000, 3000] as const;
 
 const slowestStep = chatPollSteps.length - 1;
 
