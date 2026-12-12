@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { listChatConversations, type ChatConversation } from '../api/client';
 import { pathFor, type Navigate } from '../app/routes';
 import { PageHeading, Panel } from '../components/studio';
@@ -6,7 +6,7 @@ import { Button, DetailDialog } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { chatDraftKey } from './chatDraft';
 import { ChatThread } from './ChatThread';
-import { useChatPolling } from './useChatPolling';
+import { useChatPolling, type PollOutcome } from './useChatPolling';
 import './chat.css';
 
 export function ChatInbox({
@@ -31,23 +31,30 @@ export function ChatInbox({
   const [issue, setIssue] = useState('');
   const [selected, setSelected] = useState<ChatConversation>();
   const refresh = useCallback(() => setRevision((current) => current + 1), []);
+  const snapshot = useRef('');
   const load = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal): Promise<PollOutcome> => {
       try {
         const data = await listChatConversations({ branchId, waiting, page }, signal);
-        if (signal.aborted) return;
+        if (signal.aborted) return 'unchanged';
         const lastPage = Math.max(1, data.pagination?.totalPages ?? 1);
         if (page > lastPage) {
           setPage(lastPage);
-          return;
+          return 'changed';
         }
-        setResult(data);
         setIssue('');
+        // Chỉ cập nhật khi danh sách đổi, để không vẽ lại mỗi lần hỏi.
+        const next = JSON.stringify(data);
+        if (next === snapshot.current) return 'unchanged';
+        snapshot.current = next;
+        setResult(data);
+        return 'changed';
       } catch {
-        if (!signal.aborted) {
-          setResult(undefined);
-          setIssue('Chưa tải được hộp thư của chi nhánh.');
-        }
+        if (signal.aborted) return 'unchanged';
+        snapshot.current = '';
+        setResult(undefined);
+        setIssue('Chưa tải được hộp thư của chi nhánh.');
+        return 'failed';
       }
     },
     [branchId, waiting, page],
