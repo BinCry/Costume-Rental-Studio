@@ -23,6 +23,8 @@ describe('guest rental estimate', () => {
           quoteValidHours: 24,
           lateGraceMinutes: 60,
           lateFeePercentPerDay: 10,
+          freeCancelBeforeHours: 24,
+          lateCancelFeePercent: 30,
           lateReturnBufferMinutes: 60,
           defaultCleaningBufferMinutes: 120,
         }),
@@ -64,6 +66,7 @@ describe('guest rental estimate', () => {
       available: true,
       promotion: null,
     });
+    expect(result.policy).toMatchObject({ freeCancelBeforeHours: 24, lateCancelFeePercent: 30 });
     expect(result.items[0]).toMatchObject({ variantId, quantity: 2, availableUnits: 2 });
     expect(tx.customer.findUnique).not.toHaveBeenCalled();
     expect(tx.promotion.findUnique).not.toHaveBeenCalled();

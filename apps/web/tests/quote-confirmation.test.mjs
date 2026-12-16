@@ -30,6 +30,8 @@ describe('reconfirming a rental quote before sending', () => {
     ['policy', { policy: 'V2' }],
     ['policy version', { policyVersionId: 'policy-id-2' }],
     ['late fee', { lateFeePercentPerDay: 30 }],
+    ['cancellation fee', { lateCancelFeePercent: 50 }],
+    ['free cancellation window', { freeCancelBeforeHours: 48 }],
     ['per-size price', { lines: [{ ...baseline.lines[0], pricePerDay: 160000 }] }],
   ])('requires review when %s changes', (_label, change) => {
     expect(quoteNeedsConfirmation(baseline, { ...baseline, ...change })).toBe(true);

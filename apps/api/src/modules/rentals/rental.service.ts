@@ -448,6 +448,8 @@ async function calculateQuote(input: PricingInput, promotionInput?: QuoteInput) 
         quoteValidHours: policy.quoteValidHours,
         lateGraceMinutes: policy.lateGraceMinutes,
         lateFeePercentPerDay: Number(policy.lateFeePercentPerDay),
+        freeCancelBeforeHours: policy.freeCancelBeforeHours,
+        lateCancelFeePercent: Number(policy.lateCancelFeePercent),
       },
       period: {
         plannedStartAt: input.plannedStartAt,

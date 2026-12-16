@@ -199,6 +199,8 @@ export interface QuoteSnapshot {
   policyVersionId?: string;
   lateGraceMinutes?: number;
   lateFeePercentPerDay?: number;
+  freeCancelBeforeHours?: number;
+  lateCancelFeePercent?: number;
 }
 
 export class FixtureIssue extends Error {

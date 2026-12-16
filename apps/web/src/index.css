@@ -390,6 +390,9 @@ small {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: clamp(20px, 4vw, 56px);
 }
+.site-footer-main--no-social {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
 .site-footer-brand,
 .site-footer-contact,
 .site-footer-social {
