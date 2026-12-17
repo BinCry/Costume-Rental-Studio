@@ -1349,11 +1349,15 @@ export function OrderDetailShell({
     : knownOrder.branch !== branch
       ? `Đơn ${orderId} thuộc ${knownOrder.branch}. Đổi chi nhánh làm việc để xử lý.`
       : mode === 'handover'
-        ? ['CONFIRMED', 'PREPARING'].includes(knownOrder.status)
-          ? `Đơn ${orderId} đang chuẩn bị, chưa thể giao. Hoàn tất kiểm bộ ở chi tiết đơn.`
-          : knownOrder.status === 'ACTIVE'
-            ? `Đơn ${orderId} đã giao cho khách. Dùng màn Nhận trả khi khách mang đồ về.`
-            : `Đơn ${orderId} đang ở trạng thái ${orderStatus[knownOrder.status].text}, không cần giao.`
+        ? ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(knownOrder.status) &&
+          knownOrder.apiPlannedDueAt &&
+          Date.parse(knownOrder.apiPlannedDueAt) <= operationTime
+          ? `Đơn ${orderId} đã quá hạn trả (${knownOrder.returnAt}) mà khách chưa nhận đồ nên không giao được nữa. Liên hệ khách để đặt lại lịch hoặc hủy đơn ở chi tiết đơn.`
+          : ['CONFIRMED', 'PREPARING'].includes(knownOrder.status)
+            ? `Đơn ${orderId} đang chuẩn bị, chưa thể giao. Hoàn tất kiểm bộ ở chi tiết đơn.`
+            : knownOrder.status === 'ACTIVE'
+              ? `Đơn ${orderId} đã giao cho khách. Dùng màn Nhận trả khi khách mang đồ về.`
+              : `Đơn ${orderId} đang ở trạng thái ${orderStatus[knownOrder.status].text}, không cần giao.`
         : [
               'PENDING_CONFIRMATION',
               'PENDING_DEPOSIT',

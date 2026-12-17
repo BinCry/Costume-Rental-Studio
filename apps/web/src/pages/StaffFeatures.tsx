@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Navigate } from '../App';
 import { Button, Feedback, Field, SelectField, StatusLabel } from '../components/ui';
-import { counterRentalPeriod, money } from '../components/support';
+import { counterRentalPeriod, displayCustomerCode, money } from '../components/support';
 import {
   BarcodeLookup,
   BranchSelector,
@@ -163,8 +163,10 @@ function CounterCustomerPicker({
                   <span className="counter-customer-picker-option-meta">
                     {[
                       customer.phone.trim() ? displayPhone(customer.phone) : customer.email,
-                      customer.code,
-                      customer.preferredBranch,
+                      displayCustomerCode(customer.code),
+                      customer.preferredBranch === 'Chưa chọn chi nhánh'
+                        ? ''
+                        : customer.preferredBranch,
                     ]
                       .filter(Boolean)
                       .join(' · ')}

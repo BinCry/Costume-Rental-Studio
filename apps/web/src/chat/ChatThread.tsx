@@ -24,7 +24,7 @@ import { formatVietnamDateTime } from '../utils/date-format';
 import { emptyChatDraft, readChatStorage, saveChatDraft, type ChatDraft } from './chatDraft';
 import { startsChatTimeGroup } from './chatTime';
 import { ChatCatalogPicker } from './ChatCatalogPicker';
-import { useChatPolling } from './useChatPolling';
+import { useChatPolling, type PollOutcome } from './useChatPolling';
 
 export function ChatThread({
   initialConversation,
@@ -64,6 +64,7 @@ export function ChatThread({
   const logRef = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const newest = useRef(0);
+  const conversationSnapshot = useRef('');
   const lastRead = useRef(0);
   const sendingRef = useRef(false);
   const catalogAttempt = useRef<{ catalogModelId: string; clientMessageId: string } | null>(null);
@@ -84,28 +85,39 @@ export function ChatThread({
   );
 
   const load = useCallback(
-    async (signal: AbortSignal) => {
-      if (!conversationId) return;
+    async (signal: AbortSignal): Promise<PollOutcome> => {
+      if (!conversationId) return 'unchanged';
       try {
         const after = newest.current || undefined;
         const result = await listChatMessages(conversationId, { after }, signal);
-        if (signal.aborted) return;
+        if (signal.aborted) return 'unchanged';
         if (!after) setHasOlder(result.hasMore);
+        let changed = false;
         if (result.messages.length) {
           newest.current = result.messages.at(-1)?.sequence ?? 0;
           setMessages((current) => [...current, ...result.messages]);
+          changed = true;
         }
-        setConversation(result.conversation);
+        // Chỉ cập nhật khi thông tin cuộc trò chuyện đổi, để không vẽ lại mỗi lần hỏi.
+        const snapshot = JSON.stringify(result.conversation);
+        if (snapshot !== conversationSnapshot.current) {
+          conversationSnapshot.current = snapshot;
+          setConversation(result.conversation);
+          changed = true;
+        }
         setLoaded(true);
         setLoadIssue('');
+        return changed ? 'changed' : 'unchanged';
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted) return 'unchanged';
         if (error instanceof ApiClientError && [403, 404].includes(error.status)) {
           newest.current = 0;
+          conversationSnapshot.current = '';
           setMessages([]);
           setConversation(undefined);
         }
         setLoadIssue('Chưa tải được tin nhắn.');
+        return 'failed';
       }
     },
     [conversationId],
