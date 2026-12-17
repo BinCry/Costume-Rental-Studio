@@ -876,7 +876,7 @@ export function CounterRentalPage({
                       disabled={catalogLoading || !catalog.length || !!created || busy}
                       onClick={addRentalLine}
                     >
-                      ＋ Thêm bộ
+                      + Thêm bộ
                     </Button>
                     <div className="feature-filters counter-rental-period">
                       {!realApiMode && (

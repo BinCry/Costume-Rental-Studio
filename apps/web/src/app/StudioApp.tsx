@@ -687,6 +687,11 @@ function StudioAppContent({
       'rentals.manage.branch',
       'rentals.manage.all',
     ].some((permission) => effectivePermissions.includes(permission));
+  const canConfirmOrders =
+    !apiIdentity ||
+    ['rentals.manage.branch', 'rentals.manage.all'].some((permission) =>
+      effectivePermissions.includes(permission),
+    );
   const canApproveRefund =
     canPrepareSettlement ||
     ['refunds.approve.branch', 'refunds.approve.all'].some((permission) =>
@@ -1521,7 +1526,12 @@ function StudioAppContent({
               />
             )}
             {route.screen === 'dashboard' && (
-              <DashboardPage scenario={scenario} go={go} initialBranch={activeBranch} />
+              <DashboardPage
+                scenario={scenario}
+                go={go}
+                initialBranch={activeBranch}
+                canConfirm={canConfirmOrders}
+              />
             )}
             {(route.screen === 'orders' ||
               route.screen === 'adminOrders' ||
