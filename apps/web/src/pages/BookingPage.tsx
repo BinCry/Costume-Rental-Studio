@@ -41,6 +41,7 @@ import { quoteNeedsConfirmation } from './quoteConfirmation';
 import { bookingDraftStorageKey, readResumedBooking, type ResumedBooking } from './bookingResume';
 import { displayPhone } from '../utils/phone';
 import { colorLabel } from '../components/statusLabels';
+import { cancellationPolicyText } from './rentalPolicyText';
 
 const steps = ['Chọn bộ, lịch & báo giá', 'Liên hệ & gửi'];
 type BookingLine = NonNullable<BookingDraft['items']>[number];
@@ -1569,10 +1570,7 @@ export function BookingPage({
                   )}
                   <PolicyDetails title="Chính sách trả trễ, cọc và hủy đơn">
                     <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
-                    <p className="inline-note">
-                      Thông tin về phí hủy chưa có trong báo giá. Hãy liên hệ studio để xác nhận
-                      trước khi gửi yêu cầu.
-                    </p>
+                    <p className="inline-note">{cancellationPolicyText(quote, apiMode)}</p>
                   </PolicyDetails>
                   {apiMode && advanceDeposit === undefined && (
                     <Feedback tone="info" title="Chưa cần thanh toán">

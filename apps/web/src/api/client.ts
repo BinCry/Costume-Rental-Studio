@@ -95,6 +95,8 @@ interface ApiQuote {
     quoteValidHours?: number;
     lateGraceMinutes?: number;
     lateFeePercentPerDay?: number | string;
+    freeCancelBeforeHours?: number;
+    lateCancelFeePercent?: number | string;
   };
   period: { billableDays: number; plannedStartAt: string; plannedDueAt: string };
   items: {
@@ -1987,6 +1989,11 @@ export async function getQuote(
     policyVersionId: response.policy.id,
     lateGraceMinutes: response.policy.lateGraceMinutes ?? 0,
     lateFeePercentPerDay: Number(response.policy.lateFeePercentPerDay ?? 0),
+    freeCancelBeforeHours: response.policy.freeCancelBeforeHours,
+    lateCancelFeePercent:
+      response.policy.lateCancelFeePercent == null
+        ? undefined
+        : Number(response.policy.lateCancelFeePercent),
   };
 }
 export async function createOrder(

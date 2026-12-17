@@ -13,25 +13,21 @@ interface SiteFooterProps {
 
 type SocialNetwork = 'Facebook' | 'Instagram' | 'TikTok' | 'Zalo';
 
-const socialNetworks: { name: SocialNetwork; url: string; configuredUrl?: string }[] = [
+const socialNetworks: { name: SocialNetwork; configuredUrl?: string }[] = [
   {
     name: 'Facebook',
-    url: 'https://www.facebook.com/yody.vn',
     configuredUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL as string | undefined,
   },
   {
     name: 'Instagram',
-    url: 'https://www.instagram.com/yody.official/',
     configuredUrl: import.meta.env.VITE_SOCIAL_INSTAGRAM_URL as string | undefined,
   },
   {
     name: 'TikTok',
-    url: 'https://www.tiktok.com/@yodyofficial.studio',
     configuredUrl: import.meta.env.VITE_SOCIAL_TIKTOK_URL as string | undefined,
   },
   {
     name: 'Zalo',
-    url: 'https://zalo.me/330373955557900892',
     configuredUrl: import.meta.env.VITE_SOCIAL_ZALO_URL as string | undefined,
   },
 ];
@@ -102,6 +98,10 @@ function SocialIcon({ network }: { network: SocialNetwork }) {
 }
 
 export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps) {
+  const socialLinks = socialNetworks.flatMap(({ name, configuredUrl }) => {
+    const url = safeSocialUrl(name, configuredUrl);
+    return url ? [{ name, url }] : [];
+  });
   if (compact) {
     return (
       <footer className="site-footer site-footer-compact">
@@ -113,7 +113,7 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
 
   return (
     <footer className="site-footer site-footer-public" aria-label="Thông tin Studio">
-      <div className="site-footer-main">
+      <div className={`site-footer-main${socialLinks.length ? '' : 'site-footer-main--no-social'}`}>
         <div className="site-footer-brand">
           <a className="site-footer-logo" href="/" aria-label="Studio Trang Phục, về trang chủ">
             <BrandLogoMark className="site-footer-logo-mark" />
@@ -146,26 +146,28 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
           )}
         </section>
 
-        <section className="site-footer-social" aria-labelledby="site-footer-social-title">
-          <h2 id="site-footer-social-title">Kết nối với Studio</h2>
-          <ul>
-            {socialNetworks.map(({ name, url, configuredUrl }) => (
-              <li key={name}>
-                <a
-                  className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
-                  href={safeSocialUrl(name, configuredUrl) ?? url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <span className="site-footer-social-icon" aria-hidden="true">
-                    <SocialIcon network={name} />
-                  </span>
-                  {name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
+        {socialLinks.length > 0 && (
+          <section className="site-footer-social" aria-labelledby="site-footer-social-title">
+            <h2 id="site-footer-social-title">Kết nối với Studio</h2>
+            <ul>
+              {socialLinks.map(({ name, url }) => (
+                <li key={name}>
+                  <a
+                    className={`site-footer-social-link site-footer-social-link-${name.toLowerCase()}`}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span className="site-footer-social-icon" aria-hidden="true">
+                      <SocialIcon network={name} />
+                    </span>
+                    {name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <div className="site-footer-bottom">
         <span>© {new Date().getFullYear()} Studio Trang Phục</span>

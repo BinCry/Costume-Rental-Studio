@@ -23,6 +23,8 @@ export function quoteNeedsConfirmation(previous: QuoteSnapshot, current: QuoteSn
     previous.policyVersionId !== current.policyVersionId ||
     previous.lateGraceMinutes !== current.lateGraceMinutes ||
     previous.lateFeePercentPerDay !== current.lateFeePercentPerDay ||
+    previous.freeCancelBeforeHours !== current.freeCancelBeforeHours ||
+    previous.lateCancelFeePercent !== current.lateCancelFeePercent ||
     previous.promotionCode !== current.promotionCode ||
     JSON.stringify(pricingLines(previous)) !== JSON.stringify(pricingLines(current))
   );

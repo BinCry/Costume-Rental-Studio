@@ -606,7 +606,7 @@ export function InventoryPage({
                     </Button>
                     {realApiMode && (
                       <Button onClick={() => setShowCreateUnit((value) => !value)}>
-                        {showCreateUnit ? 'Đóng nhập bộ' : '＋ Nhập bộ mới'}
+                        {showCreateUnit ? 'Đóng nhập bộ' : '+ Nhập bộ mới'}
                       </Button>
                     )}
                   </div>
