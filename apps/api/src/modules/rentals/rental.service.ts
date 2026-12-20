@@ -1760,6 +1760,30 @@ export async function pickupOrder(actor: AuthenticatedActor, id: string, input: 
     return result;
   }, transactionOptions);
 }
+/**
+ * The unit leaves the return counter already in CLEANING or REPAIR, so its block starts now
+ * instead of waiting as PLANNED for someone to press "Bắt đầu".
+ */
+export function returnUnitBlockData(input: {
+  unitId: string;
+  blockType: 'CLEANING' | 'REPAIR';
+  returnedAt: Date;
+  blockedUntil: Date;
+  orderCode: string;
+  actorId: string;
+}) {
+  return {
+    unitId: input.unitId,
+    blockType: input.blockType,
+    status: 'IN_PROGRESS' as const,
+    startedAt: input.returnedAt,
+    blockedFrom: input.returnedAt,
+    blockedUntil: input.blockedUntil,
+    reason: `${input.blockType === 'REPAIR' ? 'Sửa chữa' : 'Vệ sinh'} sau khi nhận trả đơn ${input.orderCode}`,
+    createdBy: input.actorId,
+  };
+}
+
 export async function returnOrder(actor: AuthenticatedActor, id: string, input: ReturnInput) {
   requireEmployee(actor);
   return prisma.$transaction(async (tx) => {
@@ -1903,14 +1927,14 @@ export async function returnOrder(actor: AuthenticatedActor, id: string, input: 
             ? inputItem.repairBlockedUntil!
             : new Date(returnedAt.getTime() + Math.max(cleaningMinutes, 1) * 60_000);
         await tx.unitBlock.create({
-          data: {
+          data: returnUnitBlockData({
             unitId: unit.id,
             blockType,
-            blockedFrom: returnedAt,
+            returnedAt,
             blockedUntil,
-            reason: `${blockType === 'REPAIR' ? 'Sửa chữa' : 'Vệ sinh'} sau khi nhận trả đơn ${order.orderCode}`,
-            createdBy: actor.id,
-          },
+            orderCode: order.orderCode,
+            actorId: actor.id,
+          }),
         });
       }
     }

@@ -65,6 +65,7 @@ import {
   type CapacityWindowRecord,
   type ScheduledBlock,
 } from '../api/client';
+import { unitScheduleSummary } from '../utils/unit-schedule';
 
 const localDateTimeInput = (offsetMinutes: number) => {
   const value = new Date(Date.now() + offsetMinutes * 60_000);
@@ -796,15 +797,7 @@ export function InventoryPage({
                                   ? 'Có sẵn'
                                   : 'Không khả dụng'}
                             </td>
-                            <td>
-                              {(() => {
-                                const open = u.blocks.filter(
-                                  (block) =>
-                                    block.status !== 'COMPLETED' && block.status !== 'CANCELLED',
-                                ).length;
-                                return open ? `${open} việc đang mở` : 'Không có';
-                              })()}
-                            </td>
+                            <td>{unitScheduleSummary(u, blocksResource.data ?? [])}</td>
                             <td>{u.acquiredAt ? formatVietnamDateTime(u.acquiredAt) : '—'}</td>
                             <td className="inventory-unit-action">
                               <Button
