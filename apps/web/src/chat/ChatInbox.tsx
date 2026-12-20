@@ -6,7 +6,7 @@ import { Button, DetailDialog } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { chatDraftKey } from './chatDraft';
 import { ChatThread } from './ChatThread';
-import { useChatPolling } from './useChatPolling';
+import { createPollSnapshot, useChatPolling, type PollOutcome } from './useChatPolling';
 import './chat.css';
 
 export function ChatInbox({
@@ -31,26 +31,31 @@ export function ChatInbox({
   const [issue, setIssue] = useState('');
   const [selected, setSelected] = useState<ChatConversation>();
   const refresh = useCallback(() => setRevision((current) => current + 1), []);
+  const [snapshot] = useState(createPollSnapshot);
   const load = useCallback(
-    async (signal: AbortSignal) => {
+    async (signal: AbortSignal): Promise<PollOutcome> => {
       try {
         const data = await listChatConversations({ branchId, waiting, page }, signal);
-        if (signal.aborted) return;
+        if (signal.aborted) return 'unchanged';
         const lastPage = Math.max(1, data.pagination?.totalPages ?? 1);
         if (page > lastPage) {
           setPage(lastPage);
-          return;
+          return 'changed';
         }
-        setResult(data);
         setIssue('');
+        // Chỉ cập nhật khi danh sách đổi, để không vẽ lại mỗi lần hỏi.
+        if (!snapshot.update(`${branchId}|${waiting}|${page}`, data)) return 'unchanged';
+        setResult(data);
+        return 'changed';
       } catch {
-        if (!signal.aborted) {
-          setResult(undefined);
-          setIssue('Chưa tải được hộp thư của chi nhánh.');
-        }
+        if (signal.aborted) return 'unchanged';
+        snapshot.reset();
+        setResult(undefined);
+        setIssue('Chưa tải được hộp thư của chi nhánh.');
+        return 'failed';
       }
     },
-    [branchId, waiting, page],
+    [branchId, waiting, page, snapshot],
   );
   useChatPolling(load, revision);
 
@@ -67,6 +72,7 @@ export function ChatInbox({
                 setWaiting(event.target.checked);
                 setPage(1);
                 setResult(undefined);
+                snapshot.reset();
               }}
             />
             Chờ trả lời

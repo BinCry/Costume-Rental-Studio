@@ -24,6 +24,10 @@ const groups: QueueTask['group'][] = [
   'Ngày khác',
   'Chờ xác nhận lâu',
 ];
+// Nhóm "Quá hạn" gồm cả đơn chờ duyệt đã qua giờ nhận, nên đặt tên khác ô đếm "Quá hạn" (chỉ đơn trễ trả).
+const groupLabels: Partial<Record<QueueTask['group'], string>> = {
+  'Quá hạn': 'Đã qua giờ hẹn',
+};
 const summary: { label: string; kind: QueueTask['kind'] }[] = [
   { label: 'Chờ xác nhận', kind: 'pending' },
   { label: 'Giao trong ngày', kind: 'handover' },
@@ -195,7 +199,9 @@ export function DashboardPage({
           >
             <option value="all">Tất cả mức</option>
             {displayedGroups.map((entry) => (
-              <option key={entry}>{entry}</option>
+              <option key={entry} value={entry}>
+                {groupLabels[entry] ?? entry}
+              </option>
             ))}
           </SelectField>
           <SelectField
@@ -309,7 +315,7 @@ export function DashboardPage({
             return tasks.length ? (
               <section key={group} className="work-group">
                 <div className="work-group-heading">
-                  <h3>{group}</h3>
+                  <h3>{groupLabels[group] ?? group}</h3>
                   <span>{tasks.length} việc</span>
                 </div>
                 <div className="work-list">

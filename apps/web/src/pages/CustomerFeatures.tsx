@@ -543,12 +543,17 @@ function customerOrderBadge(order: CustomerOrder) {
   return undefined;
 }
 
-function customerOrderNextStep(order: CustomerOrder, now = Date.now()) {
-  const missedPickup =
+/** Đơn chưa giao mà đã qua giờ nhận: không thể nhận đồ theo lịch cũ nữa. */
+function isPickupMissed(order: CustomerOrder, now = Date.now()) {
+  return (
     !!order.pickupAt &&
     ['PENDING_CONFIRMATION', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) &&
-    new Date(order.pickupAt).getTime() < now;
-  if (missedPickup)
+    new Date(order.pickupAt).getTime() < now
+  );
+}
+
+function customerOrderNextStep(order: CustomerOrder, now = Date.now()) {
+  if (isPickupMissed(order, now))
     return order.status === 'PENDING_CONFIRMATION'
       ? `Đã qua giờ nhận ${order.pickup} mà Studio chưa xác nhận. Nhắn Studio để dời lịch hoặc hủy yêu cầu.`
       : `Bạn đã lỡ giờ nhận ${order.pickup}. Nhắn Studio để giữ đơn hoặc hủy đơn.`;
@@ -768,6 +773,7 @@ export function MyRentalsPage({
                         payments={selected.apiPayments ?? []}
                         expectedRental={selected.rental}
                         expectedDeposit={selected.deposit}
+                        pickupMissed={isPickupMissed(selected)}
                         realApiMode={realApiMode}
                         onOrdersRefresh={retry}
                       />
@@ -1108,6 +1114,7 @@ function CustomerPaymentPanel({
   payments,
   expectedRental,
   expectedDeposit,
+  pickupMissed = false,
   realApiMode,
   onOrdersRefresh,
 }: {
@@ -1116,6 +1123,8 @@ function CustomerPaymentPanel({
   payments: NonNullable<CustomerOrder['apiPayments']>;
   expectedRental: number;
   expectedDeposit: number;
+  /** Đã qua giờ nhận mà chưa nhận đồ: không mời khách trả tiền cho lịch không còn dùng được. */
+  pickupMissed?: boolean;
   realApiMode: boolean;
   onOrdersRefresh: () => void;
 }) {
@@ -1398,17 +1407,25 @@ function CustomerPaymentPanel({
                       {row.purpose === 'DEPOSIT' ? 'Tiếp tục đặt cọc' : 'Tiếp tục thanh toán'}
                     </a>
                   )}
-                  {!pending && row.remaining > 0 && !settlementMismatch && (
-                    <Button
-                      type="button"
-                      variant={row.purpose === 'DEPOSIT' ? 'primary' : 'secondary'}
-                      loading={busyPurpose === row.purpose}
-                      disabled={!!busyPurpose || loading || settlementMismatch}
-                      onClick={() => void startCheckout(row.purpose, row.remaining)}
-                    >
-                      {row.actionLabel}
-                    </Button>
+                  {!pending && row.remaining > 0 && pickupMissed && row.purpose !== 'EXTRA' && (
+                    <small className="muted">
+                      Đã qua giờ nhận nên chưa thể thanh toán. Nhắn Studio để dời lịch hoặc hủy đơn.
+                    </small>
                   )}
+                  {!pending &&
+                    row.remaining > 0 &&
+                    !settlementMismatch &&
+                    !(pickupMissed && row.purpose !== 'EXTRA') && (
+                      <Button
+                        type="button"
+                        variant={row.purpose === 'DEPOSIT' ? 'primary' : 'secondary'}
+                        loading={busyPurpose === row.purpose}
+                        disabled={!!busyPurpose || loading || settlementMismatch}
+                        onClick={() => void startCheckout(row.purpose, row.remaining)}
+                      >
+                        {row.actionLabel}
+                      </Button>
+                    )}
                   {activeCheckout && !settlementMismatch && (
                     <a
                       className="button button-primary"

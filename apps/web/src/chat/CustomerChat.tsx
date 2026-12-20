@@ -28,7 +28,7 @@ import {
   type ChatDraft,
 } from './chatDraft';
 import { ChatThread } from './ChatThread';
-import { useChatPolling } from './useChatPolling';
+import { useChatPolling, type PollOutcome } from './useChatPolling';
 import './chat.css';
 
 interface ChatLogin {
@@ -162,12 +162,19 @@ export function CustomerChat({
     return () => controller.abort();
   }, [open, customerId, targetOrder, targetBranch, contextKey, contextRevision]);
 
-  const refreshUnread = useCallback(async (signal: AbortSignal) => {
+  const unreadSnapshot = useRef('');
+  const refreshUnread = useCallback(async (signal: AbortSignal): Promise<PollOutcome> => {
     try {
       const result = await getChatUnread(signal);
-      if (!signal.aborted) setBranchChats(result);
+      if (signal.aborted) return 'unchanged';
+      const next = JSON.stringify(result);
+      if (next === unreadSnapshot.current) return 'unchanged';
+      unreadSnapshot.current = next;
+      setBranchChats(result);
+      return 'changed';
     } catch {
       // A later refresh will recover the unread badge.
+      return 'failed';
     }
   }, []);
   useChatPolling(customerId ? refreshUnread : undefined, unreadRevision);

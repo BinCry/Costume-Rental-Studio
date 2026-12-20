@@ -22,6 +22,12 @@ export function defaultRentalDate(daysFromToday: number) {
 }
 
 /** Counter rentals start now: round up to the next 5 minutes, at least 1 minute ahead. */
+/** Mã khách cũ dạng `CUS-<uuid>` quá dài để đọc: hiển thị 8 ký tự đầu, giữ nguyên mã mới `KH-…`. */
+export function displayCustomerCode(code: string) {
+  const legacy = /^CUS-([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.exec(code);
+  return legacy ? `CUS-${legacy[1].toUpperCase()}` : code;
+}
+
 export function counterRentalPeriod(rentalDays = 2, now = new Date()) {
   // API yêu cầu giờ nhận ở tương lai và chặn giao trước giờ nhận: lấy phút kế tiếp để khách
   // tại quầy chỉ phải chờ tối đa khoảng một phút, thay vì làm tròn lên bội số 5 phút.
