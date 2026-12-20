@@ -176,9 +176,9 @@ small {
 .brand small {
   display: block;
   color: var(--text-secondary);
-  font-size: 10px;
-  letter-spacing: 0.24em;
-  line-height: 11px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  line-height: 14px;
   margin-top: 2px;
 }
 .top-nav {
@@ -604,6 +604,7 @@ small {
   display: grid;
   gap: var(--space-3);
   justify-items: start;
+  padding: var(--space-4) var(--space-6) var(--space-6);
 }
 .transfer-detail
   > :is(.key-facts, .transfer-check-row, .feature-actions, .destructive-area, .feature-timeline) {
@@ -635,6 +636,14 @@ small {
   .transfer-check-row {
     grid-template-columns: 1fr;
   }
+}
+.field--label-hidden > label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .row-actions {
   display: flex;
@@ -2298,7 +2307,7 @@ small {
 }
 .queue-summary {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   gap: 10px;
   margin-bottom: 18px;
 }
@@ -3662,8 +3671,9 @@ small {
   }
   .booking-page--selection .booking-selection-card {
     position: sticky;
-    inset-block-start: calc(var(--site-header-content-height) + 16px);
-    max-block-size: calc(100dvh - var(--site-header-content-height) - 32px);
+    align-self: start;
+    inset-block-start: var(--space-4);
+    max-block-size: calc(100dvh - 2 * var(--space-4));
     overflow-y: auto;
     overscroll-behavior-y: contain;
     padding-block-start: 0;
@@ -4575,7 +4585,7 @@ small {
 }
 .promotion-admin-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
 }
 .promotion-form-section-title {
@@ -4598,6 +4608,19 @@ small {
 }
 .report-grid .feature-panel {
   margin: 0;
+}
+/* Title, number and note rows line up across cards even when a title wraps. */
+@supports (grid-template-rows: subgrid) {
+  .report-grid > .feature-panel {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: var(--space-2);
+    align-content: start;
+  }
+  .report-grid > .feature-panel > * {
+    margin-block: 0;
+  }
 }
 .report-detail-grid--single {
   grid-template-columns: minmax(0, 1fr);
@@ -5597,9 +5620,6 @@ small {
   }
   .staff-toolbar .field:last-child {
     grid-column: 1/-1;
-  }
-  .queue-summary {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .queue-counter {
     padding: 12px;
@@ -8579,23 +8599,14 @@ small {
   }
 }
 
-/* Give employee and admin workspaces a clearer color hierarchy while keeping
-   customer pages and the brand's berry accent unchanged. */
+/* Staff and admin workspaces share the one brand accent; status colours stay for status only. */
 .app.work-portal-theme {
-  --work-portal-canvas: #f7f8fc;
-  --work-portal-accent: #2563eb;
-  --work-portal-accent-strong: #1d4ed8;
-  --work-portal-accent-soft: #eff6ff;
-  --work-portal-border: #dbeafe;
-  --focus-ring: var(--work-portal-accent-strong);
-}
-.app.work-portal-theme.app-admin {
-  --work-portal-canvas: #f8f7fc;
-  --work-portal-accent: #7c3aed;
-  --work-portal-accent-strong: #5b21b6;
-  --work-portal-accent-soft: #f3e8ff;
-  --work-portal-border: #ddd6fe;
-  --focus-ring: var(--work-portal-accent-strong);
+  --work-portal-canvas: #fbf8fa;
+  --work-portal-accent: var(--brand-primary);
+  --work-portal-accent-strong: var(--brand-primary-hover);
+  --work-portal-accent-soft: var(--brand-tint);
+  --work-portal-border: var(--border);
+  --focus-ring: var(--brand-primary);
 }
 .app.work-portal-theme > .main-content {
   background: linear-gradient(145deg, var(--work-portal-canvas), #fafafa 58%, #fff 100%);
@@ -8646,22 +8657,6 @@ small {
   border-top: 4px solid var(--report-accent, var(--work-portal-accent));
   background: linear-gradient(180deg, var(--report-tint, var(--work-portal-accent-soft)), #fff 52%);
 }
-.app.work-portal-theme .report-grid > .feature-panel:nth-child(1) {
-  --report-accent: #2563eb;
-  --report-tint: #eff6ff;
-}
-.app.work-portal-theme .report-grid > .feature-panel:nth-child(2) {
-  --report-accent: #c0265b;
-  --report-tint: #fff1f5;
-}
-.app.work-portal-theme .report-grid > .feature-panel:nth-child(3) {
-  --report-accent: #0f766e;
-  --report-tint: #ecfdf5;
-}
-.app.work-portal-theme .report-grid > .feature-panel:nth-child(4) {
-  --report-accent: #b45309;
-  --report-tint: #fffbeb;
-}
 .app.work-portal-theme .report-grid .report-number {
   color: var(--report-accent, var(--work-portal-accent-strong));
 }
@@ -8671,25 +8666,9 @@ small {
   border-top-color: var(--queue-accent, var(--work-portal-accent));
   background: linear-gradient(180deg, var(--queue-tint, var(--work-portal-accent-soft)), #fff 88%);
 }
-.app.work-portal-theme .queue-counter-pending {
-  --queue-accent: #7c3aed;
-  --queue-tint: #f5f3ff;
-}
-.app.work-portal-theme .queue-counter-handover {
-  --queue-accent: #2563eb;
-  --queue-tint: #eff6ff;
-}
-.app.work-portal-theme .queue-counter-return {
-  --queue-accent: #0f766e;
-  --queue-tint: #ecfdf5;
-}
 .app.work-portal-theme .queue-counter-overdue {
-  --queue-accent: #b91c1c;
-  --queue-tint: #fef2f2;
-}
-.app.work-portal-theme .queue-counter-payment {
-  --queue-accent: #c0265b;
-  --queue-tint: #fff1f5;
+  --queue-accent: var(--danger-fg);
+  --queue-tint: var(--danger-bg);
 }
 .app.work-portal-theme .queue-counter > span,
 .app.work-portal-theme .queue-counter strong {
@@ -9605,7 +9584,7 @@ small {
 .report-control-heading,
 .report-control-row {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
 }
@@ -9638,7 +9617,7 @@ small {
   background: var(--surface-subtle, #f8f7f8);
 }
 .report-period-switch button {
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 13px;
   border: 0;
   border-radius: 7px;
@@ -10104,9 +10083,9 @@ small {
 
   .section-nav-brand small {
     color: var(--text-secondary);
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.14em;
   }
 
   .app-staff > .section-nav,
@@ -11556,7 +11535,7 @@ small {
   align-self: start;
 }
 .promotion-admin-table table {
-  min-width: 920px;
+  min-width: 880px;
 }
 .promotion-admin-dates {
   font-variant-numeric: tabular-nums;

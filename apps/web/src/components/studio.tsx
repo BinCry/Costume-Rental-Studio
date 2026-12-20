@@ -165,18 +165,22 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  hideLabel = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Shows the label as the placeholder and keeps it for screen readers only. */
+  hideLabel?: boolean;
 }) {
   return (
     <Field
       label={label}
+      className={hideLabel ? 'field--label-hidden' : ''}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
+      placeholder={placeholder ?? (hideLabel ? label : undefined)}
     />
   );
 }
