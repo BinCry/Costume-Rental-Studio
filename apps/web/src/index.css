@@ -594,6 +594,58 @@ small {
 .button-danger:hover:not(:disabled) {
   background: #991b1b;
 }
+.button-quiet-danger {
+  color: var(--danger-fg);
+}
+.button-quiet-danger:hover:not(:disabled) {
+  background: var(--danger-bg);
+}
+.transfer-detail {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}
+.transfer-detail
+  > :is(.key-facts, .transfer-check-row, .feature-actions, .destructive-area, .feature-timeline) {
+  justify-self: stretch;
+}
+.transfer-detail h3 {
+  margin: var(--space-3) 0 0;
+}
+.transfer-check-row {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) minmax(0, 1fr) minmax(160px, 200px);
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--border);
+}
+.transfer-check-row .field {
+  margin: 0;
+}
+.transfer-check-row .field > label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .transfer-check-row {
+    grid-template-columns: 1fr;
+  }
+}
+.row-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.row-actions .button {
+  white-space: nowrap;
+}
 .button-spinner {
   width: 15px;
   height: 15px;
@@ -2067,6 +2119,12 @@ small {
 .session-required-card h2,
 .session-required-card p {
   margin: 0;
+}
+.inventory-unit-form {
+  max-inline-size: 760px;
+}
+.inventory-unit-form > .button {
+  justify-self: start;
 }
 .booking-issue {
   margin-block: var(--space-4);

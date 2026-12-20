@@ -66,6 +66,7 @@ import {
   type ScheduledBlock,
 } from '../api/client';
 import { unitScheduleSummary } from '../utils/unit-schedule';
+import { colorLabel, labelCase } from '../components/statusLabels';
 
 const localDateTimeInput = (offsetMinutes: number) => {
   const value = new Date(Date.now() + offsetMinutes * 60_000);
@@ -93,6 +94,11 @@ function CreateInventoryUnitPanel({
   const [acquiredAt, setAcquiredAt] = useState('');
   const [acquiredDateValid, setAcquiredDateValid] = useState(true);
   const [cost, setCost] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<{
+    unitCode?: string;
+    variantId?: string;
+    cost?: string;
+  }>({});
   const [notes, setNotes] = useState('');
   const [issue, setIssue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -100,7 +106,7 @@ function CreateInventoryUnitPanel({
     .flatMap((model) =>
       model.variants.map((variant) => ({
         id: variant.apiId,
-        label: `${model.name} · ${variant.size} / ${variant.color}`,
+        label: `${model.name} · ${variant.size} / ${colorLabel(variant.color)}`,
       })),
     )
     .filter((variant): variant is { id: string; label: string } => !!variant.id);
@@ -110,14 +116,16 @@ function CreateInventoryUnitPanel({
       setIssue('Kiểm tra ngày nhập kho.');
       return;
     }
-    if (
-      !unitCode.trim() ||
-      !variantId ||
-      (cost && (!Number.isSafeInteger(Number(cost)) || Number(cost) < 0))
-    ) {
-      setIssue('Nhập barcode, chọn biến thể và kiểm tra giá nhập.');
-      return;
-    }
+    const nextErrors = {
+      unitCode: unitCode.trim() ? undefined : 'Nhập barcode của bộ.',
+      variantId: variantId ? undefined : 'Chọn mẫu và biến thể.',
+      cost:
+        cost && (!Number.isSafeInteger(Number(cost)) || Number(cost) < 0)
+          ? 'Giá nhập phải là số nguyên không âm.'
+          : undefined,
+    };
+    setFieldErrors(nextErrors);
+    if (nextErrors.unitCode || nextErrors.variantId || nextErrors.cost) return;
     setBusy(true);
     setIssue('');
     try {
@@ -143,14 +151,22 @@ function CreateInventoryUnitPanel({
           Đang tải biến thể đang kinh doanh…
         </p>
       ) : (
-        <form className="stack-form" onSubmit={(event) => void save(event)}>
+        <form
+          className="stack-form inventory-unit-form"
+          noValidate
+          onSubmit={(event) => void save(event)}
+        >
           <div className="feature-filters">
             <Field
               label="Barcode bộ"
               required
               value={unitCode}
               disabled={busy}
-              onChange={(event) => setUnitCode(event.target.value.toUpperCase())}
+              error={fieldErrors.unitCode}
+              onChange={(event) => {
+                setUnitCode(event.target.value.toUpperCase());
+                setFieldErrors((current) => ({ ...current, unitCode: undefined }));
+              }}
               hint="Chỉ dùng chữ, số và dấu gạch nối."
             />
             <SelectField
@@ -158,7 +174,11 @@ function CreateInventoryUnitPanel({
               required
               value={variantId}
               disabled={busy || !variants.length}
-              onChange={(event) => setVariantId(event.target.value)}
+              error={fieldErrors.variantId}
+              onChange={(event) => {
+                setVariantId(event.target.value);
+                setFieldErrors((current) => ({ ...current, variantId: undefined }));
+              }}
             >
               <option value="">Chọn biến thể</option>
               {[...variants]
@@ -183,7 +203,11 @@ function CreateInventoryUnitPanel({
               step="1000"
               value={cost}
               disabled={busy}
-              onChange={(event) => setCost(event.target.value)}
+              error={fieldErrors.cost}
+              onChange={(event) => {
+                setCost(event.target.value);
+                setFieldErrors((current) => ({ ...current, cost: undefined }));
+              }}
             />
           </div>
           <TextAreaField
@@ -269,7 +293,8 @@ export function InventoryPage({
   const [barcodeIssue, setBarcodeIssue] = useState('');
   const [blockType, setBlockType] = useState<UnitBlock['type']>('CLEANING');
   const [from, setFrom] = useState(() => localDateTimeInput(60));
-  const [until, setUntil] = useState(() => localDateTimeInput(180));
+  // Default window matches the default 60-minute effort.
+  const [until, setUntil] = useState(() => localDateTimeInput(120));
   const [reason, setReason] = useState('');
   const [effort, setEffort] = useState('60');
   const [blockCost, setBlockCost] = useState('');
@@ -890,7 +915,7 @@ export function InventoryPage({
                                 <td data-label="Barcode">{block.unitCode || 'Bộ trang phục'}</td>
                                 <td data-label="Công việc">
                                   <div>
-                                    {blockTypeLabels[block.type]}
+                                    {labelCase(blockTypeLabels[block.type])}
                                     {block.reason && <small>{block.reason}</small>}
                                   </div>
                                 </td>
@@ -919,7 +944,7 @@ export function InventoryPage({
                                 </td>
                                 <td>
                                   {canManage && block.status === 'PLANNED' && (
-                                    <div className="catalog-media-card__actions">
+                                    <div className="row-actions">
                                       <Button
                                         type="button"
                                         variant="quiet"
@@ -958,6 +983,7 @@ export function InventoryPage({
                                       <Button
                                         type="button"
                                         variant="quiet"
+                                        className="button-quiet-danger"
                                         disabled={busy || blocksResource.loading}
                                         onClick={() => {
                                           setScheduleIssue('');
@@ -1498,6 +1524,7 @@ export function TransfersPage({
     unitCodeEntry.apiMode === realApiMode ? unitCodeEntry.value : realApiMode ? '' : 'BC-012';
   const setUnitCode = (value: string) => setUnitCodeEntry({ apiMode: realApiMode, value });
   const [note, setNote] = useState('');
+  const [transferErrors, setTransferErrors] = useState<{ barcode?: string; note?: string }>({});
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const [issue, setIssue] = useState('');
@@ -1638,15 +1665,21 @@ export function TransfersPage({
                       rows={3}
                       hint="Quét hoặc nhập mỗi barcode một dòng."
                       value={unitCode}
+                      error={transferErrors.barcode}
                       onChange={(e) => {
                         setUnitCode(e.target.value.toUpperCase());
                         setIssue('');
+                        setTransferErrors((current) => ({ ...current, barcode: undefined }));
                       }}
                     />
                     <TextAreaField
                       label="Lý do điều chuyển"
                       value={note}
-                      onChange={(e) => setNote(e.target.value)}
+                      error={transferErrors.note}
+                      onChange={(e) => {
+                        setNote(e.target.value);
+                        setTransferErrors((current) => ({ ...current, note: undefined }));
+                      }}
                     />
                     {realApiMode && branchesError && (
                       <Feedback tone="danger" title="Chưa tải được danh sách chi nhánh">
@@ -1666,24 +1699,18 @@ export function TransfersPage({
                           .split('\n')
                           .map((code) => code.trim())
                           .filter(Boolean);
-                        if (!barcodes.length) {
-                          setIssue('Nhập barcode bộ cần điều chuyển.');
-                          return;
-                        }
-                        if (new Set(barcodes).size !== barcodes.length) {
-                          setIssue('Mỗi barcode chỉ được xuất hiện một lần.');
-                          return;
-                        }
-                        if (barcodes.length > 100) {
-                          setIssue('Mỗi phiếu điều chuyển tối đa 100 bộ.');
-                          return;
-                        }
-                        if (
-                          sourceBranch === destinationBranch ||
-                          !destinationBranch ||
-                          !note.trim()
-                        ) {
-                          setIssue('Chọn hai chi nhánh khác nhau và nhập lý do.');
+                        const barcodeError = !barcodes.length
+                          ? 'Nhập barcode bộ cần điều chuyển.'
+                          : new Set(barcodes).size !== barcodes.length
+                            ? 'Mỗi barcode chỉ được xuất hiện một lần.'
+                            : barcodes.length > 100
+                              ? 'Mỗi phiếu điều chuyển tối đa 100 bộ.'
+                              : undefined;
+                        const noteError = note.trim() ? undefined : 'Nhập lý do điều chuyển.';
+                        setTransferErrors({ barcode: barcodeError, note: noteError });
+                        if (barcodeError || noteError) return;
+                        if (sourceBranch === destinationBranch || !destinationBranch) {
+                          setIssue('Chọn hai chi nhánh khác nhau.');
                           return;
                         }
                         void save({
@@ -1830,7 +1857,7 @@ export function TransfersPage({
                     aria-label="Chi tiết phiếu điều chuyển"
                     key={current.code}
                   >
-                    <Panel title={current.code}>
+                    <div className="transfer-detail">
                       <StatusLabel
                         text={transferStatus[current.status]}
                         tone={
@@ -1855,7 +1882,7 @@ export function TransfersPage({
                       />
                       <h3>Kiểm từng bộ</h3>
                       {current.units.map((u) => (
-                        <div className="feature-list-row" key={u.barcode}>
+                        <div className="transfer-check-row" key={u.barcode}>
                           <strong>{u.barcode}</strong>
                           <span>
                             Tình trạng xuất:{' '}
@@ -1912,6 +1939,12 @@ export function TransfersPage({
                               bộ
                             </Button>
                           )}
+                          {canReceive &&
+                            !current.units.some((u) => !u.received && checks[u.barcode]) && (
+                              <small className="field-hint">
+                                Chọn tình trạng nhận cho ít nhất một bộ ở trên để xác nhận.
+                              </small>
+                            )}
                         </div>
                       )}
                       {(canApproveOrReject || canCancel) && (
@@ -1951,7 +1984,7 @@ export function TransfersPage({
                       )}
                       <h3>Lịch sử</h3>
                       <Timeline items={current.history} />
-                    </Panel>
+                    </div>
                     <InlineIssue
                       text={issue}
                       conflict={scenario === 'conflict' || scenario === 'version'}

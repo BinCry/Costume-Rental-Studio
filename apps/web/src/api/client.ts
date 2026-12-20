@@ -3171,11 +3171,14 @@ async function transferUnitIds(transfer: Transfer) {
     throw new ApiClientError(422, 'TRANSFER_CONTEXT_MISSING', 'Chưa tải đủ chi nhánh điều chuyển.');
   const inventory = await listInventoryUnits(transfer.from);
   const unitIds = new Map(inventory.map((unit) => [unit.barcode, unit.apiId ?? '']));
-  if (transfer.units.some((item) => !unitIds.get(item.barcode)))
+  const missing = transfer.units
+    .map((item) => item.barcode)
+    .filter((barcode) => !unitIds.get(barcode));
+  if (missing.length)
     throw new ApiClientError(
-      409,
-      'UNIT_CONTEXT_MISSING',
-      'Có bộ chưa tải được mã đơn vị để điều chuyển.',
+      404,
+      'UNIT_NOT_FOUND',
+      `Không tìm thấy bộ ${missing.join(', ')} tại ${transfer.from}.`,
     );
   return { id: reference?.id ?? '', fromBranchId, toBranchId, unitIds };
 }

@@ -9,6 +9,7 @@ import {
   blockOverdueLabel,
   blockStatusLabels,
   blockTypeLabels,
+  labelCase,
   conditionLabels,
   unitStatusLabels,
 } from './statusLabels';
@@ -336,7 +337,7 @@ export function UnitDetailPanel({ unit, action }: { unit: Unit; action?: ReactNo
         unit.blocks.map((block, index) => (
           <div className="feature-list-row" key={index}>
             <strong>
-              {blockTypeLabels[block.type]} · {blockStatusLabels[block.status]}
+              {labelCase(blockTypeLabels[block.type])} · {blockStatusLabels[block.status]}
               {blockOverdueLabel(block) && (
                 <>
                   {' '}

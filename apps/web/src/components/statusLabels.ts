@@ -53,6 +53,10 @@ const colorNames: Record<string, string> = {
   IVORY: 'Trắng ngà',
 };
 /** Mã màu lưu trong hệ thống (RED, BLACK) → tên màu tiếng Việt để hiển thị. Mã khác giữ nguyên. */
+/** Capitalises the first letter, for labels shown on their own (table cells, chips). */
+export function labelCase(text: string): string {
+  return text ? text.charAt(0).toLocaleUpperCase('vi') + text.slice(1) : text;
+}
 export function colorLabel(code: string | null | undefined): string {
   if (!code) return '';
   return colorNames[code.trim().toUpperCase()] ?? code;

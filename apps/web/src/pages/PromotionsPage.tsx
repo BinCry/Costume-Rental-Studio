@@ -612,7 +612,7 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                           <StatusLabel text={status.label} tone={status.tone} />
                         </td>
                         <td data-label="Thao tác">
-                          <div className="promotion-admin-actions">
+                          <div className="promotion-admin-actions row-actions">
                             <Button
                               variant="secondary"
                               disabled={!canManage || !realApiMode || busy || busyId === item.id}
@@ -629,7 +629,8 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                             </Button>
                             {!(expired && !item.isActive) && (
                               <Button
-                                variant={item.isActive ? 'danger' : 'secondary'}
+                                variant="quiet"
+                                className={item.isActive ? 'button-quiet-danger' : undefined}
                                 loading={busyId === item.id}
                                 disabled={!canManage || !realApiMode}
                                 onClick={() => {
