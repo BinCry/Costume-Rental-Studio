@@ -831,9 +831,7 @@ export function BookingPage({
           ))}
         </nav>
       </div>
-      <div
-        className={`booking-layout ${step === 0 ? 'independent-scroll-workspace' : 'booking-layout--review'}`}
-      >
+      <div className={`booking-layout${step === 0 ? '' : 'booking-layout--review'}`}>
         {step === 0 && lines.length > 0 && (
           <details className="booking-mobile-summary">
             <summary>
@@ -1582,7 +1580,7 @@ export function BookingPage({
             </>
           )}
           {issue && (
-            <div ref={issueRef} tabIndex={-1}>
+            <div ref={issueRef} tabIndex={-1} className="booking-issue">
               <Feedback tone="danger" title="Chưa thể tiếp tục">
                 {issue}
               </Feedback>

@@ -2041,6 +2041,35 @@ small {
 .confirm-summary {
   display: grid;
   gap: 0;
+  margin-block-start: var(--space-6);
+}
+.confirm-summary > .feedback,
+.confirm-summary > .policy-details {
+  margin-block-start: var(--space-4);
+}
+.session-required-card {
+  display: grid;
+  place-items: center;
+  min-block-size: 50vh;
+  padding: var(--space-6);
+}
+.session-required-card > div {
+  display: grid;
+  gap: var(--space-4);
+  justify-items: start;
+  inline-size: min(100%, 440px);
+  padding: var(--space-8);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 8%);
+}
+.session-required-card h2,
+.session-required-card p {
+  margin: 0;
+}
+.booking-issue {
+  margin-block: var(--space-4);
 }
 .confirm-summary > div:not(.feedback) {
   display: flex;
@@ -2422,7 +2451,7 @@ small {
   font-size: 14px;
 }
 .orders-page .order-table {
-  min-width: 1080px;
+  min-width: 880px;
 }
 .order-table th,
 .order-table td {
@@ -2447,9 +2476,9 @@ small {
 .order-table tbody tr.selected {
   background: var(--surface-selected);
 }
-.orders-page .order-table td:nth-child(5),
-.orders-page .order-table td:nth-child(6) {
-  white-space: nowrap;
+.orders-page .order-table td:nth-child(4),
+.orders-page .order-table td:nth-child(5) {
+  min-width: 96px;
   font-variant-numeric: tabular-nums;
 }
 .order-customer-cell strong,
@@ -3569,29 +3598,20 @@ small {
   .independent-scroll-workspace > :focus-visible {
     outline-offset: -3px;
   }
-  .app-customer > .main-content:has(> .booking-page--selection) {
-    display: flex;
-    flex: none;
-    flex-direction: column;
-    block-size: calc(100dvh - var(--site-header-content-height) - 1px);
-  }
-  .booking-page--selection {
-    display: grid;
-    flex: 1;
-    min-block-size: 0;
-    grid-template-rows: auto minmax(0, 1fr);
-    padding-block-end: 24px;
-  }
+  /* Step 1: the form flows with the page; only the costume picker keeps its own scroll. */
   .booking-page--selection > .booking-layout {
     --booking-pane-heading-height: 56px;
-    max-block-size: 100%;
-    align-self: start;
   }
-  .booking-page--selection :is(.booking-panel, .booking-selection-card) {
+  .booking-page--selection .booking-selection-card {
+    position: sticky;
+    inset-block-start: calc(var(--site-header-content-height) + 16px);
+    max-block-size: calc(100dvh - var(--site-header-content-height) - 32px);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
     padding-block-start: 0;
     scroll-padding-block-start: calc(var(--booking-pane-heading-height) + 12px);
   }
-  .booking-page--selection :is(.panel-intro, .booking-selection-heading) {
+  .booking-page--selection .booking-selection-heading {
     position: sticky;
     inset-block-start: 0;
     z-index: 1;
@@ -11458,14 +11478,9 @@ small {
   white-space: nowrap;
   flex: 0 0 auto;
 }
-.orders-page .order-table th:nth-child(3),
-.orders-page .order-table td:nth-child(3) {
-  min-width: 190px;
-  white-space: nowrap;
-}
 .orders-page .order-table th:last-child,
 .orders-page .order-table td:last-child {
-  min-width: 140px;
+  min-width: 124px;
 }
 .orders-page .order-detail-action {
   min-width: 92px;
