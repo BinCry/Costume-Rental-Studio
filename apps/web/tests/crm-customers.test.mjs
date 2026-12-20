@@ -24,6 +24,12 @@ describe('customers shown for a CRM branch', () => {
     expect(shown.map((customer) => customer.code)).toEqual(['CUS-Q1']);
   });
 
+  it('finds a name typed without Vietnamese accents', () => {
+    const named = { ...district1, code: 'CUS-HA', name: 'Võ Thu Hà' };
+    const shown = visibleBranchCustomers([online, named], 'Quận 1', 'vo thu ha', true);
+    expect(shown.map((customer) => customer.code)).toEqual(['CUS-HA']);
+  });
+
   it('still applies the search box', () => {
     const shown = visibleBranchCustomers([online, district1], 'Quận 1', 'CUS-Q1', true);
     expect(shown.map((customer) => customer.code)).toEqual(['CUS-Q1']);

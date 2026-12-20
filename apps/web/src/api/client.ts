@@ -1732,6 +1732,7 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     pickup: order.pickup,
     pickupAt: order.apiPlannedStartAt,
     due: order.returnAt,
+    dueAt: order.apiPlannedDueAt,
     costume: order.items[0]?.costume ?? 'Trang phục',
     variant: order.items[0]?.variant ?? '',
     returnedAt: order.returnedAt,

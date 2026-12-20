@@ -243,6 +243,8 @@ export interface CustomerOrder {
   /** ISO time from the API, used to tell a missed pickup. */
   pickupAt?: string;
   due: string;
+  /** ISO planned return time from the API, used to tell an overdue rental. */
+  dueAt?: string;
   costume: string;
   variant: string;
   /** Full item summary for API orders; legacy fixtures use costume/variant. */

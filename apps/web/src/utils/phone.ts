@@ -1,3 +1,5 @@
+import { normalizeSearchText } from './search';
+
 // Mirrors apps/api/src/common/validation/phone.ts: the server stores every phone as E.164
 // (0123456789 becomes +84123456789), so the web must accept and compare that form too.
 export function normalizePhone(value: string): string {
@@ -24,10 +26,10 @@ export function matchesCustomerSearch(
   customer: { name: string; phone: string; code: string; email?: string },
   query: string,
 ): boolean {
-  const text = query.trim().toLocaleLowerCase('vi');
+  const text = normalizeSearchText(query);
   if (!text) return true;
   const fields = [customer.name, customer.phone, customer.code, customer.email ?? ''];
-  if (fields.some((field) => field.toLocaleLowerCase('vi').includes(text))) return true;
+  if (fields.some((field) => normalizeSearchText(field).includes(text))) return true;
   // Only a query made of phone characters is also compared as a phone number.
   if (!/^[+\d\s().-]+$/.test(text)) return false;
   const digits = phoneDigits(text);
