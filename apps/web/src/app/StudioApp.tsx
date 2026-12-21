@@ -687,6 +687,11 @@ function StudioAppContent({
       'rentals.manage.branch',
       'rentals.manage.all',
     ].some((permission) => effectivePermissions.includes(permission));
+  const canConfirmOrders =
+    !apiIdentity ||
+    ['rentals.manage.branch', 'rentals.manage.all'].some((permission) =>
+      effectivePermissions.includes(permission),
+    );
   const canApproveRefund =
     canPrepareSettlement ||
     ['refunds.approve.branch', 'refunds.approve.all'].some((permission) =>
@@ -1342,21 +1347,21 @@ function StudioAppContent({
                 </div>
               </div>
             ) : sessionMissing ? (
-              <div className="feedback feedback-warning" role="status">
+              <div className="session-required-card" role="status">
                 <div>
-                  <strong>Đăng nhập để tiếp tục</strong>
+                  <h2>Cần đăng nhập</h2>
                   <p>
                     Đăng nhập bằng tài khoản đã được cấp quyền. Trang sẽ đưa bạn trở lại đúng khu
                     vực sau khi xác thực.
                   </p>
                   <button
                     type="button"
-                    className="button button-secondary"
+                    className="button button-primary"
                     onClick={() =>
                       go('login', { next: window.location.pathname + window.location.search })
                     }
                   >
-                    Đến trang đăng nhập
+                    Đăng nhập
                   </button>
                 </div>
               </div>
@@ -1521,7 +1526,12 @@ function StudioAppContent({
               />
             )}
             {route.screen === 'dashboard' && (
-              <DashboardPage scenario={scenario} go={go} initialBranch={activeBranch} />
+              <DashboardPage
+                scenario={scenario}
+                go={go}
+                initialBranch={activeBranch}
+                canConfirm={canConfirmOrders}
+              />
             )}
             {(route.screen === 'orders' ||
               route.screen === 'adminOrders' ||

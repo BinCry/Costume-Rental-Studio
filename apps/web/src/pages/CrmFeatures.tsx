@@ -211,9 +211,10 @@ export function CrmPage({
               </Feedback>
             )}
             <div className="crm-customer-table-workspace">
-              <Panel title="Danh sách khách hàng">
+              <Panel>
                 <SearchField
                   label="Tìm tên, mã, số điện thoại"
+                  hideLabel
                   value={search}
                   onChange={setSearch}
                 />

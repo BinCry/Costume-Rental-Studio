@@ -95,6 +95,8 @@ interface ApiQuote {
     quoteValidHours?: number;
     lateGraceMinutes?: number;
     lateFeePercentPerDay?: number | string;
+    freeCancelBeforeHours?: number;
+    lateCancelFeePercent?: number | string;
   };
   period: { billableDays: number; plannedStartAt: string; plannedDueAt: string };
   items: {
@@ -1730,6 +1732,7 @@ function customerOrderFromOrder(order: Order, customerCode: string): CustomerOrd
     pickup: order.pickup,
     pickupAt: order.apiPlannedStartAt,
     due: order.returnAt,
+    dueAt: order.apiPlannedDueAt,
     costume: order.items[0]?.costume ?? 'Trang phục',
     variant: order.items[0]?.variant ?? '',
     returnedAt: order.returnedAt,
@@ -1987,6 +1990,11 @@ export async function getQuote(
     policyVersionId: response.policy.id,
     lateGraceMinutes: response.policy.lateGraceMinutes ?? 0,
     lateFeePercentPerDay: Number(response.policy.lateFeePercentPerDay ?? 0),
+    freeCancelBeforeHours: response.policy.freeCancelBeforeHours,
+    lateCancelFeePercent:
+      response.policy.lateCancelFeePercent == null
+        ? undefined
+        : Number(response.policy.lateCancelFeePercent),
   };
 }
 export async function createOrder(
@@ -3163,11 +3171,14 @@ async function transferUnitIds(transfer: Transfer) {
     throw new ApiClientError(422, 'TRANSFER_CONTEXT_MISSING', 'Chưa tải đủ chi nhánh điều chuyển.');
   const inventory = await listInventoryUnits(transfer.from);
   const unitIds = new Map(inventory.map((unit) => [unit.barcode, unit.apiId ?? '']));
-  if (transfer.units.some((item) => !unitIds.get(item.barcode)))
+  const missing = transfer.units
+    .map((item) => item.barcode)
+    .filter((barcode) => !unitIds.get(barcode));
+  if (missing.length)
     throw new ApiClientError(
-      409,
-      'UNIT_CONTEXT_MISSING',
-      'Có bộ chưa tải được mã đơn vị để điều chuyển.',
+      404,
+      'UNIT_NOT_FOUND',
+      `Không tìm thấy bộ ${missing.join(', ')} tại ${transfer.from}.`,
     );
   return { id: reference?.id ?? '', fromBranchId, toBranchId, unitIds };
 }

@@ -41,6 +41,7 @@ import { quoteNeedsConfirmation } from './quoteConfirmation';
 import { bookingDraftStorageKey, readResumedBooking, type ResumedBooking } from './bookingResume';
 import { displayPhone } from '../utils/phone';
 import { colorLabel } from '../components/statusLabels';
+import { cancellationPolicyText } from './rentalPolicyText';
 
 const steps = ['Chọn bộ, lịch & báo giá', 'Liên hệ & gửi'];
 type BookingLine = NonNullable<BookingDraft['items']>[number];
@@ -830,9 +831,7 @@ export function BookingPage({
           ))}
         </nav>
       </div>
-      <div
-        className={`booking-layout ${step === 0 ? 'independent-scroll-workspace' : 'booking-layout--review'}`}
-      >
+      <div className={`booking-layout${step === 0 ? '' : 'booking-layout--review'}`}>
         {step === 0 && lines.length > 0 && (
           <details className="booking-mobile-summary">
             <summary>
@@ -1569,10 +1568,7 @@ export function BookingPage({
                   )}
                   <PolicyDetails title="Chính sách trả trễ, cọc và hủy đơn">
                     <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
-                    <p className="inline-note">
-                      Thông tin về phí hủy chưa có trong báo giá. Hãy liên hệ studio để xác nhận
-                      trước khi gửi yêu cầu.
-                    </p>
+                    <p className="inline-note">{cancellationPolicyText(quote, apiMode)}</p>
                   </PolicyDetails>
                   {apiMode && advanceDeposit === undefined && (
                     <Feedback tone="info" title="Chưa cần thanh toán">
@@ -1584,7 +1580,7 @@ export function BookingPage({
             </>
           )}
           {issue && (
-            <div ref={issueRef} tabIndex={-1}>
+            <div ref={issueRef} tabIndex={-1} className="booking-issue">
               <Feedback tone="danger" title="Chưa thể tiếp tục">
                 {issue}
               </Feedback>

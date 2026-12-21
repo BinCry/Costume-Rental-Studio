@@ -834,7 +834,6 @@ export function OrdersPage({
                       <tr>
                         <th scope="col">Mã đơn</th>
                         <th scope="col">Khách hàng</th>
-                        <th scope="col">Chi nhánh</th>
                         <th scope="col">Số bộ</th>
                         <th scope="col">Nhận đồ</th>
                         <th scope="col">Trả đồ</th>
@@ -855,7 +854,6 @@ export function OrdersPage({
                             <strong>{entry.customer}</strong>
                             <small>{displayPhone(entry.phone)}</small>
                           </td>
-                          <td>{entry.branch}</td>
                           <td>{entry.items.length} bộ</td>
                           <td>{entry.pickup}</td>
                           <td>{entry.returnAt}</td>

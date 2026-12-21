@@ -560,8 +560,7 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                     <th>Mã / chương trình</th>
                     <th>Mức giảm</th>
                     <th>Đơn tối thiểu</th>
-                    <th>Bắt đầu</th>
-                    <th>Kết thúc</th>
+                    <th>Thời gian áp dụng</th>
                     <th>Trạng thái</th>
                     <th>Thao tác</th>
                   </tr>
@@ -602,17 +601,47 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                           </div>
                         </td>
                         <td data-label="Đơn tối thiểu">{money(item.minOrderAmountVnd)}</td>
-                        <td data-label="Bắt đầu" className="promotion-admin-dates">
+                        <td data-label="Thời gian áp dụng" className="promotion-admin-dates">
                           <time dateTime={item.startAt}>{formatVietnamDateTime(item.startAt)}</time>
-                        </td>
-                        <td data-label="Kết thúc" className="promotion-admin-dates">
-                          <time dateTime={item.endAt}>{formatVietnamDateTime(item.endAt)}</time>
+                          <span className="promotion-admin-date-end">
+                            đến{' '}
+                            <time dateTime={item.endAt}>{formatVietnamDateTime(item.endAt)}</time>
+                          </span>
                         </td>
                         <td data-label="Trạng thái">
-                          <StatusLabel text={status.label} tone={status.tone} />
+                          <div className="promotion-admin-status">
+                            <button
+                              type="button"
+                              role="switch"
+                              className="toggle-switch"
+                              aria-checked={item.isActive}
+                              aria-label={`Áp dụng mã ${item.code}`}
+                              title={
+                                expired && !item.isActive
+                                  ? 'Mã đã hết hạn, sửa ngày kết thúc để bật lại'
+                                  : item.isActive
+                                    ? 'Tắt mã'
+                                    : 'Bật mã'
+                              }
+                              aria-busy={busyId === item.id || undefined}
+                              disabled={
+                                !canManage ||
+                                !realApiMode ||
+                                busyId === item.id ||
+                                (expired && !item.isActive)
+                              }
+                              onClick={() => {
+                                if (item.isActive) setPendingStatusPromotion(item);
+                                else void changeStatus(item);
+                              }}
+                            >
+                              <span className="toggle-switch__thumb" aria-hidden="true" />
+                            </button>
+                            <StatusLabel text={status.label} tone={status.tone} />
+                          </div>
                         </td>
                         <td data-label="Thao tác">
-                          <div className="promotion-admin-actions">
+                          <div className="promotion-admin-actions row-actions">
                             <Button
                               variant="secondary"
                               disabled={!canManage || !realApiMode || busy || busyId === item.id}
@@ -627,19 +656,6 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
                             >
                               Sửa
                             </Button>
-                            {!(expired && !item.isActive) && (
-                              <Button
-                                variant={item.isActive ? 'danger' : 'secondary'}
-                                loading={busyId === item.id}
-                                disabled={!canManage || !realApiMode}
-                                onClick={() => {
-                                  if (item.isActive) setPendingStatusPromotion(item);
-                                  else void changeStatus(item);
-                                }}
-                              >
-                                {item.isActive ? 'Tắt mã' : 'Bật mã'}
-                              </Button>
-                            )}
                           </div>
                         </td>
                       </tr>

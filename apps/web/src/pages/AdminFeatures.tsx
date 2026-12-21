@@ -85,6 +85,7 @@ const employeeDisplayCode = (employee: Employee) => {
   return /^NV-[A-Z0-9-]+$/i.test(employee.code) ? employee.code : 'Chưa cấp mã';
 };
 const staffRoleLabels: Record<string, string> = {
+  ADMIN: 'Quản trị viên',
   SALES_STAFF: 'Nhân viên bán hàng',
   INVENTORY_STAFF: 'Nhân viên kho',
   CUSTOMER: 'Tài khoản khách',

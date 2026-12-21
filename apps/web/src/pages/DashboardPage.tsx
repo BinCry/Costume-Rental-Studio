@@ -16,6 +16,7 @@ import type { DemoScenario, QueueTask } from '../fixtures/types';
 import { apiEnabled, hasAccessToken, listDashboardTasks } from '../api/client';
 import { formatVietnamDateTime } from '../utils/date-format';
 
+import { tasksForRole } from './dashboardTasks';
 const groups: QueueTask['group'][] = [
   'Quá hạn',
   'Trong 2 giờ tới',
@@ -49,10 +50,12 @@ export function DashboardPage({
   scenario,
   go,
   initialBranch,
+  canConfirm = true,
 }: {
   scenario: DemoScenario;
   go: Navigate;
   initialBranch: string;
+  canConfirm?: boolean;
 }) {
   const realApiMode = apiEnabled && hasAccessToken();
   const [fixtureBranch, setFixtureBranch] = useState(initialBranch || branches[0]);
@@ -81,12 +84,14 @@ export function DashboardPage({
   const displayedGroups = realApiMode
     ? groups.filter((entry) => entry !== 'Chờ xác nhận lâu')
     : groups;
-  const displayedSummary = realApiMode
-    ? summary.filter((entry) => entry.kind !== 'payment')
-    : summary;
+  const displayedSummary = (
+    realApiMode ? summary.filter((entry) => entry.kind !== 'payment') : summary
+  ).filter((entry) => canConfirm || entry.kind !== 'pending');
   const effectiveKind = realApiMode && kind === 'payment' ? 'all' : kind;
   const effectivePriority = realApiMode && priority === 'Chờ xác nhận lâu' ? 'all' : priority;
-  const scoped = (data ?? []).filter((task) => task.branch === branch && !stale.includes(task.id));
+  const scoped = tasksForRole(data ?? [], { canConfirm }).filter(
+    (task) => task.branch === branch && !stale.includes(task.id),
+  );
   const visibleForDate = workDateInputValid
     ? scoped.filter(
         (task) =>
@@ -169,7 +174,11 @@ export function DashboardPage({
         </SelectField>
         <DateField
           label="Ngày cần xử lý"
-          hint="Việc chờ xác nhận và việc quá hạn luôn hiện, kể cả khác ngày."
+          hint={
+            canConfirm
+              ? 'Việc chờ xác nhận và việc quá hạn luôn hiện, kể cả khác ngày.'
+              : 'Việc quá hạn luôn hiện, kể cả khác ngày.'
+          }
           value={workDate}
           onChange={setWorkDateOverride}
           onValidityChange={setWorkDateInputValid}

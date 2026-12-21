@@ -9,6 +9,7 @@ import {
   blockOverdueLabel,
   blockStatusLabels,
   blockTypeLabels,
+  labelCase,
   conditionLabels,
   unitStatusLabels,
 } from './statusLabels';
@@ -164,18 +165,22 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  hideLabel = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Shows the label as the placeholder and keeps it for screen readers only. */
+  hideLabel?: boolean;
 }) {
   return (
     <Field
       label={label}
+      className={hideLabel ? 'field--label-hidden' : ''}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
+      placeholder={placeholder ?? (hideLabel ? label : undefined)}
     />
   );
 }
@@ -336,7 +341,7 @@ export function UnitDetailPanel({ unit, action }: { unit: Unit; action?: ReactNo
         unit.blocks.map((block, index) => (
           <div className="feature-list-row" key={index}>
             <strong>
-              {blockTypeLabels[block.type]} · {blockStatusLabels[block.status]}
+              {labelCase(blockTypeLabels[block.type])} · {blockStatusLabels[block.status]}
               {blockOverdueLabel(block) && (
                 <>
                   {' '}
