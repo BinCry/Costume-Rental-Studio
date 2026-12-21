@@ -67,7 +67,9 @@ test('requires confirmation before disabling a promotion', async ({ page }) => {
 
   await page.goto('/quan-tri/uu-dai');
   const row = page.locator('.promotion-admin-table tbody tr').filter({ hasText: 'STUDIO10' });
-  await row.getByRole('button', { name: 'Tắt mã', exact: true }).click();
+  const toggle = row.getByRole('switch', { name: 'Áp dụng mã STUDIO10' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await toggle.click();
 
   const confirmation = page.getByRole('dialog', { name: 'Tắt mã ưu đãi?' });
   await expect(confirmation).toBeVisible();
@@ -75,7 +77,7 @@ test('requires confirmation before disabling a promotion', async ({ page }) => {
   await confirmation.getByRole('button', { name: 'Tắt mã', exact: true }).click();
 
   await expect(page.getByText('Đã tắt mã ưu đãi.')).toBeVisible();
-  await expect(row.getByRole('button', { name: 'Bật mã', exact: true })).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
   expect(deactivationRequests).toBe(1);
 });
 
