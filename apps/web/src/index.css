@@ -212,7 +212,7 @@ small {
   display: none;
 }
 @media (min-width: 1080px) {
-  .site-header-auth .top-nav > :not(.nav-home) {
+  .site-header-auth .top-nav {
     display: none;
   }
   /* Equal side columns keep the customer tabs in the middle, signed in or not. */
@@ -9557,6 +9557,10 @@ small {
   justify-content: space-between;
   gap: 18px;
 }
+.report-control-row {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
 .report-control-heading > div {
   display: grid;
   gap: 4px;
@@ -9606,17 +9610,11 @@ small {
   box-shadow: 0 1px 4px rgb(25 20 24 / 12%);
   color: var(--brand-primary);
 }
-.report-control-row > .field {
-  width: min(220px, 100%);
-  margin: 0;
-}
 .report-custom-range {
   display: grid;
-  grid-template-columns: minmax(160px, 220px) minmax(160px, 220px) auto;
+  grid-template-columns: repeat(2, minmax(150px, 190px)) auto;
   align-items: end;
   gap: 12px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
 }
 .report-custom-range .button {
   min-height: 44px;
@@ -9667,7 +9665,7 @@ small {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 6px 0 8px;
+  margin: 8px 0 0;
   color: var(--text-secondary);
   font-size: 12px;
 }
@@ -9824,8 +9822,9 @@ small {
   .report-period-switch button {
     padding: 0 8px;
   }
-  .report-control-row > .field {
-    width: 100%;
+  .report-group-switch {
+    flex: none;
+    grid-template-columns: repeat(3, auto);
   }
   .report-custom-range {
     grid-template-columns: minmax(0, 1fr);
@@ -11737,6 +11736,24 @@ input[type='file']::file-selector-button:hover {
   margin-bottom: 12px;
   font-weight: 600;
   font-size: 14px;
+}
+.transfer-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+.transfer-toolbar > .field {
+  width: min(240px, 100%);
+}
+.transfer-create-dialog {
+  width: min(560px, 100%);
+}
+.transfer-create-dialog .detail-dialog-body > .feature-panel {
+  border: 0;
+  box-shadow: none;
+}
+.transfer-detail-dialog {
+  width: min(640px, 100%);
 }
 .transfer-next-step {
   display: block;

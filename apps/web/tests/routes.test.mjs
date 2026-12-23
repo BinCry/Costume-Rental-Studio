@@ -88,6 +88,13 @@ describe('role-specific portal routing', () => {
     expect(canActorUsePath('ADMIN', '/quan-tri/nhan-vien')).toBe(true);
   });
 
+  it('gives staff their own account page inside the staff portal', () => {
+    expect(pathFor('staffAccount')).toBe('/van-hanh/tai-khoan');
+    expect(canActorAccessScreen('STAFF', 'staffAccount')).toBe(true);
+    expect(canActorAccessScreen('CUSTOMER', 'staffAccount')).toBe(false);
+    expect(canActorAccessScreen('STAFF', 'account')).toBe(false);
+  });
+
   it('keeps Admin business operations in the admin portal with separate URLs', () => {
     const adminPaths = [
       '/quan-tri/don-thue',

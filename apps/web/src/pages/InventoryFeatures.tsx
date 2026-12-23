@@ -249,7 +249,7 @@ const transferStatus: Record<TransferStatus, string> = {
   APPROVED: 'Đã duyệt',
   IN_TRANSIT: 'Đang vận chuyển',
   RECEIVED: 'Đã nhận đủ',
-  REJECTED: 'Từ chối',
+  REJECTED: 'Đã từ chối',
   CANCELLED: 'Đã hủy',
 };
 const transferNextStep: Partial<Record<TransferStatus, string>> = {
@@ -1610,12 +1610,10 @@ export function TransfersPage({
         return (
           <div className="page">
             <PageHeading
-              eyebrow="KHO / ĐIỀU CHUYỂN"
               title="Điều chuyển chi nhánh"
               action={
                 canCreate ? (
                   <Button
-                    variant="secondary"
                     onClick={() => {
                       if (showCreateTransfer) {
                         setShowCreateTransfer(false);
@@ -1635,9 +1633,10 @@ export function TransfersPage({
               {canCreate && showCreateTransfer && (
                 <DetailDialog
                   title="Tạo phiếu điều chuyển"
+                  className="transfer-create-dialog"
                   onClose={() => setShowCreateTransfer(false)}
                 >
-                  <Panel title="Tạo yêu cầu">
+                  <Panel>
                     <div className="feature-filters">
                       {realApiMode ? (
                         <div className="field">
@@ -1740,24 +1739,26 @@ export function TransfersPage({
                   </Panel>
                 </DetailDialog>
               )}
-              <Panel title="Phiếu điều chuyển">
-                <label className="admin-model-search">
-                  Lọc theo trạng thái
-                  <select
-                    value={transferFilter}
-                    onChange={(event) =>
-                      setTransferFilter(event.target.value as typeof transferFilter)
-                    }
-                  >
-                    <option value="open">Đang cần xử lý</option>
-                    <option value="all">Tất cả</option>
-                    {Object.entries(transferStatus).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <Panel>
+                <div className="transfer-toolbar">
+                  <div className="field">
+                    <select
+                      aria-label="Lọc theo trạng thái"
+                      value={transferFilter}
+                      onChange={(event) =>
+                        setTransferFilter(event.target.value as typeof transferFilter)
+                      }
+                    >
+                      <option value="open">Cần xử lý</option>
+                      <option value="all">Tất cả</option>
+                      {Object.entries(transferStatus).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 {transfers.length === 0 ? (
                   <EmptyState title="Chưa có phiếu điều chuyển">
                     Tạo phiếu đầu tiên để theo dõi quá trình chuyển bộ.
@@ -1778,7 +1779,6 @@ export function TransfersPage({
                           <th scope="col">Bộ</th>
                           <th scope="col">Lý do</th>
                           <th scope="col">Trạng thái</th>
-                          <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1793,12 +1793,25 @@ export function TransfersPage({
                           .map((transfer) => (
                             <tr
                               key={transfer.code}
-                              className={
-                                detailOpen && current?.code === transfer.code ? 'selected' : ''
-                              }
+                              className={`row-clickable ${detailOpen && current?.code === transfer.code ? 'selected' : ''}`}
+                              onClick={() => {
+                                if (busy || (detailOpen && selected === transfer.code)) return;
+                                setSelected(transfer.code);
+                                setChecks({});
+                                setReason('');
+                                setIssue('');
+                                setNotice('');
+                                setDetailOpen(true);
+                              }}
                             >
                               <td data-label="Mã phiếu">
-                                <strong>{transfer.code}</strong>
+                                <button
+                                  type="button"
+                                  className="row-open"
+                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
+                                >
+                                  {transfer.code}
+                                </button>
                               </td>
                               <td data-label="Chi nhánh xuất">{transfer.from}</td>
                               <td data-label="Chi nhánh nhận">{transfer.to}</td>
@@ -1825,26 +1838,6 @@ export function TransfersPage({
                                   </small>
                                 )}
                               </td>
-                              <td data-label="Chi tiết">
-                                <Button
-                                  type="button"
-                                  variant="quiet"
-                                  disabled={busy}
-                                  aria-pressed={detailOpen && current?.code === transfer.code}
-                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
-                                  onClick={() => {
-                                    if (detailOpen && selected === transfer.code) return;
-                                    setSelected(transfer.code);
-                                    setChecks({});
-                                    setReason('');
-                                    setIssue('');
-                                    setNotice('');
-                                    setDetailOpen(true);
-                                  }}
-                                >
-                                  Chi tiết
-                                </Button>
-                              </td>
                             </tr>
                           ))}
                       </tbody>
@@ -1855,6 +1848,7 @@ export function TransfersPage({
               {detailOpen && current && (
                 <DetailDialog
                   title={`Phiếu điều chuyển ${current.code}`}
+                  className="transfer-detail-dialog"
                   onClose={() => setDetailOpen(false)}
                 >
                   <div

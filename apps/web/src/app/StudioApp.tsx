@@ -68,7 +68,6 @@ const scenarios: { value: DemoScenario; label: string }[] = [
 type DemoRole = 'CUSTOMER' | 'SALES_STAFF' | 'INVENTORY_STAFF' | 'ADMIN';
 type ApiIdentity = Awaited<ReturnType<typeof currentUser>>;
 const guestCustomerNav: { screen: Screen; label: string }[] = [
-  { screen: 'catalog', label: 'Trang chủ' },
   { screen: 'booking', label: 'Đặt thuê' },
 ];
 const customerNav: { screen: Screen; label: string }[] = [
@@ -85,6 +84,7 @@ const staffNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
   { screen: 'crm', label: 'Khách hàng', roles: ['SALES_STAFF'] },
   { screen: 'chatInbox', label: 'Tin nhắn', roles: ['SALES_STAFF'] },
   { screen: 'staffReports', label: 'Báo cáo', roles: ['SALES_STAFF'] },
+  { screen: 'staffAccount', label: 'Tài khoản', roles: ['SALES_STAFF', 'INVENTORY_STAFF'] },
 ];
 const adminNav: { screen: Screen; label: string; roles: DemoRole[] }[] = [
   { screen: 'reports', label: 'Tổng quan', roles: ['ADMIN'] },
@@ -111,6 +111,7 @@ const staffNavGroups: { id: string; label: string; screens: Screen[] }[] = [
   { id: 'customers', label: 'Khách hàng', screens: ['crm'] },
   { id: 'chat', label: 'Tin nhắn', screens: ['chatInbox'] },
   { id: 'reports', label: 'Báo cáo', screens: ['staffReports'] },
+  { id: 'account', label: 'Tài khoản', screens: ['staffAccount'] },
 ];
 const adminNavGroups: { id: string; label: string; screens: Screen[] }[] = [
   { id: 'overview', label: 'Tổng quan', screens: ['reports'] },
@@ -134,9 +135,10 @@ const staffNavIcons: Partial<Record<Screen, ComponentProps<typeof Icon>['name']>
   counter: 'plus',
   inventory: 'box',
   transfers: 'swap',
-  crm: 'user',
+  crm: 'users',
   chatInbox: 'message',
   staffReports: 'chart',
+  staffAccount: 'user',
   reports: 'grid',
   adminOrders: 'clipboard',
   adminCounter: 'plus',
@@ -799,6 +801,7 @@ function StudioAppContent({
         effectivePermissions.includes('reports.read.branch')
       );
     if (apiIdentity) {
+      if (screen === 'staffAccount') return actorGroup === 'STAFF';
       if ((screen === 'crm' || screen === 'adminCrm') && !canReadCustomerProfiles) return false;
       const permissions = requiredPermissions[screen];
       return permissions?.some((permission) => effectivePermissions.includes(permission)) ?? false;
@@ -980,11 +983,11 @@ function StudioAppContent({
                 }
               }}
             >
-              {nav.flatMap((item) => [
+              {(!apiIdentity || actorGroup === 'CUSTOMER') && <a href="/try-on/">Thử đồ ảo</a>}
+              {nav.map((item) => (
                 <a
                   key={item.screen}
                   href={pathFor(item.screen)}
-                  className={item.screen === 'catalog' ? 'nav-home' : undefined}
                   aria-current={activeNavScreen === item.screen ? 'page' : undefined}
                   onClick={(e) => {
                     e.preventDefault();
@@ -992,15 +995,8 @@ function StudioAppContent({
                   }}
                 >
                   {item.label}
-                </a>,
-                ...(item.screen === 'catalog'
-                  ? [
-                      <a key="virtual-try-on" href="/try-on/">
-                        Thử đồ ảo
-                      </a>,
-                    ]
-                  : []),
-              ])}
+                </a>
+              ))}
               {!authScreen && apiSessionReady && !apiIdentity && (
                 <>
                   <a
@@ -1610,7 +1606,7 @@ function StudioAppContent({
                 customerCode={customerCode}
               />
             )}
-            {route.screen === 'account' && (
+            {(route.screen === 'account' || route.screen === 'staffAccount') && (
               <AccountPage
                 scenario={scenario}
                 go={go}

@@ -3717,18 +3717,21 @@ export function ReportsPage({
   const loadReports = useCallback(
     (currentScenario: DemoScenario) =>
       branch
-        ? studioAdapter.reports(currentScenario, branch, {
-            from: range.from,
-            to: range.to,
-            groupBy,
-          })
+        ? studioAdapter
+            .reports(currentScenario, branch, {
+              from: range.from,
+              to: range.to,
+              groupBy,
+            })
+            .then((items) => items.map((item) => ({ ...item, loadedGroupBy: groupBy })))
         : Promise.resolve([]),
     [branch, range.from, range.to, groupBy],
   );
   const { loading, error, data, retry } = useFixtureResource(
     scenario,
     loadReports,
-    `${branch}:${range.from}:${range.to}:${groupBy}`,
+    // groupBy is left out so the page keeps its data and scroll position while only the chart reloads.
+    `${branch}:${range.from}:${range.to}`,
   );
   const choosePreset = (nextPreset: Exclude<ReportPreset, 'custom'>) => {
     const nextRange = recentDateRange(Number(nextPreset));
@@ -3785,13 +3788,15 @@ export function ReportsPage({
               </p>
             )}
             <section className="report-control-panel" aria-label="Bộ lọc báo cáo">
-              <div className="report-control-heading">
-                <div>
-                  <span className="report-control-label">CHI NHÁNH ĐANG XEM</span>
-                  <strong>{branch || 'Chưa chọn chi nhánh'}</strong>
+              {audience === 'admin' && (
+                <div className="report-control-heading">
+                  <div>
+                    <span className="report-control-label">CHI NHÁNH ĐANG XEM</span>
+                    <strong>{branch || 'Chưa chọn chi nhánh'}</strong>
+                  </div>
+                  <span className="report-active-period">{periodLabel}</span>
                 </div>
-                <span className="report-active-period">{periodLabel}</span>
-              </div>
+              )}
               <div className="report-control-row">
                 <div
                   className="report-period-switch"
@@ -3819,43 +3824,38 @@ export function ReportsPage({
                     </button>
                   ))}
                 </div>
-                <SelectField
-                  label="Gom số liệu theo"
-                  value={groupBy}
-                  onChange={(event) => setGroupBy(event.target.value as ReportRange['groupBy'])}
-                >
-                  <option value="day">Ngày</option>
-                  <option value="week">Tuần</option>
-                  <option value="month">Tháng</option>
-                </SelectField>
+                {preset === 'custom' && (
+                  <div className="report-custom-range">
+                    <DateField
+                      label="Từ ngày"
+                      value={draftFrom}
+                      max={draftTo || today}
+                      onChange={setDraftFrom}
+                      onValidityChange={setDraftFromValid}
+                    />
+                    <DateField
+                      label="Đến ngày"
+                      value={draftTo}
+                      min={draftFrom}
+                      max={today}
+                      onChange={setDraftTo}
+                      onValidityChange={setDraftToValid}
+                    />
+                    <Button
+                      variant="primary"
+                      disabled={!draftRangeValid}
+                      onClick={applyCustomRange}
+                    >
+                      Áp dụng
+                    </Button>
+                    {!draftRangeValid && (
+                      <p className="report-range-error" role="alert">
+                        Chọn ngày hợp lệ trong tối đa 366 ngày và không vượt quá hôm nay.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
-              {preset === 'custom' && (
-                <div className="report-custom-range">
-                  <DateField
-                    label="Từ ngày"
-                    value={draftFrom}
-                    max={draftTo || today}
-                    onChange={setDraftFrom}
-                    onValidityChange={setDraftFromValid}
-                  />
-                  <DateField
-                    label="Đến ngày"
-                    value={draftTo}
-                    min={draftFrom}
-                    max={today}
-                    onChange={setDraftTo}
-                    onValidityChange={setDraftToValid}
-                  />
-                  <Button variant="primary" disabled={!draftRangeValid} onClick={applyCustomRange}>
-                    Áp dụng khoảng ngày
-                  </Button>
-                  {!draftRangeValid && (
-                    <p className="report-range-error" role="alert">
-                      Chọn ngày hợp lệ trong tối đa 366 ngày và không vượt quá hôm nay.
-                    </p>
-                  )}
-                </div>
-              )}
             </section>
             {!branch || !report ? (
               <EmptyState title={branch ? 'Chưa có số liệu trong kỳ này' : 'Chưa chọn chi nhánh'}>
@@ -3924,11 +3924,45 @@ export function ReportsPage({
                     </Panel>
                   </div>
                 )}
-                <Panel title="Doanh thu thuê theo thời gian" className="report-chart-panel">
+                <Panel
+                  title="Doanh thu thuê theo thời gian"
+                  className="report-chart-panel"
+                  action={
+                    <div
+                      className="report-period-switch report-group-switch"
+                      role="group"
+                      aria-label="Gom số liệu theo"
+                    >
+                      {(
+                        [
+                          ['day', 'Ngày'],
+                          ['week', 'Tuần'],
+                          ['month', 'Tháng'],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <button
+                          type="button"
+                          className={groupBy === value ? 'active' : ''}
+                          aria-pressed={groupBy === value}
+                          key={value}
+                          onClick={() => setGroupBy(value)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  }
+                >
+                  <div aria-busy={report.loadedGroupBy !== groupBy}>
+                    <RevenueTrendChart
+                      key={report.loadedGroupBy}
+                      points={report.revenuePeriods ?? []}
+                      groupBy={report.loadedGroupBy}
+                    />
+                  </div>
                   <div className="report-chart-legend">
                     <span aria-hidden="true" /> Tiền thuê đã ghi nhận
                   </div>
-                  <RevenueTrendChart points={report.revenuePeriods ?? []} groupBy={groupBy} />
                 </Panel>
                 <div
                   className={`feature-two-column report-detail-grid ${realApiMode ? 'report-detail-grid--single' : ''}`}

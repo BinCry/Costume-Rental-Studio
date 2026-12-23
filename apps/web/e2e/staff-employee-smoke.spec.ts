@@ -336,9 +336,11 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   await page.route('**/api/v1/reports/payments**', (route) =>
     fulfillJson(route, { byStatus: [], byMethod: [] }),
   );
-  await page.route('**/api/v1/reports/revenue**', (route) =>
-    fulfillJson(route, { totalRevenueVnd: 120000, periods: [] }),
-  );
+  const revenueGroups: (string | null)[] = [];
+  await page.route('**/api/v1/reports/revenue**', (route) => {
+    revenueGroups.push(new URL(route.request().url()).searchParams.get('groupBy'));
+    return fulfillJson(route, { totalRevenueVnd: 120000, periods: [] });
+  });
   await page.route('**/api/v1/reports/inventory**', (route) =>
     fulfillJson(route, { totalUnits: 1, byOperationalStatus: [], byConditionGrade: [] }),
   );
@@ -377,7 +379,22 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   await page.keyboard.press('Escape');
   await expect.poll(sidebarWidth).toBe(72);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await expect(page.getByRole('region', { name: 'Bộ lọc báo cáo' })).toContainText(branchName);
+  const reportFilter = page.getByRole('region', { name: 'Bộ lọc báo cáo' });
+  await expect(reportFilter).not.toContainText(branchName);
+  await reportFilter.getByRole('button', { name: 'Tùy chỉnh' }).click();
+  await expect(reportFilter.getByRole('button', { name: 'Áp dụng', exact: true })).toBeVisible();
+
+  // Regrouping reloads only the chart: the page keeps its place instead of flashing a skeleton.
+  const weekly = page
+    .getByRole('group', { name: 'Gom số liệu theo' })
+    .getByRole('button', { name: 'Tuần' });
+  await weekly.scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await weekly.click();
+  await expect(weekly).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => revenueGroups.at(-1)).toBe('week');
+  await expect(weekly).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   await expect(
     page
       .locator('.feature-panel')
@@ -396,4 +413,61 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   await expect(page.locator('.report-export-status')).toHaveText(
     'Đã tải báo cáo xuống dưới dạng tệp CSV.',
   );
+});
+
+test('warehouse staff open a transfer from its row and have an account page', async ({ page }) => {
+  await mockStaffSession(page);
+  await page.route('**/api/v1/auth/me', (route) =>
+    fulfillJson(route, {
+      ...staffIdentity,
+      displayName: 'Nhân viên kho',
+      roles: [
+        {
+          ...staffIdentity.roles[0],
+          roleCode: 'INVENTORY_STAFF',
+          name: 'Nhân viên kho',
+          permissions: [
+            { code: 'rentals.read.branch', scope: 'BRANCH' },
+            { code: 'inventory.read.branch', scope: 'BRANCH' },
+            { code: 'transfers.manage.branch', scope: 'BRANCH' },
+          ],
+        },
+      ],
+    }),
+  );
+  await page.route('**/api/v1/inventory/transfers**', (route) =>
+    fulfillJson(route, {
+      items: [
+        {
+          id: 'e2e-transfer',
+          transferCode: 'DC-E2E-1',
+          status: 'IN_TRANSIT',
+          version: 1,
+          requestNote: 'Phục vụ đơn cuối tuần',
+          fromBranch: { id: branchId, name: branchName },
+          toBranch: { id: 'e2e-branch-q3', name: 'Costume Studio Quận 3' },
+          items: [{ unitId: 'u1', conditionOut: 'GOOD', unit: { unitCode: 'UNIT-006' } }],
+        },
+      ],
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/van-hanh/dieu-chuyen');
+  await expect(page.getByRole('heading', { name: 'Điều chuyển chi nhánh' })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Chi tiết' })).toHaveCount(0);
+  await page.getByText('Phục vụ đơn cuối tuần').click();
+  const detail = page.getByRole('dialog', { name: 'Phiếu điều chuyển DC-E2E-1' });
+  await expect(detail).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await page.getByRole('button', { name: 'Chi tiết phiếu DC-E2E-1' }).press('Enter');
+  await expect(detail).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('link', { name: 'Tài khoản', exact: true }).click();
+  await expect(page).toHaveURL('/van-hanh/tai-khoan');
+  const main = page.locator('main');
+  await expect(main.getByRole('heading', { name: 'Tài khoản' })).toBeVisible();
+  await expect(main).toContainText('staff@example.test');
+  await expect(page.locator('.section-nav')).toBeVisible();
 });

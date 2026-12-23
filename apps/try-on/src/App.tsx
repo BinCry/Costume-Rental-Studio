@@ -1067,10 +1067,8 @@ export default function App() {
           className={`studio-links${mobileMenuOpen ? 'open' : ''}`}
           aria-label="Điều hướng Studio"
         >
-          <a ref={firstMobileNavLinkRef} href="/" onClick={() => setMobileMenuOpen(false)}>
-            Trang chủ
-          </a>
           <a
+            ref={firstMobileNavLinkRef}
             className="active"
             href="/try-on/"
             aria-current="page"
