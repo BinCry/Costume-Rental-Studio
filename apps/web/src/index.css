@@ -4898,8 +4898,9 @@ small {
   overflow-wrap: anywhere;
   word-break: normal;
 }
-.account-page--profile {
-  width: min(100% - 48px, 760px);
+.page.account-page--profile {
+  width: min(100% - 32px, 760px);
+  margin-inline: auto;
 }
 .account-avatar {
   display: grid;
@@ -10144,6 +10145,7 @@ small {
   }
 
   .app-staff > .site-footer {
+    grid-column: 1 / -1;
     grid-row: 2;
   }
 
@@ -11910,6 +11912,10 @@ select:disabled {
 }
 
 /* Staff sidebar: brand row, icons and the collapse control. */
+.section-nav-head,
+.staff-menu-account {
+  align-self: stretch;
+}
 .section-nav-head {
   display: flex;
   flex: 0 0 auto;
@@ -12024,4 +12030,17 @@ select:disabled {
     width: 256px;
     box-shadow: var(--shadow-overlay);
   }
+}
+
+.account-edit-dialog {
+  width: min(520px, 100%);
+}
+.account-edit-dialog .dialog-body {
+  padding: 20px 24px 24px;
+}
+.destructive-area {
+  text-align: end;
+}
+.booking-success .success-code {
+  margin-block-start: var(--space-2);
 }

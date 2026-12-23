@@ -208,10 +208,15 @@ test.describe('customer login navigation', () => {
     const detailPath = '/trang-phuc/ao-dai-lina';
     await page.goto(detailPath);
     await page.getByRole('link', { name: 'Đăng nhập', exact: true }).click();
-    await expect(page).toHaveURL(`/dang-nhap?next=${encodeURIComponent(detailPath)}`);
+    // The page may already have added the default size and dates to its own address.
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/dang-nhap' &&
+        new URL(url.searchParams.get('next') ?? '', url).pathname === detailPath,
+    );
 
     await submitPasswordLogin(page);
-    await expect(page).toHaveURL(detailPath);
+    await expect(page).toHaveURL((url) => url.pathname === detailPath);
   });
 
   for (const { label, next } of [

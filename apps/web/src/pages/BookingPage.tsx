@@ -1555,7 +1555,9 @@ export function BookingPage({
                   <div>
                     <span>Liên hệ</span>
                     <strong>
-                      {draft.name} · {displayPhone(draft.phone)}
+                      {draft.name || draft.phone
+                        ? [draft.name, displayPhone(draft.phone)].filter(Boolean).join(' · ')
+                        : 'Chưa nhập'}
                     </strong>
                   </div>
                   <div>
