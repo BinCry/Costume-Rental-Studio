@@ -152,7 +152,8 @@ const PANTS_EDGES: readonly (readonly [string, string])[] = [
 
 /** Which anchors the editor shows/drags for the current category + sleeves. */
 function editorSpec(category: UploadCategory, sleeves: SleeveLength) {
-  if (category === 'pants') return { names: [...SKIRT_ANCHOR_NAMES] as string[], edges: PANTS_EDGES };
+  if (category === 'pants')
+    return { names: [...SKIRT_ANCHOR_NAMES] as string[], edges: PANTS_EDGES };
   const names: string[] = [...ANCHOR_NAMES];
   const edges = [...TOP_EDGES];
   if (sleeves === 'half') {
@@ -160,7 +161,12 @@ function editorSpec(category: UploadCategory, sleeves: SleeveLength) {
     edges.push(['shoulderL', 'cuffL'], ['shoulderR', 'cuffR']);
   } else if (sleeves === 'full') {
     names.push('elbowL', 'cuffL', 'elbowR', 'cuffR');
-    edges.push(['shoulderL', 'elbowL'], ['elbowL', 'cuffL'], ['shoulderR', 'elbowR'], ['elbowR', 'cuffR']);
+    edges.push(
+      ['shoulderL', 'elbowL'],
+      ['elbowL', 'cuffL'],
+      ['shoulderR', 'elbowR'],
+      ['elbowR', 'cuffR'],
+    );
   }
   return { names, edges };
 }
@@ -174,7 +180,12 @@ function editorSpec(category: UploadCategory, sleeves: SleeveLength) {
  */
 function applySleeveShape(anchors: AnchorMap, sleeves: SleeveLength): AnchorMap {
   const out: AnchorMap = { ...anchors };
-  const wanted = sleeves === 'full' ? ['elbowL', 'cuffL', 'elbowR', 'cuffR'] : sleeves === 'half' ? ['cuffL', 'cuffR'] : [];
+  const wanted =
+    sleeves === 'full'
+      ? ['elbowL', 'cuffL', 'elbowR', 'cuffR']
+      : sleeves === 'half'
+        ? ['cuffL', 'cuffR']
+        : [];
   for (const name of ['elbowL', 'cuffL', 'elbowR', 'cuffR']) {
     if (!wanted.includes(name)) delete out[name];
   }
@@ -189,8 +200,10 @@ function applySleeveShape(anchors: AnchorMap, sleeves: SleeveLength): AnchorMap 
   const defaults: Record<string, Point> = {
     elbowL: [sL[0] - w * 0.12, sL[1] + h * 0.45],
     elbowR: [sR[0] + w * 0.12, sR[1] + h * 0.45],
-    cuffL: sleeves === 'full' ? [sL[0] - w * 0.15, sL[1] + h * 0.8] : [sL[0] - w * 0.1, sL[1] + h * 0.3],
-    cuffR: sleeves === 'full' ? [sR[0] + w * 0.15, sR[1] + h * 0.8] : [sR[0] + w * 0.1, sR[1] + h * 0.3],
+    cuffL:
+      sleeves === 'full' ? [sL[0] - w * 0.15, sL[1] + h * 0.8] : [sL[0] - w * 0.1, sL[1] + h * 0.3],
+    cuffR:
+      sleeves === 'full' ? [sR[0] + w * 0.15, sR[1] + h * 0.8] : [sR[0] + w * 0.1, sR[1] + h * 0.3],
   };
   for (const name of wanted) {
     if (!out[name]) out[name] = defaults[name];
@@ -230,7 +243,13 @@ interface Props {
  * All client-side; the matting model downloads lazily on first use of this
  * panel, independent of (and lazier than) the depth model.
  */
-export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, initiallyOpen = false, onClose }: Props) {
+export function GarmentUpload({
+  onGarmentAdded,
+  previewImage,
+  previewResult,
+  initiallyOpen = false,
+  onClose,
+}: Props) {
   const matting = useMatting();
   const [step, setStep] = useState<UploadStep>(() =>
     initiallyOpen ? { kind: 'front-select' } : { kind: 'closed' },
@@ -311,7 +330,8 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
       // Category was chosen before upload (it decides which half of a worn
       // outfit to extract), so only refine the LENGTH from the silhouette —
       // and only for top-like garments, since pants set their own default.
-      if (category !== 'pants') setLength(suggestMeta(front.image.width, front.image.height).length);
+      if (category !== 'pants')
+        setLength(suggestMeta(front.image.width, front.image.height).length);
       front.anchors = suggestFor(front, category, sleeves);
       setStep({ kind: 'front-edit', front });
     } catch {
@@ -354,7 +374,10 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
         if (prev.kind !== 'front-edit') return prev;
         void (async () => {
           setError(null);
-          setStep({ kind: 'front-processing', note: 'Đang tách lại ảnh theo loại trang phục mới…' });
+          setStep({
+            kind: 'front-processing',
+            note: 'Đang tách lại ảnh theo loại trang phục mới…',
+          });
           try {
             const front = await processPhoto(prev.front.file, targetFor(next));
             if (!front) {
@@ -375,7 +398,10 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
 
     setStep((prev) => {
       if (prev.kind === 'front-edit') {
-        return { ...prev, front: { ...prev.front, anchors: suggestFor(prev.front, next, sleeves) } };
+        return {
+          ...prev,
+          front: { ...prev.front, anchors: suggestFor(prev.front, next, sleeves) },
+        };
       }
       if (prev.kind === 'back-edit') {
         return {
@@ -393,7 +419,10 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
     setSleeves(next);
     setStep((prev) => {
       if (prev.kind === 'front-edit') {
-        return { ...prev, front: { ...prev.front, anchors: applySleeveShape(prev.front.anchors, next) } };
+        return {
+          ...prev,
+          front: { ...prev.front, anchors: applySleeveShape(prev.front.anchors, next) },
+        };
       }
       if (prev.kind === 'back-edit') {
         return {
@@ -466,7 +495,16 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
     return (
       <div className="garment-upload-trigger-wrap">
         <button type="button" className="garment-upload-trigger-btn" onClick={open}>
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
@@ -487,9 +525,22 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
         close();
       }}
     >
-      <div className="controls">
-        <span className="hint">Tải lên trang phục của bạn</span>
-        <button onClick={close}>Đóng</button>
+      <div className="upload-head">
+        <h2>Tải lên trang phục của bạn</h2>
+        <button type="button" className="upload-close" onClick={close} aria-label="Đóng">
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
       </div>
 
       {matting.status === 'downloading' && (
@@ -498,8 +549,16 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
           {matting.progress !== null ? `${Math.round(matting.progress * 100)}%` : ''}
         </p>
       )}
-      {matting.status === 'error' && <p className="error" role="alert">Không tải được công cụ tách nền. Hãy đóng cửa sổ và thử lại.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {matting.status === 'error' && (
+        <p className="error" role="alert">
+          Không tải được công cụ tách nền. Hãy đóng cửa sổ và thử lại.
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
 
       {step.kind === 'front-select' && (
         <>
@@ -507,9 +566,12 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
               worn photo contains both a top and a bottom, and which one gets
               extracted depends on this. Guessing from the silhouette would
               pull the model's shirt out of a trousers photo half the time. */}
-          <label>
-            Loại trang phục{' '}
-            <select value={category} onChange={(e) => changeCategory(e.target.value as UploadCategory)}>
+          <label className="upload-field">
+            Loại trang phục
+            <select
+              value={category}
+              onChange={(e) => changeCategory(e.target.value as UploadCategory)}
+            >
               {UPLOAD_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
                   {categoryLabels[c]}
@@ -518,14 +580,22 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
             </select>
           </label>
           <p className="hint">
-            Bạn có thể dùng ảnh chụp trang phục trải phẳng, treo trên móc hoặc đang mặc.
-            Nếu ảnh có người, công cụ sẽ chỉ giữ lại {category === 'pants' ? 'phần quần' : 'phần trang phục đã chọn'}.
+            Bạn có thể dùng ảnh chụp trang phục trải phẳng, treo trên móc hoặc đang mặc. Nếu ảnh có
+            người, công cụ sẽ chỉ giữ lại{' '}
+            {category === 'pants' ? 'phần quần' : 'phần trang phục đã chọn'}.
           </p>
-          <label>
-            Ảnh mặt trước{' '}
+          <label className="upload-drop">
+            <UploadIcon />
+            <strong>Ảnh mặt trước</strong>
+            <span>
+              {matting.status === 'ready'
+                ? 'Kéo ảnh vào đây hoặc bấm để chọn'
+                : 'Đang chuẩn bị công cụ…'}
+            </span>
             <input
               type="file"
               accept="image/*"
+              aria-label="Ảnh mặt trước"
               disabled={matting.status !== 'ready'}
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -553,14 +623,19 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
               anchors={step.front.anchors}
               names={spec.names}
               edges={spec.edges}
-              onChange={(anchors) => setStep({ kind: 'front-edit', front: { ...step.front, anchors } })}
+              onChange={(anchors) =>
+                setStep({ kind: 'front-edit', front: { ...step.front, anchors } })
+              }
             />
             {preview(step.front)}
           </div>
-          <div className="controls">
-            <label>
-              Loại trang phục{' '}
-              <select value={category} onChange={(e) => changeCategory(e.target.value as UploadCategory)}>
+          <div className="upload-options">
+            <label className="upload-field">
+              Loại trang phục
+              <select
+                value={category}
+                onChange={(e) => changeCategory(e.target.value as UploadCategory)}
+              >
                 {UPLOAD_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {categoryLabels[c]}
@@ -569,9 +644,12 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
               </select>
             </label>
             {!isPants && (
-              <label>
-                Kiểu tay áo{' '}
-                <select value={sleeves} onChange={(e) => changeSleeves(e.target.value as SleeveLength)}>
+              <label className="upload-field">
+                Kiểu tay áo
+                <select
+                  value={sleeves}
+                  onChange={(e) => changeSleeves(e.target.value as SleeveLength)}
+                >
                   {SLEEVE_LENGTHS.map((s) => (
                     <option key={s} value={s}>
                       {sleeveLabels[s]}
@@ -580,8 +658,8 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
                 </select>
               </label>
             )}
-            <label>
-              Độ dài{' '}
+            <label className="upload-field">
+              Độ dài
               <select value={length} onChange={(e) => setLength(e.target.value as HemLength)}>
                 {lengthOptions.map((l) => (
                   <option key={l} value={l}>
@@ -591,12 +669,22 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
               </select>
             </label>
           </div>
-          <div className="controls">
+          <div className="upload-actions">
             {isPants ? (
               // Pants have no back-photo support (see schema.ts PantsGarment).
-              <button onClick={() => void save(step.front, undefined)}>Lưu</button>
+              <button
+                type="button"
+                className="upload-primary"
+                onClick={() => void save(step.front, undefined)}
+              >
+                Lưu
+              </button>
             ) : (
-              <button onClick={() => setStep({ kind: 'back-select', front: step.front })}>
+              <button
+                type="button"
+                className="upload-primary"
+                onClick={() => setStep({ kind: 'back-select', front: step.front })}
+              >
                 Tiếp tục
               </button>
             )}
@@ -607,21 +695,34 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
       {step.kind === 'back-select' && (
         <>
           <p className="hint">Bạn có thể thêm ảnh mặt sau hoặc lưu ngay với ảnh mặt trước.</p>
-          <div className="controls">
-            <label>
-              Ảnh mặt sau{' '}
-              <input
-                type="file"
-                accept="image/*"
-                disabled={matting.status !== 'ready'}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void onBackFile(step.front, file);
-                }}
-              />
-            </label>
-            <button onClick={() => void save(step.front, undefined)}>Bỏ qua và lưu</button>
+          <label className="upload-drop">
+            <UploadIcon />
+            <strong>Ảnh mặt sau</strong>
+            <span>
+              {matting.status === 'ready'
+                ? 'Kéo ảnh vào đây hoặc bấm để chọn'
+                : 'Đang chuẩn bị công cụ…'}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              aria-label="Ảnh mặt sau"
+              disabled={matting.status !== 'ready'}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void onBackFile(step.front, file);
+              }}
+            />
+          </label>
+          <div className="upload-actions">
+            <button
+              type="button"
+              className="upload-primary"
+              onClick={() => void save(step.front, undefined)}
+            >
+              Bỏ qua và lưu
+            </button>
           </div>
         </>
       )}
@@ -638,14 +739,40 @@ export function GarmentUpload({ onGarmentAdded, previewImage, previewResult, ini
               setStep({ kind: 'back-edit', front: step.front, back: { ...step.back, anchors } })
             }
           />
-          <div className="controls">
-            <button onClick={() => void save(step.front, step.back)}>Lưu</button>
+          <div className="upload-actions">
+            <button
+              type="button"
+              className="upload-primary"
+              onClick={() => void save(step.front, step.back)}
+            >
+              Lưu
+            </button>
           </div>
         </>
       )}
 
       {step.kind === 'saving' && <p className="hint">Đang lưu…</p>}
     </dialog>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="24"
+      height="24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="17 8 12 3 7 8" />
+      <line x1="12" y1="3" x2="12" y2="15" />
+    </svg>
   );
 }
 

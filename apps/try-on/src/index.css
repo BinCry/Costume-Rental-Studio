@@ -2426,3 +2426,235 @@ main {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Garment upload dialog */
+.garment-upload[open] {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+  padding: 20px 24px 24px;
+}
+.garment-upload[open]:has(.anchor-edit-row) {
+  max-width: 780px;
+}
+.garment-upload p {
+  margin: 0;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.garment-upload p.error {
+  color: #b91c1c;
+}
+.upload-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.upload-head h2 {
+  margin: 0;
+  color: var(--studio-ink);
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+.upload-close {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-inline-end: -10px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--studio-ink);
+}
+.upload-close:hover {
+  background: #fdf2f6;
+}
+.upload-field {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 6px;
+  color: var(--studio-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.upload-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.upload-drop {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  padding: 28px 16px;
+  justify-items: center;
+  border: 1px dashed #d9c8d0;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--studio-muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+.upload-drop strong {
+  color: var(--studio-ink);
+}
+.upload-drop svg {
+  color: var(--studio-wine);
+}
+.upload-drop:hover {
+  border-color: var(--studio-wine);
+  background: #fdf2f6;
+}
+.upload-drop:focus-within {
+  outline: 3px solid var(--studio-wine);
+  outline-offset: 2px;
+}
+.upload-drop:has(input:disabled) {
+  opacity: 0.65;
+}
+.upload-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.upload-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.upload-primary {
+  min-width: 120px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--studio-wine);
+  border-radius: 10px;
+  background: var(--studio-wine);
+  color: #fff;
+  font-weight: 600;
+}
+.upload-primary:hover {
+  border-color: var(--studio-wine-deep);
+  background: var(--studio-wine-deep);
+}
+
+/* One dropdown look for every select: native semantics, shared arrow and menu. */
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #a8959d;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--studio-ink);
+  font-size: 0.9rem;
+  appearance: none;
+  padding-inline-end: 38px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 12px center !important;
+  background-size: 18px !important;
+  cursor: pointer;
+}
+select:disabled {
+  cursor: not-allowed;
+}
+@supports (appearance: base-select) {
+  select,
+  ::picker(select) {
+    appearance: base-select;
+  }
+  select {
+    align-items: center;
+    padding-inline-end: 12px !important;
+    background-image: none !important;
+    text-align: start;
+  }
+  select::picker-icon {
+    width: 18px;
+    height: 18px;
+    margin-inline-start: auto;
+    background: currentcolor;
+    color: var(--studio-muted);
+    content: '';
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    transition: rotate 160ms ease;
+  }
+  select:open::picker-icon {
+    rotate: 180deg;
+  }
+  ::picker(select) {
+    max-height: min(320px, 60vh);
+    margin-block: 4px;
+    padding: 4px;
+    border: 1px solid var(--studio-line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--studio-ink);
+    box-shadow: 0 8px 24px rgb(23 23 23 / 12%);
+  }
+  select option {
+    min-height: 40px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 20px;
+  }
+  select option:hover,
+  select option:focus-visible {
+    outline: 0;
+    background: #f7f2f4;
+  }
+  select option:checked {
+    background: #fdf2f6;
+    color: var(--studio-wine-deep);
+    font-weight: 600;
+  }
+  select option:disabled {
+    color: var(--studio-muted);
+    opacity: 0.6;
+  }
+  select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--studio-wine);
+  }
+}
+
+/* Same centred tabs and logout icon as the main site header. */
+.studio-account .studio-logout {
+  display: grid;
+  width: 44px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: transparent;
+}
+.studio-account .studio-logout:hover {
+  background: #f4f4f5;
+  color: var(--studio-wine);
+}
+@media (min-width: 1080px) {
+  .studio-nav {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+  }
+  .studio-links {
+    margin-left: 0;
+  }
+  .studio-brand {
+    justify-self: start;
+  }
+  .studio-account {
+    grid-column: 3;
+    justify-self: end;
+  }
+}

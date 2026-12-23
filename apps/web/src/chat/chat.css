@@ -20,7 +20,7 @@
 }
 
 .chat-launcher--booking {
-  inset-block-end: calc(var(--chat-bottom-gap) + var(--chat-lift, 0px));
+  inset-block-end: var(--chat-bottom-gap);
 }
 
 .chat-launcher[hidden] {
@@ -615,5 +615,12 @@ body:has([role='dialog'][aria-modal='true']) .chat-launcher {
   }
   .chat-widget-destination .branch-location-note {
     display: none;
+  }
+}
+
+/* Only narrow layouts put the sticky booking actions under the chat button. */
+@media (max-width: 1199px) {
+  .chat-launcher--booking {
+    inset-block-end: calc(var(--chat-bottom-gap) + 60px);
   }
 }

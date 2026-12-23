@@ -348,6 +348,32 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
     .locator('.app-staff > .section-nav')
     .evaluate((element) => element.getBoundingClientRect().height);
   expect(sidebarHeight).toBe(900);
+
+  const sidebar = page.locator('.app-staff > .section-nav');
+  const sidebarWidth = () => sidebar.evaluate((element) => element.getBoundingClientRect().width);
+  await page.getByRole('button', { name: 'Thu gọn thanh điều hướng' }).click();
+  await expect.poll(sidebarWidth).toBe(72);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Báo cáo vận hành' })).toBeVisible();
+  await expect.poll(sidebarWidth).toBe(72);
+  await expect(sidebar.getByRole('link', { name: 'Báo cáo', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Mở rộng thanh điều hướng' }).click();
+  await expect.poll(sidebarWidth).toBe(256);
+
+  // Smaller screens keep the sidebar as an icon rail instead of switching to a top bar.
+  for (const width of [1024, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.app-staff > .site-header')).toBeHidden();
+    await expect.poll(sidebarWidth).toBe(72);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+  }
+  await page.getByRole('button', { name: 'Mở rộng thanh điều hướng' }).click();
+  await expect.poll(sidebarWidth).toBe(256);
+  await page.keyboard.press('Escape');
+  await expect.poll(sidebarWidth).toBe(72);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByRole('region', { name: 'Bộ lọc báo cáo' })).toContainText(branchName);
   await expect(
     page

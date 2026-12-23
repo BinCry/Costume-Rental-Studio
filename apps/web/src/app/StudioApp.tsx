@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Icon } from '../components/ui';
 import { BrandLogoMark } from '../components/BrandLogoMark';
@@ -127,6 +128,41 @@ const adminNavGroups: { id: string; label: string; screens: Screen[] }[] = [
     screens: ['employees', 'roles', 'branches', 'policies', 'promotions'],
   },
 ];
+const staffNavIcons: Partial<Record<Screen, ComponentProps<typeof Icon>['name']>> = {
+  dashboard: 'grid',
+  orders: 'clipboard',
+  counter: 'plus',
+  inventory: 'box',
+  transfers: 'swap',
+  crm: 'user',
+  chatInbox: 'message',
+  staffReports: 'chart',
+  reports: 'grid',
+  adminOrders: 'clipboard',
+  adminCounter: 'plus',
+  adminInventory: 'box',
+  adminTransfers: 'swap',
+  adminCrm: 'user',
+  adminChatInbox: 'message',
+  adminReviews: 'star',
+  adminCatalog: 'tag',
+  employees: 'users',
+  roles: 'shield',
+  branches: 'store',
+  policies: 'document',
+  promotions: 'percent',
+};
+const sidebarCollapsedKey = 'costume-rental.sidebar-collapsed';
+const wideStaffNavQuery = '(min-width: 1200px)';
+/** Wide screens remember the choice; narrower ones start with the icon rail. */
+function initialSidebarCollapsed() {
+  if (!window.matchMedia(wideStaffNavQuery).matches) return true;
+  try {
+    return window.localStorage.getItem(sidebarCollapsedKey) === '1';
+  } catch {
+    return false;
+  }
+}
 const isStaff = (screen: Screen) =>
   ![
     'catalog',
@@ -242,8 +278,12 @@ function StudioAppContent({
   const [customerCode, setCustomerCode] = useState('KH-001');
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileStaffNav, setMobileStaffNav] = useState(
-    () => window.matchMedia('(max-width: 1199px)').matches,
+    () => window.matchMedia('(max-width: 767px)').matches,
   );
+  const [wideStaffNav, setWideStaffNav] = useState(
+    () => window.matchMedia(wideStaffNavQuery).matches,
+  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(initialSidebarCollapsed);
   const [signingOut, setSigningOut] = useState(false);
   const [expandedStaffGroup, setExpandedStaffGroup] = useState<string | null>(
     () =>
@@ -327,10 +367,19 @@ function StudioAppContent({
     };
   }, [sessionRetryRevision]);
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 1199px)');
-    const update = () => setMobileStaffNav(media.matches);
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    const mobile = window.matchMedia('(max-width: 767px)');
+    const wide = window.matchMedia(wideStaffNavQuery);
+    const update = () => {
+      setMobileStaffNav(mobile.matches);
+      setWideStaffNav(wide.matches);
+      setSidebarCollapsed(initialSidebarCollapsed());
+    };
+    mobile.addEventListener('change', update);
+    wide.addEventListener('change', update);
+    return () => {
+      mobile.removeEventListener('change', update);
+      wide.removeEventListener('change', update);
+    };
   }, []);
   const go: Navigate = (screen, params) => {
     window.history.pushState(null, '', pathFor(screen, params));
@@ -448,6 +497,23 @@ function StudioAppContent({
     staffSessionUnverified && apiSessionReady && Boolean(apiSessionError);
   const staffSessionMissing = staffSessionUnverified && apiSessionReady && !apiSessionError;
   const mobileDrawerOpen = staff && menuOpen && mobileStaffNav;
+  const sidebarRail = staff && !mobileStaffNav && sidebarCollapsed;
+  // Between phone and desktop widths the opened sidebar floats over the page.
+  const sidebarFloating = staff && !mobileStaffNav && !wideStaffNav && !sidebarCollapsed;
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    if (!wideStaffNav) return;
+    try {
+      window.localStorage.setItem(sidebarCollapsedKey, next ? '1' : '0');
+    } catch {
+      // The choice still applies until the page is reloaded.
+    }
+  };
+  const openStaffScreen = (screen: Screen) => {
+    if (sidebarFloating) setSidebarCollapsed(true);
+    go(screen);
+  };
   useEffect(() => {
     if (mobileStaffNav && !mobileDrawerOpen) return;
     const navigation = sectionNavRef.current;
@@ -820,6 +886,11 @@ function StudioAppContent({
     ...(p.get('next') ? { next: p.get('next')! } : {}),
     ...(p.get('portal') ? { portal: p.get('portal')! } : {}),
   };
+  const parentScreens: Partial<Record<Screen, Screen>> = {
+    detail: 'catalog',
+    myRentalDetail: 'myRentals',
+  };
+  const activeCustomerScreen = parentScreens[route.screen] ?? route.screen;
   const publicAuthParams: Record<string, string> = {};
   if (!authScreen && !staff) {
     publicAuthParams.next =
@@ -831,6 +902,7 @@ function StudioAppContent({
         'app',
         staff ? 'app-staff work-portal-theme' : 'app-customer',
         staff && menuOpen ? 'nav-open' : '',
+        sidebarRail ? 'nav-rail' : '',
         staffSessionUnverified ? 'staff-session-guard' : '',
         portalClass,
       ]
@@ -909,7 +981,7 @@ function StudioAppContent({
                   key={item.screen}
                   href={pathFor(item.screen)}
                   className={item.screen === 'catalog' ? 'nav-home' : undefined}
-                  aria-current={route.screen === item.screen ? 'page' : undefined}
+                  aria-current={activeCustomerScreen === item.screen ? 'page' : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     go(item.screen);
@@ -986,11 +1058,13 @@ function StudioAppContent({
                   <span className="header-account">{apiIdentity.displayName || 'Tài khoản'}</span>
                   <button
                     type="button"
-                    className="button button-secondary header-logout"
+                    className="icon-button header-logout"
                     onClick={() => void signOut()}
                     disabled={signingOut}
+                    aria-label={signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                    title="Đăng xuất"
                   >
-                    {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                    <Icon name="logout" />
                   </button>
                 </>
               ) : null
@@ -1048,24 +1122,40 @@ function StudioAppContent({
               if (event.key === 'Escape') {
                 event.stopPropagation();
                 closeStaffMenu(true);
+                if (sidebarFloating) setSidebarCollapsed(true);
               }
             }}
           >
-            <a
-              href={pathFor(brandHomeScreen)}
-              className="section-nav-brand"
-              onClick={(event) => {
-                event.preventDefault();
-                go(brandHomeScreen);
-              }}
-              aria-label="Studio Trang Phục, về trang tổng quan"
-            >
-              <BrandLogoMark className="section-nav-brand-mark" />
-              <span>
-                <strong>STUDIO.</strong>
-                <small>TRANG PHỤC</small>
-              </span>
-            </a>
+            <div className="section-nav-head">
+              <a
+                href={pathFor(brandHomeScreen)}
+                className="section-nav-brand"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go(brandHomeScreen);
+                }}
+                aria-label="Studio Trang Phục, về trang tổng quan"
+              >
+                <BrandLogoMark className="section-nav-brand-mark" />
+                <span>
+                  <strong>STUDIO.</strong>
+                  <small>TRANG PHỤC</small>
+                </span>
+              </a>
+              <button
+                type="button"
+                className="icon-button sidebar-toggle"
+                aria-label={
+                  sidebarCollapsed ? 'Mở rộng thanh điều hướng' : 'Thu gọn thanh điều hướng'
+                }
+                title={sidebarCollapsed ? 'Mở rộng' : 'Thu gọn'}
+                aria-expanded={!sidebarCollapsed}
+                aria-controls="staff-navigation"
+                onClick={toggleSidebar}
+              >
+                <Icon name="sidebar" />
+              </button>
+            </div>
             <nav
               aria-label={
                 staffNavigationPending
@@ -1106,10 +1196,12 @@ function StudioAppContent({
                           aria-current={route.screen === item.screen ? 'page' : undefined}
                           onClick={(event) => {
                             event.preventDefault();
-                            go(item.screen);
+                            openStaffScreen(item.screen);
                           }}
+                          title={sidebarRail ? item.label : undefined}
                         >
-                          {item.label}
+                          <Icon name={staffNavIcons[item.screen] ?? 'grid'} />
+                          <span>{item.label}</span>
                         </a>
                       </div>
                     );
@@ -1136,7 +1228,7 @@ function StudioAppContent({
                       <div
                         className="staff-nav-items"
                         id={`staff-nav-items-${group.id}`}
-                        hidden={!expanded}
+                        hidden={!expanded && !sidebarRail}
                       >
                         {groupItems.map((item) => (
                           <a
@@ -1146,10 +1238,12 @@ function StudioAppContent({
                             aria-current={route.screen === item.screen ? 'page' : undefined}
                             onClick={(event) => {
                               event.preventDefault();
-                              go(item.screen);
+                              openStaffScreen(item.screen);
                             }}
+                            title={sidebarRail ? item.label : undefined}
                           >
-                            {item.label}
+                            <Icon name={staffNavIcons[item.screen] ?? 'grid'} />
+                            <span>{item.label}</span>
                           </a>
                         ))}
                       </div>
@@ -1213,13 +1307,24 @@ function StudioAppContent({
                     className="button button-secondary staff-menu-logout"
                     onClick={() => void signOut()}
                     disabled={signingOut}
+                    title={sidebarRail ? 'Đăng xuất' : undefined}
                   >
-                    {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                    <Icon name="logout" size={18} />
+                    <span>{signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}</span>
                   </button>
                 </div>
               </section>
             )}
           </aside>
+          {sidebarFloating && (
+            <button
+              type="button"
+              className="sidebar-backdrop"
+              aria-label="Thu gọn thanh điều hướng"
+              tabIndex={-1}
+              onClick={toggleSidebar}
+            />
+          )}
           {menuOpen && (
             <button
               type="button"

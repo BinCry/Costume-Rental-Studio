@@ -48,6 +48,7 @@ test('customer pages do not clip content or overflow at common viewport widths',
         const clippedText = [...document.querySelectorAll<HTMLElement>('body *')]
           .filter((element) => {
             if (!element.textContent?.trim() || element.children.length > 0) return false;
+            if (element.classList.contains('sr-only')) return false;
             const style = getComputedStyle(element);
             if (style.display === 'none' || style.visibility === 'hidden') return false;
             if (style.textOverflow === 'ellipsis') return false;

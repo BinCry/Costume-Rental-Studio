@@ -55,12 +55,15 @@ test('shows invalid contact phone on the field before sending the profile update
 
   await page.goto('/tai-khoan');
   await page.getByRole('button', { name: 'Chỉnh sửa liên hệ' }).click();
+  await expect(page.getByRole('dialog', { name: 'Chỉnh sửa liên hệ' })).toBeVisible();
   const phone = page.getByLabel('Số điện thoại liên hệ (không bắt buộc)');
   await phone.fill('123');
   await page.getByRole('button', { name: 'Lưu', exact: true }).click();
 
   await expect(phone).toHaveAttribute('aria-invalid', 'true');
-  await expect(phone).toHaveAccessibleDescription('Số điện thoại chưa đúng định dạng.');
+  await expect(phone).toHaveAccessibleDescription(
+    'Số điện thoại chưa đúng. Nhập 10 số, ví dụ 0912 345 678.',
+  );
   expect(profileUpdates).toBe(0);
 
   await phone.fill('0912345678');

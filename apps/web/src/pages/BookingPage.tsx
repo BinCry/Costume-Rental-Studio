@@ -83,6 +83,7 @@ function lateReturnPolicyText(quote: QuoteSnapshot | undefined, apiMode: boolean
   const grace = Math.max(0, quote.lateGraceMinutes ?? 0);
   return `Sau ${grace} phút ân hạn, phụ phí là ${rate}% giá thuê của từng bộ cho mỗi 24 giờ trễ đã bắt đầu, tối đa 100% tiền thuê của bộ đó. Tiền cọc được quyết toán riêng sau khi nhận và kiểm tra đồ. ${dueRule}`;
 }
+const pickerPageSize = 5;
 const baseDraft: BookingDraft = {
   costumeId: 'ao-dai-lina',
   variant: 'M / Hồng phấn',
@@ -175,8 +176,9 @@ export function BookingPage({
   const [draftState, setDraft] = useState<BookingDraft>(() =>
     initialDraft(costumeId, initialContext, resumed),
   );
-  const [mobilePicker, setMobilePicker] = useState<'closed' | 'preview' | 'all'>('closed');
+  const [pickerClosed, setPickerClosed] = useState(() => !!costumeId || !!resumed);
   const [costumeQuery, setCostumeQuery] = useState('');
+  const [pickerPage, setPickerPage] = useState(1);
   const [quote, setQuote] = useState<QuoteSnapshot>();
   const [promotionCode, setPromotionCode] = useState('');
   const [appliedPromotionCode, setAppliedPromotionCode] = useState('');
@@ -194,17 +196,12 @@ export function BookingPage({
   const revealQuoteResult = useRef(false);
   const submittingRef = useRef(false);
   const panelRef = useRef<HTMLElement>(null);
-  const costumeListRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const quoteHeadingRef = useRef<HTMLHeadingElement>(null);
   const quoteErrorRef = useRef<HTMLDivElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const issueRef = useRef<HTMLDivElement>(null);
   const previousStepRef = useRef(step);
-  const focusRentalSelection = () => {
-    const field = panelRef.current?.querySelector<HTMLElement>('[data-stock-shortage] select');
-    revealBookingField(field ?? stepHeadingRef.current, panelRef.current);
-  };
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
     const initialTimer = window.setTimeout(updateTime, 0);
@@ -233,7 +230,10 @@ export function BookingPage({
   }, [issue]);
   useLayoutEffect(() => {
     if (!revealQuoteResult.current) return;
-    const result = quoteHeadingRef.current ?? quoteErrorRef.current;
+    const result =
+      quoteHeadingRef.current ??
+      quoteErrorRef.current ??
+      panelRef.current?.querySelector<HTMLElement>('[data-stock-shortage] select');
     if (!result) return;
     revealQuoteResult.current = false;
     revealBookingField(result, panelRef.current);
@@ -336,6 +336,35 @@ export function BookingPage({
       pickup: draft.pickup,
       returnAt: draft.returnAt,
     });
+  const leaveBooking = () => {
+    if (!costumeId) {
+      backToCatalog();
+      return;
+    }
+    go('detail', {
+      ...Object.fromEntries(
+        [...initialContext.entries()].filter(([key]) =>
+          ['category', 'size', 'color', 'search', 'sort'].includes(key),
+        ),
+      ),
+      id: costumeId,
+      branch: draft.branch,
+      pickup: draft.pickup,
+      returnAt: draft.returnAt,
+    });
+  };
+  const filteredCostumes = [...(data ?? [])]
+    .filter((entry) =>
+      entry.name.toLocaleLowerCase('vi').includes(costumeQuery.trim().toLocaleLowerCase('vi')),
+    )
+    .sort((left, right) => {
+      const leftSelected = lines.some((line) => line.costumeId === left.id);
+      const rightSelected = lines.some((line) => line.costumeId === right.id);
+      if (leftSelected !== rightSelected) return leftSelected ? -1 : 1;
+      return left.name.localeCompare(right.name, 'vi');
+    });
+  const pickerPageCount = Math.max(1, Math.ceil(filteredCostumes.length / pickerPageSize));
+  const currentPickerPage = Math.min(pickerPage, pickerPageCount);
   const invalidateQuote = () => {
     quoteRequestRef.current += 1;
     revealQuoteResult.current = false;
@@ -684,6 +713,17 @@ export function BookingPage({
       );
     }
   };
+  // These problems already show next to their field, so the general notice stays hidden.
+  const issueShownAtField =
+    step === 0
+      ? !!pickupIssue ||
+        !!returnIssue ||
+        !draft.pickup ||
+        !draft.returnAt ||
+        (currentTime > 0 && new Date(draft.pickup).getTime() <= currentTime) ||
+        lines.some((line) => !line.variant || line.quantity < 1)
+      : !draft.name.trim() || !isValidPhone(draft.phone);
+  const shortageShownAtField = !!quote?.lines?.some((line) => line.availableUnits < line.quantity);
   const requiresAuthentication = /AUTH|SESSION|UNAUTHORIZED/i.test(quoteIssueCode);
   const advanceDeposit = apiMode ? quote?.advanceDepositVnd : undefined;
   if (submittedId)
@@ -803,6 +843,11 @@ export function BookingPage({
     <div className={step === 0 ? 'page booking-page booking-page--selection' : 'page booking-page'}>
       <div className="booking-heading">
         <div>
+          {step === 0 && (
+            <button type="button" className="text-link" onClick={leaveBooking}>
+              {costumeId ? '← Về trang phục vừa xem' : '← Về bộ sưu tập'}
+            </button>
+          )}
           <h1>Gửi yêu cầu thuê</h1>
           {resumed?.expired && (
             <p className="booking-resume-notice" role="status">
@@ -831,7 +876,7 @@ export function BookingPage({
           ))}
         </nav>
       </div>
-      <div className={`booking-layout${step === 0 ? '' : 'booking-layout--review'}`}>
+      <div className={step === 0 ? 'booking-layout' : 'booking-layout booking-layout--review'}>
         {step === 0 && lines.length > 0 && (
           <details className="booking-mobile-summary">
             <summary>
@@ -860,16 +905,17 @@ export function BookingPage({
               {Boolean(data?.length) && (
                 <button
                   type="button"
-                  className="text-button booking-picker-mobile-toggle"
+                  className="text-button booking-picker-toggle"
                   aria-controls="booking-costume-list"
-                  aria-expanded={mobilePicker !== 'closed'}
-                  onClick={() => setMobilePicker(mobilePicker === 'closed' ? 'preview' : 'closed')}
+                  aria-expanded={!pickerClosed}
+                  onClick={() => setPickerClosed(!pickerClosed)}
                 >
-                  {mobilePicker === 'closed' ? 'Thêm trang phục' : 'Thu gọn'}
+                  {pickerClosed ? 'Thêm trang phục' : 'Thu gọn'}
+                  <Icon name="chevron" size={16} />
                 </button>
               )}
             </div>
-            {loading ? (
+            {pickerClosed ? null : loading ? (
               <p className="booking-selection-status">Đang tải bộ sưu tập…</p>
             ) : error ? (
               <p className="booking-selection-status" role="status">
@@ -877,35 +923,25 @@ export function BookingPage({
               </p>
             ) : data?.length ? (
               <>
-                {data.length > 6 && (
+                {data.length > pickerPageSize && (
                   <input
                     type="search"
                     className="booking-costume-search"
                     aria-label="Tìm mẫu trang phục"
                     placeholder="Tìm theo tên mẫu"
                     value={costumeQuery}
-                    onChange={(event) => setCostumeQuery(event.target.value)}
+                    onChange={(event) => {
+                      setCostumeQuery(event.target.value);
+                      setPickerPage(1);
+                    }}
                   />
                 )}
-                <div
-                  ref={costumeListRef}
-                  id="booking-costume-list"
-                  className="booking-costumes"
-                  data-mobile-picker={mobilePicker}
-                  tabIndex={-1}
-                >
-                  {[...data]
-                    .filter((entry) =>
-                      entry.name
-                        .toLocaleLowerCase('vi')
-                        .includes(costumeQuery.trim().toLocaleLowerCase('vi')),
+                <div id="booking-costume-list" className="booking-costumes">
+                  {filteredCostumes
+                    .slice(
+                      (currentPickerPage - 1) * pickerPageSize,
+                      currentPickerPage * pickerPageSize,
                     )
-                    .sort((left, right) => {
-                      const leftSelected = lines.some((line) => line.costumeId === left.id);
-                      const rightSelected = lines.some((line) => line.costumeId === right.id);
-                      if (leftSelected !== rightSelected) return leftSelected ? -1 : 1;
-                      return left.name.localeCompare(right.name, 'vi');
-                    })
                     .map((entry) => {
                       const isSelected = lines.some((line) => line.costumeId === entry.id);
                       return (
@@ -961,36 +997,34 @@ export function BookingPage({
                       );
                     })}
                 </div>
+                {pickerPageCount > 1 && (
+                  <nav className="booking-picker-pages" aria-label="Trang danh sách trang phục">
+                    <button
+                      type="button"
+                      className="icon-button calendar-prev"
+                      aria-label="Trang trước"
+                      disabled={currentPickerPage === 1}
+                      onClick={() => setPickerPage(currentPickerPage - 1)}
+                    >
+                      <Icon name="chevron" size={18} />
+                    </button>
+                    <span aria-live="polite">
+                      {currentPickerPage} / {pickerPageCount}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-button calendar-next"
+                      aria-label="Trang sau"
+                      disabled={currentPickerPage === pickerPageCount}
+                      onClick={() => setPickerPage(currentPickerPage + 1)}
+                    >
+                      <Icon name="chevron" size={18} />
+                    </button>
+                  </nav>
+                )}
               </>
             ) : (
               <p className="booking-selection-status">Chưa có mẫu trang phục để chọn.</p>
-            )}
-            {data && mobilePicker !== 'closed' && (
-              <div className="booking-picker-mobile-actions">
-                {mobilePicker === 'preview' && data.length > 2 && (
-                  <Button
-                    variant="secondary"
-                    aria-controls="booking-costume-list"
-                    onClick={() => {
-                      setMobilePicker('all');
-                      requestAnimationFrame(() => {
-                        const list = costumeListRef.current;
-                        const nextCostume = list?.querySelector<HTMLButtonElement>(
-                          ':scope > button:nth-child(n + 3):enabled',
-                        );
-                        (nextCostume ?? list)?.focus();
-                      });
-                    }}
-                  >
-                    Xem tất cả {data.length} mẫu
-                  </Button>
-                )}
-                {lines.length > 0 && (
-                  <Button variant="quiet" onClick={focusRentalSelection}>
-                    Xem lịch và báo giá
-                  </Button>
-                )}
-              </div>
             )}
           </aside>
         )}
@@ -1188,7 +1222,9 @@ export function BookingPage({
                                           }
                                         >
                                           {(apiMode || !line.variant) && (
-                                            <option value="">Chọn size / màu</option>
+                                            <option value="" disabled hidden>
+                                              Chọn size / màu
+                                            </option>
                                           )}
                                           {choices
                                             .filter(
@@ -1211,7 +1247,10 @@ export function BookingPage({
                                           min="1"
                                           max={String(50 - totalQuantity + line.quantity)}
                                           step="1"
-                                          value={line.quantity}
+                                          value={line.quantity || ''}
+                                          error={
+                                            issue && line.quantity < 1 ? 'Nhập số bộ.' : undefined
+                                          }
                                           onChange={(event) =>
                                             updateLines(
                                               lines.map((entry, row) =>
@@ -1342,7 +1381,7 @@ export function BookingPage({
                             {promotionCode.trim() &&
                               promotionCode.trim().toUpperCase() !== appliedPromotionCode && (
                                 <p className="field-hint" role="status">
-                                  Áp dụng mã để cập nhật báo giá.
+                                  Bấm “Áp dụng” để trừ mã vào báo giá.
                                 </p>
                               )}
                           </div>
@@ -1353,150 +1392,136 @@ export function BookingPage({
                             disabled={
                               busy ||
                               (promotionCode.trim().toUpperCase() === appliedPromotionCode &&
-                                Boolean(quote) &&
-                                !promotionIssue) ||
-                              (!promotionCode.trim() &&
-                                !appliedPromotionCode &&
-                                Boolean(quote) &&
                                 !promotionIssue)
                             }
                             onClick={() => void loadQuote(promotionCode.trim().toUpperCase())}
                           >
-                            {!promotionCode.trim() && appliedPromotionCode
-                              ? 'Bỏ mã'
-                              : promotionCode.trim().toUpperCase() === appliedPromotionCode && quote
-                                ? 'Đã cập nhật'
-                                : promotionCode.trim()
-                                  ? 'Áp dụng mã'
-                                  : 'Tính lại báo giá'}
+                            Áp dụng
                           </Button>
                         </div>
                       </details>
                     )}
-                    {quote && (
-                      <div className="quote-card">
-                        {quote.available === false && (
-                          <Feedback
-                            tone="danger"
-                            className="booking-availability-feedback"
-                            title="Không đủ bộ trong kỳ thuê này"
-                            action={
-                              <Button variant="secondary" onClick={focusRentalSelection}>
-                                Đổi lựa chọn
-                              </Button>
-                            }
-                          >
-                            {quote.lines
-                              ?.filter((line) => line.availableUnits < line.quantity)
-                              .map(
-                                (line) =>
-                                  `${line.variantLabel}: cần ${line.quantity}, còn ${line.availableUnits}`,
-                              )
-                              .join(' · ') ?? 'Hãy đổi size, mẫu, chi nhánh hoặc thời gian.'}
-                          </Feedback>
-                        )}
-                        <div className="booking-quote-heading">
-                          <h3 className="booking-subheading" ref={quoteHeadingRef} tabIndex={-1}>
-                            Báo giá
-                          </h3>
-                          <Button variant="quiet" onClick={loadQuoteAndReveal} loading={busy}>
-                            <Icon name="refresh" size={17} /> Cập nhật báo giá
-                          </Button>
-                        </div>
-                        <div>
-                          <span>Thời gian tính thuê</span>
-                          <strong>{quote.daysLabel}</strong>
-                        </div>
-                        {quote.lines?.map((line) => (
-                          <div key={line.variantId}>
-                            <span>
-                              {line.variantLabel} · {line.quantity} bộ
-                            </span>
-                            <strong>{money(line.pricePerDay)}/ngày mỗi bộ</strong>
-                          </div>
-                        )) ?? (
-                          <div>
-                            <span>Giá/ngày × số bộ</span>
-                            <strong>
-                              {money(quote.pricePerDay)} × {quote.quantity}
-                            </strong>
-                          </div>
-                        )}
-                        <div>
-                          <span>Tiền thuê</span>
-                          <strong>{money(quote.rental)}</strong>
-                        </div>
-                        <div>
-                          <span>Tiền cọc</span>
-                          <strong>{money(quote.deposit)}</strong>
-                        </div>
-                        {quote.promotionCode && (
-                          <div>
-                            <span>Mã ưu đãi</span>
-                            <strong>{quote.promotionCode}</strong>
-                          </div>
-                        )}
-                        {quote.discount > 0 && (
-                          <div>
-                            <span>Giảm giá</span>
-                            <strong>{money(quote.discount)}</strong>
-                          </div>
-                        )}
-                        <div className="quote-total">
-                          <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
-                          <strong>{money(quote.amountDueAtPickup)}</strong>
-                        </div>
-                        <small>
-                          Giá giữ đến {quote.expiresAt} · {quote.policy}
-                        </small>
-                        <PolicyDetails title="Chính sách trả trễ và cọc">
-                          <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
-                        </PolicyDetails>
+                    {quote?.available === false && !shortageShownAtField && (
+                      <div ref={quoteErrorRef} tabIndex={-1}>
+                        <Feedback tone="danger" title="Không đủ bộ trong kỳ thuê này">
+                          Hãy đổi size, mẫu, chi nhánh hoặc thời gian.
+                        </Feedback>
                       </div>
+                    )}
+                    {quote && quote.available !== false && (
+                      <>
+                        <div className="quote-card">
+                          <div className="booking-quote-heading">
+                            <h3 className="booking-subheading" ref={quoteHeadingRef} tabIndex={-1}>
+                              Báo giá
+                            </h3>
+                            <Button variant="secondary" onClick={loadQuoteAndReveal} loading={busy}>
+                              <Icon name="refresh" size={17} /> Cập nhật báo giá
+                            </Button>
+                          </div>
+                          <div>
+                            <span>Thời gian tính thuê</span>
+                            <strong>{quote.daysLabel}</strong>
+                          </div>
+                          {quote.lines?.map((line) => (
+                            <div key={line.variantId}>
+                              <span>
+                                {line.variantLabel} · {line.quantity} bộ
+                              </span>
+                              <strong>{money(line.pricePerDay)}/ngày mỗi bộ</strong>
+                            </div>
+                          )) ?? (
+                            <div>
+                              <span>Giá/ngày × số bộ</span>
+                              <strong>
+                                {money(quote.pricePerDay)} × {quote.quantity}
+                              </strong>
+                            </div>
+                          )}
+                          <div>
+                            <span>Tiền thuê</span>
+                            <strong>{money(quote.rental)}</strong>
+                          </div>
+                          <div>
+                            <span>Tiền cọc</span>
+                            <strong>{money(quote.deposit)}</strong>
+                          </div>
+                          {quote.promotionCode && (
+                            <div>
+                              <span>Mã ưu đãi</span>
+                              <strong>{quote.promotionCode}</strong>
+                            </div>
+                          )}
+                          {quote.discount > 0 && (
+                            <div>
+                              <span>Giảm giá</span>
+                              <strong>{money(quote.discount)}</strong>
+                            </div>
+                          )}
+                          <div className="quote-total">
+                            <span>Tổng dự kiến (gồm cọc hoàn lại)</span>
+                            <strong>{money(quote.amountDueAtPickup)}</strong>
+                          </div>
+                          <small>
+                            Giá giữ đến {quote.expiresAt} · {quote.policy}
+                          </small>
+                        </div>
+                        <PolicyDetails title="Chính sách trả trễ, cọc và hủy đơn">
+                          <p className="inline-note">{lateReturnPolicyText(quote, apiMode)}</p>
+                          <p className="inline-note">{cancellationPolicyText(quote, apiMode)}</p>
+                        </PolicyDetails>
+                      </>
                     )}
                   </div>
                 )}
               {step === 1 && (
                 <div className="form-stack">
                   {apiMode && !customerAuthenticated && (
-                    <Feedback tone="info" title="Đăng nhập để gửi yêu cầu">
+                    <Feedback
+                      tone="info"
+                      title="Đăng nhập để gửi yêu cầu"
+                      action={
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => continueToAuth('register')}
+                        >
+                          Tạo tài khoản
+                        </button>
+                      }
+                    >
                       Lựa chọn và thông tin đã nhập được giữ lại. Giá sẽ được xác nhận lại sau khi
-                      đăng nhập.{' '}
-                      <button
-                        type="button"
-                        className="text-button"
-                        onClick={() => continueToAuth('register')}
-                      >
-                        Tạo tài khoản
-                      </button>
+                      đăng nhập.
                     </Feedback>
                   )}
-                  <div className="two-fields">
-                    <Field
-                      label="Tên liên hệ"
-                      placeholder="Ví dụ: Nguyễn An"
-                      autoComplete="name"
-                      value={draft.name}
-                      onChange={(event) => update('name', event.target.value)}
-                      error={issue && !draft.name.trim() ? 'Nhập tên người thuê.' : undefined}
-                    />
-                    <Field
-                      label="Số điện thoại"
-                      placeholder="09xx xxx xxx"
-                      type="tel"
-                      autoComplete="tel"
-                      value={draft.phone}
-                      onChange={(event) => update('phone', event.target.value)}
-                      error={
-                        issue && !isValidPhone(draft.phone)
-                          ? 'Nhập số điện thoại hợp lệ.'
-                          : undefined
-                      }
-                    />
+                  <div className="field-group">
+                    <div className="two-fields">
+                      <Field
+                        label="Tên liên hệ"
+                        placeholder="Ví dụ: Nguyễn An"
+                        autoComplete="name"
+                        value={draft.name}
+                        onChange={(event) => update('name', event.target.value)}
+                        error={issue && !draft.name.trim() ? 'Nhập tên người thuê.' : undefined}
+                      />
+                      <Field
+                        label="Số điện thoại"
+                        placeholder="09xx xxx xxx"
+                        type="tel"
+                        autoComplete="tel"
+                        value={draft.phone}
+                        onChange={(event) => update('phone', event.target.value)}
+                        error={
+                          issue && !isValidPhone(draft.phone)
+                            ? 'Nhập số điện thoại hợp lệ.'
+                            : undefined
+                        }
+                      />
+                    </div>
+                    {apiMode && customerAuthenticated && (
+                      <p className="field-hint">Liên hệ này chỉ áp dụng cho yêu cầu đang gửi.</p>
+                    )}
                   </div>
-                  {apiMode && customerAuthenticated && (
-                    <p className="inline-note">Liên hệ này chỉ áp dụng cho yêu cầu đang gửi.</p>
-                  )}
                   <TextAreaField
                     label="Ghi chú cho studio (không bắt buộc)"
                     rows={4}
@@ -1579,24 +1604,25 @@ export function BookingPage({
               )}
             </>
           )}
-          {issue && (
+          {issue && !issueShownAtField && (
             <div ref={issueRef} tabIndex={-1} className="booking-issue">
               <Feedback tone="danger" title="Chưa thể tiếp tục">
                 {issue}
               </Feedback>
             </div>
           )}
-          <div className="step-actions" data-chat-clearance>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setIssue('');
-                if (step === 0) backToCatalog();
-                else setStep(step - 1);
-              }}
-            >
-              {step === 0 ? 'Về bộ sưu tập' : 'Quay lại'}
-            </Button>
+          <div className="step-actions">
+            {step > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setIssue('');
+                  setStep(step - 1);
+                }}
+              >
+                Quay lại
+              </Button>
+            )}
             {step === 1 && customerAuthenticated && (advanceDeposit ?? 0) > 0 && (
               <Button variant="quiet" disabled={busy} onClick={() => void submit()}>
                 Gửi yêu cầu, trả tại quầy
@@ -1614,7 +1640,7 @@ export function BookingPage({
                   quote?.available === false
                 }
               >
-                {quote ? 'Liên hệ & gửi' : 'Xem báo giá'} <Icon name="arrow" size={18} />
+                {quote && quote.available !== false ? 'Liên hệ & gửi' : 'Xem báo giá'}
               </Button>
             ) : (
               <Button

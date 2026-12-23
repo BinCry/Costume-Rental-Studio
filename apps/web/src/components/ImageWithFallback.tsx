@@ -29,7 +29,7 @@ export function ImageWithFallback({
     const fallbackText = failed ? failedText : missingText;
     return (
       <span
-        className={`product-image-fallback${compact ? 'is-compact' : ''}`}
+        className={compact ? 'product-image-fallback is-compact' : 'product-image-fallback'}
         role={alt ? 'img' : undefined}
         aria-label={alt ? `${alt}. ${fallbackText}` : undefined}
         aria-hidden={alt ? undefined : true}

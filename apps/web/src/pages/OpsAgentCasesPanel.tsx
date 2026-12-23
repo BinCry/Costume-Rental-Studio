@@ -942,7 +942,9 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
               <button
                 type="button"
                 key={item.caseId}
-                className={`ops-alert-row${item.caseId === selectedId ? 'is-selected' : ''}`}
+                className={
+                  item.caseId === selectedId ? 'ops-alert-row is-selected' : 'ops-alert-row'
+                }
                 aria-pressed={item.caseId === selectedId}
                 onClick={() => {
                   selectedIdRef.current = item.caseId;
@@ -1231,7 +1233,11 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
                             const ready = option.feasible !== false;
                             return (
                               <article
-                                className={`ops-alert-option${recommendedOption ? 'is-recommended' : ''}`}
+                                className={
+                                  recommendedOption
+                                    ? 'ops-alert-option is-recommended'
+                                    : 'ops-alert-option'
+                                }
                                 key={option.optionId}
                                 role="listitem"
                               >
@@ -1388,7 +1394,9 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
                           label="Thời điểm đã liên hệ"
                           required
                           value={followUp.occurredAt}
-                          onChange={(occurredAt) => updateFollowUp((draft) => ({ ...draft, occurredAt }))}
+                          onChange={(occurredAt) =>
+                            updateFollowUp((draft) => ({ ...draft, occurredAt }))
+                          }
                         />
                         {requiresPromisedReturn && (
                           <DateTimeField

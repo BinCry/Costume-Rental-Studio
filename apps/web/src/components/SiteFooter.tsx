@@ -113,7 +113,11 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
 
   return (
     <footer className="site-footer site-footer-public" aria-label="Thông tin Studio">
-      <div className={`site-footer-main${socialLinks.length ? '' : 'site-footer-main--no-social'}`}>
+      <div
+        className={
+          socialLinks.length ? 'site-footer-main' : 'site-footer-main site-footer-main--no-social'
+        }
+      >
         <div className="site-footer-brand">
           <a className="site-footer-logo" href="/" aria-label="Studio Trang Phục, về trang chủ">
             <BrandLogoMark className="site-footer-logo-mark" />
@@ -132,7 +136,18 @@ export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps)
               {branchContacts.map((branch) => (
                 <li key={branch.name}>
                   <strong>{branch.name}</strong>
-                  {branch.address && <address>{branch.address}</address>}
+                  {branch.address && (
+                    <address>
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(branch.address)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${branch.address}. Mở vị trí ${branch.name} trên bản đồ`}
+                      >
+                        {branch.address}
+                      </a>
+                    </address>
+                  )}
                   {branch.phone && (
                     <a href={`tel:${branch.phone.replace(/[^+\d]/g, '')}`}>
                       {formatPhone(branch.phone)}

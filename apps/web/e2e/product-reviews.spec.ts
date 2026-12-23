@@ -107,7 +107,7 @@ test('product without reviews shows a compact message without filters', async ({
   const section = page.getByRole('region', { name: 'Đánh giá từ khách thuê' });
   await page.goto(detailPath);
   await expect(section.getByRole('status')).toHaveText('Chưa có đánh giá.');
-  await expect(section.getByRole('group', { name: 'Lọc đánh giá' })).toHaveCount(0);
+  await expect(section.getByRole('group', { name: 'Lọc theo số sao' })).toHaveCount(0);
 
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
@@ -133,7 +133,7 @@ test('review filters align and stay usable when a filter returns no results', as
   });
   await page.route(reviewsUrl, async (route) => {
     const query = new URL(route.request().url()).searchParams;
-    if (query.get('rating') === '2') await filtering;
+    if (query.get('rating') === '5') await filtering;
     const items = query.has('rating') || query.has('hasPhotos') ? [] : [review];
     await route.fulfill(
       ok({
@@ -144,34 +144,34 @@ test('review filters align and stay usable when a filter returns no results', as
     );
   });
   const section = page.getByRole('region', { name: 'Đánh giá từ khách thuê' });
-  const filter = section.getByRole('group', { name: 'Lọc đánh giá' });
-  const stars = filter.getByRole('combobox', { name: 'Số sao' });
-  const photoLabel = filter.getByText('Có ảnh', { exact: true });
-  const photos = filter.getByRole('checkbox', { name: 'Có ảnh' });
+  const filter = section.getByRole('group', { name: 'Lọc theo số sao' });
+  const stars = filter.getByRole('button', { name: /^5 sao/ });
+  const emptyStars = filter.getByRole('button', { name: /, 0 đánh giá$/ }).first();
+  const photoLabel = section.getByText('Có ảnh', { exact: true });
+  const photos = section.getByRole('checkbox', { name: 'Có ảnh' });
   const article = section.getByRole('article');
   await page.goto(detailPath);
   await expect(article).toContainText(review.content);
 
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const [sectionBox, starsBox, photosBox] = await Promise.all([
+    const [sectionBox, filterBox, photosBox] = await Promise.all([
       section.boundingBox(),
-      stars.boundingBox(),
+      filter.boundingBox(),
       photoLabel.boundingBox(),
     ]);
-    if (!sectionBox || !starsBox || !photosBox) throw new Error('Review filters must be visible.');
-    expect(photosBox.y).toBeCloseTo(starsBox.y, 0);
-    expect(photosBox.height).toBeCloseTo(starsBox.height, 0);
+    if (!sectionBox || !filterBox || !photosBox) throw new Error('Review filters must be visible.');
+    expect(filterBox.width).toBeLessThanOrEqual(360);
     expect(photosBox.height).toBeGreaterThanOrEqual(44);
     expect(photosBox.x + photosBox.width).toBeLessThan(sectionBox.x + sectionBox.width);
     expect(await section.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   }
 
+  await expect(emptyStars).toBeDisabled();
   await photos.check();
   await expect(section.getByRole('status')).toHaveText('Không có đánh giá phù hợp.');
   try {
-    await stars.focus();
-    await stars.selectOption('2');
+    await stars.click();
     await expect(section.getByRole('status')).toHaveText('Đang tải đánh giá…');
     await expect(stars).toBeFocused();
     await expect(photos).toBeChecked();
@@ -182,7 +182,7 @@ test('review filters align and stay usable when a filter returns no results', as
 
   await expect(section.getByRole('status')).toHaveText('Không có đánh giá phù hợp.');
   await section.getByRole('button', { name: 'Xóa bộ lọc' }).click();
-  await expect(stars).toHaveValue('');
+  await expect(stars).toHaveAttribute('aria-pressed', 'false');
   await expect(photos).not.toBeChecked();
   await expect(article).toContainText(review.content);
 });
