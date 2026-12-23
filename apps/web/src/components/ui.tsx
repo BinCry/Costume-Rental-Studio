@@ -632,6 +632,43 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
   );
 }
 
+export const tablePageSize = 10;
+export function Pagination({
+  label,
+  page,
+  total,
+  pageSize = tablePageSize,
+  onChange,
+}: {
+  label: string;
+  page: number;
+  total: number;
+  pageSize?: number;
+  onChange: (page: number) => void;
+}) {
+  const pageCount = Math.ceil(total / pageSize);
+  if (pageCount <= 1) return null;
+  return (
+    <nav className="order-pagination" aria-label={label}>
+      <span>
+        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} / {total}
+      </span>
+      <div>
+        <Button variant="secondary" disabled={page === 1} onClick={() => onChange(page - 1)}>
+          Trước
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={page === pageCount}
+          onClick={() => onChange(page + 1)}
+        >
+          Tiếp
+        </Button>
+      </div>
+    </nav>
+  );
+}
+
 export function Skeleton({
   label,
   lines = 3,
@@ -663,7 +700,9 @@ function DialogFrame({
   className = '',
   detail = false,
   closeDisabled = false,
+  titleExtra,
 }: {
+  titleExtra?: ReactNode;
   title: string;
   closeLabel: string;
   onClose: () => void;
@@ -770,7 +809,10 @@ function DialogFrame({
         aria-labelledby={titleId}
       >
         <div className="dialog-top">
-          <h2 id={titleId}>{title}</h2>
+          <div className="dialog-title">
+            <h2 id={titleId}>{title}</h2>
+            {titleExtra}
+          </div>
           <button
             type="button"
             className="icon-button"
@@ -802,7 +844,9 @@ export function DetailDialog({
   onClose,
   closeLabel = 'Đóng cửa sổ chi tiết',
   className = '',
+  titleExtra,
 }: {
+  titleExtra?: ReactNode;
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -813,6 +857,7 @@ export function DetailDialog({
     <DialogFrame
       detail
       title={title}
+      titleExtra={titleExtra}
       closeLabel={closeLabel}
       onClose={onClose}
       className={className}

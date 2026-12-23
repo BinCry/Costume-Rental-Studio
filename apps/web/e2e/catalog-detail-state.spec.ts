@@ -615,7 +615,7 @@ test('flags reversed and equal dates at the return field before a public availab
 
   const pickup = page.getByRole('textbox', { name: 'Nhận', exact: true });
   await pickup.fill('01/11/2020 10:00');
-  await expect(pickup).toHaveAccessibleDescription('Thời điểm nhận đồ phải ở trong tương lai.');
+  await expect(pickup).toHaveAccessibleDescription('Giờ nhận đã qua. Chọn giờ sau hiện tại.');
   await expect(page.getByRole('button', { name: 'Bắt đầu đặt thuê' })).toBeDisabled();
   expect(requests).toHaveLength(1);
 });

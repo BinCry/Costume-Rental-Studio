@@ -13,6 +13,8 @@ import {
   TextAreaField,
   StatusLabel,
   Skeleton,
+  Pagination,
+  tablePageSize,
 } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import {
@@ -287,6 +289,7 @@ export function InventoryPage({
   );
   const capacityResource = useFixtureResource(scenario, loadCapacity, branch);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('Tất cả');
   const [selected, setSelected] = useState<Unit>();
   const [barcodeIssue, setBarcodeIssue] = useState('');
@@ -619,6 +622,11 @@ export function InventoryPage({
               normalizeSearchText(search),
             ),
         );
+        const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / tablePageSize)));
+        const pageUnits = visible.slice(
+          (currentPage - 1) * tablePageSize,
+          currentPage * tablePageSize,
+        );
         return (
           <div className="page">
             <PageHeading
@@ -659,7 +667,7 @@ export function InventoryPage({
                 tabIndex={0}
               >
                 <Panel title="Tra cứu bộ">
-                  <FilterBar>
+                  <FilterBar className="inventory-lookup">
                     <Field
                       label="Tìm mẫu hoặc quét barcode"
                       value={search}
@@ -667,6 +675,7 @@ export function InventoryPage({
                       autoComplete="off"
                       onChange={(event) => {
                         setSearch(event.target.value);
+                        setPage(1);
                         setBarcodeIssue('');
                       }}
                       onKeyDown={lookupScannedBarcode}
@@ -674,7 +683,10 @@ export function InventoryPage({
                     <SelectField
                       label="Trạng thái vận hành"
                       value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
+                      onChange={(e) => {
+                        setFilter(e.target.value);
+                        setPage(1);
+                      }}
                     >
                       <option>Tất cả</option>
                       {Object.entries(unitStatusLabels).map(([code, label]) => (
@@ -684,19 +696,25 @@ export function InventoryPage({
                       ))}
                     </SelectField>
                   </FilterBar>
-                  <p className="field-hint">Nhấn Enter sau khi quét mã để mở chi tiết.</p>
                   <InlineIssue text={barcodeIssue} />
                 </Panel>
                 <Panel title={`${visible.length} bộ tại ${branch}`}>
                   <div className="inventory-unit-cards" aria-label="Danh sách bộ trang phục">
-                    {visible.map((unit) => (
+                    {pageUnits.map((unit) => (
                       <article
                         className={`inventory-unit-card ${selected?.barcode === unit.barcode ? 'selected' : ''}`}
                         key={unit.barcode}
+                        onClick={() => selectUnit(unit)}
                       >
                         <div className="inventory-unit-card__head">
                           <div>
-                            <strong>{unit.barcode}</strong>
+                            <button
+                              type="button"
+                              className="row-open"
+                              aria-label={`Chi tiết bộ ${unit.barcode}`}
+                            >
+                              {unit.barcode}
+                            </button>
                             <span>{unit.model}</span>
                             <small>{unit.variant}</small>
                           </div>
@@ -750,15 +768,6 @@ export function InventoryPage({
                             </dd>
                           </div>
                         </dl>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="inventory-detail-action"
-                          aria-label={`Chi tiết bộ ${unit.barcode}`}
-                          onClick={() => selectUnit(unit)}
-                        >
-                          Chi tiết bộ
-                        </Button>
                       </article>
                     ))}
                   </div>
@@ -781,17 +790,24 @@ export function InventoryPage({
                           <th title="Có cho thuê được trong kỳ đang chọn hay không">Khả dụng</th>
                           <th>Lịch xử lý</th>
                           <th>Ngày nhập</th>
-                          <th>Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {visible.map((u) => (
+                        {pageUnits.map((u) => (
                           <tr
                             key={u.barcode}
-                            className={selected?.barcode === u.barcode ? 'selected' : ''}
+                            className={`row-clickable ${selected?.barcode === u.barcode ? 'selected' : ''}`}
+                            onClick={() => selectUnit(u)}
                           >
                             <td>
-                              <strong title={u.barcode}>{u.barcode}</strong>
+                              <button
+                                type="button"
+                                className="row-open"
+                                title={u.barcode}
+                                aria-label={`Chi tiết bộ ${u.barcode}`}
+                              >
+                                {u.barcode}
+                              </button>
                             </td>
                             <td>
                               {u.model}
@@ -823,22 +839,17 @@ export function InventoryPage({
                             </td>
                             <td>{unitScheduleSummary(u, blocksResource.data ?? [])}</td>
                             <td>{u.acquiredAt ? formatVietnamDateTime(u.acquiredAt) : '—'}</td>
-                            <td className="inventory-unit-action">
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="inventory-detail-action"
-                                aria-label={`Chi tiết bộ ${u.barcode}`}
-                                onClick={() => selectUnit(u)}
-                              >
-                                Chi tiết
-                              </Button>
-                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  <Pagination
+                    label="Trang danh sách bộ"
+                    page={currentPage}
+                    total={visible.length}
+                    onChange={setPage}
+                  />
                   {!visible.length && (
                     <p className="muted">
                       {search.trim()

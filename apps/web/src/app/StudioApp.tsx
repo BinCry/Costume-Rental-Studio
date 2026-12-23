@@ -889,8 +889,12 @@ function StudioAppContent({
   const parentScreens: Partial<Record<Screen, Screen>> = {
     detail: 'catalog',
     myRentalDetail: 'myRentals',
+    handover: 'orders',
+    return: 'orders',
+    adminHandover: 'adminOrders',
+    adminReturn: 'adminOrders',
   };
-  const activeCustomerScreen = parentScreens[route.screen] ?? route.screen;
+  const activeNavScreen = parentScreens[route.screen] ?? route.screen;
   const publicAuthParams: Record<string, string> = {};
   if (!authScreen && !staff) {
     publicAuthParams.next =
@@ -981,7 +985,7 @@ function StudioAppContent({
                   key={item.screen}
                   href={pathFor(item.screen)}
                   className={item.screen === 'catalog' ? 'nav-home' : undefined}
-                  aria-current={activeCustomerScreen === item.screen ? 'page' : undefined}
+                  aria-current={activeNavScreen === item.screen ? 'page' : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     go(item.screen);
@@ -1192,8 +1196,8 @@ function StudioAppContent({
                       <div className="staff-nav-group" key={group.id}>
                         <a
                           href={pathFor(item.screen)}
-                          className={`staff-nav-direct ${route.screen === item.screen ? 'active' : ''}`}
-                          aria-current={route.screen === item.screen ? 'page' : undefined}
+                          className={`staff-nav-direct ${activeNavScreen === item.screen ? 'active' : ''}`}
+                          aria-current={activeNavScreen === item.screen ? 'page' : undefined}
                           onClick={(event) => {
                             event.preventDefault();
                             openStaffScreen(item.screen);
@@ -1234,8 +1238,8 @@ function StudioAppContent({
                           <a
                             key={item.screen}
                             href={pathFor(item.screen)}
-                            className={route.screen === item.screen ? 'active' : ''}
-                            aria-current={route.screen === item.screen ? 'page' : undefined}
+                            className={activeNavScreen === item.screen ? 'active' : ''}
+                            aria-current={activeNavScreen === item.screen ? 'page' : undefined}
                             onClick={(event) => {
                               event.preventDefault();
                               openStaffScreen(item.screen);

@@ -20,6 +20,7 @@ import {
   StatusLabel,
   TextAreaField,
 } from '../components/ui';
+import { toDateTimeLocal } from '../utils/rental-period';
 import { overdueDays, staffOrderStatus as orderStatus } from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
 import { branches, fixtureAdapter, fixtureCatalog } from '../fixtures/adapter';
@@ -43,12 +44,6 @@ import { displayPhone } from '../utils/phone';
 import { OrderHistory } from '../components/OrderHistory';
 
 const loadOrders = (scenario: DemoScenario) => fixtureAdapter.listOrders(scenario);
-const toDateTimeLocal = (value?: string) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-};
 const missedPickupStatuses: OrderStatus[] = [
   'PENDING_CONFIRMATION',
   'CONFIRMED',
@@ -306,7 +301,10 @@ export function OrdersPage({
     : currentDue
       ? `${currentDue[3]}-${currentDue[2]}-${currentDue[1]}T${currentDue[4]}:${currentDue[5]}`
       : '';
-  const extensionValid = !!proposedDue && !!dueValue && proposedDue > dueValue;
+  // An overdue order must move to a time that is still ahead, not just past the old due date.
+  const nowValue = toDateTimeLocal(new Date(observedAt).toISOString());
+  const earliestDue = dueValue && dueValue < nowValue && realApiMode ? nowValue : dueValue;
+  const extensionValid = !!proposedDue && !!earliestDue && proposedDue > earliestDue;
   const variantValid = !!proposedVariant && proposedVariant !== firstItem?.variant;
   const assignedCodes =
     order?.items.map((item) => item.unitCode).filter((code): code is string => !!code) ?? [];
@@ -915,27 +913,25 @@ export function OrdersPage({
               closeLabel={`Đóng chi tiết đơn ${order.id}`}
               onClose={closeOrderDetail}
               className="order-detail-dialog"
+              titleExtra={
+                <StatusLabel
+                  text={
+                    isOverdueRental(order)
+                      ? `Đang thuê · Quá hạn ${overdueDays(orderTimestamp(order.apiPlannedDueAt, order.returnAt))} ngày`
+                      : orderStatus[order.status].text
+                  }
+                  tone={isOverdueRental(order) ? 'warning' : orderStatus[order.status].tone}
+                />
+              }
             >
               <section className="order-detail" aria-label={`Chi tiết đơn ${order.id}`}>
-                <div className="detail-head">
-                  <div>
-                    {canConfirmAction &&
-                      order.status === 'PENDING_CONFIRMATION' &&
-                      !order.pickupExpired && (
-                        <a className="text-link" href="#unit-selection">
-                          Chọn bộ và xác nhận ↓
-                        </a>
-                      )}
-                  </div>
-                  <StatusLabel
-                    text={
-                      isOverdueRental(order)
-                        ? `Đang thuê · Quá hạn ${overdueDays(orderTimestamp(order.apiPlannedDueAt, order.returnAt))} ngày`
-                        : orderStatus[order.status].text
-                    }
-                    tone={isOverdueRental(order) ? 'warning' : orderStatus[order.status].tone}
-                  />
-                </div>
+                {canConfirmAction &&
+                  order.status === 'PENDING_CONFIRMATION' &&
+                  !order.pickupExpired && (
+                    <a className="text-link" href="#unit-selection">
+                      Chọn bộ và xác nhận ↓
+                    </a>
+                  )}
                 <div className="detail-section">
                   <h3>Khách và lịch thuê</h3>
                   <dl className="detail-grid">
@@ -966,7 +962,7 @@ export function OrdersPage({
                   </dl>
                 </div>
                 <div className="detail-section">
-                  <h3>Trang phục và bộ vật lý</h3>
+                  <h3>Trang phục và mã bộ</h3>
                   <div className="item-lines">
                     {order.items.map((item, index) => (
                       <div key={item.id} className="item-line">
@@ -1394,13 +1390,21 @@ export function OrdersPage({
                   <div className="detail-section order-change-panel" id="order-change">
                     <h3>Yêu cầu gia hạn</h3>
                     <p>
-                      Hạn hiện tại: <strong>{order.returnAt}</strong>. Giữ nguyên đơn và bộ đang ở
-                      khách trong lúc kiểm tra yêu cầu.
+                      Hạn hiện tại: <strong>{order.returnAt}</strong>
+                      {isOverdueRental(order) && (
+                        <>
+                          {' '}
+                          <StatusLabel text="Quá hạn" tone="warning" />
+                        </>
+                      )}
+                    </p>
+                    <p className="field-hint">
+                      Đơn và bộ đang ở khách được giữ nguyên trong lúc kiểm tra yêu cầu.
                     </p>
                     <DateTimeField
                       label="Hạn trả khách muốn đổi sang"
                       value={proposedDue}
-                      min={dueValue || undefined}
+                      min={earliestDue || undefined}
                       onChange={setProposedDue}
                     />
                     <TextAreaField
@@ -1411,7 +1415,14 @@ export function OrdersPage({
                       onChange={(event) => setChangeNote(event.target.value)}
                     />
                     {proposedDue && !extensionValid && (
-                      <Feedback tone="warning" title="Chọn hạn mới sau hạn hiện tại">
+                      <Feedback
+                        tone="warning"
+                        title={
+                          earliestDue === dueValue
+                            ? 'Chọn hạn mới sau hạn hiện tại'
+                            : 'Chọn hạn mới sau thời điểm hiện tại'
+                        }
+                      >
                         Hạn trả của đơn chưa thay đổi. Kiểm tra lại ngày giờ khách yêu cầu.
                       </Feedback>
                     )}
@@ -1420,6 +1431,9 @@ export function OrdersPage({
                         Yêu cầu đến {formatLocalDateTime(proposedDue)} đang là bản nháp trong phiên
                         demo, hạn trả chưa thay đổi.
                       </Feedback>
+                    )}
+                    {realApiMode && (!proposedDue || !changeNote.trim()) && (
+                      <p className="field-hint">Chọn hạn mới và nhập lý do để xem phí.</p>
                     )}
                     {realApiMode && (
                       <Button

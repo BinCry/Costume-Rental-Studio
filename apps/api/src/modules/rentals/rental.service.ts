@@ -1075,6 +1075,8 @@ async function planExtension(tx: Prisma.TransactionClient, order: LockedOrder, n
       'INVALID_EXTENSION_PERIOD',
       'newDueAt must be after the current due date',
     );
+  if (newDueAt <= new Date())
+    throw new AppError(400, 'INVALID_EXTENSION_PERIOD', 'newDueAt must be in the future');
   const timezone = order.pickupBranch.timezone;
   const mode = order.policyVersion.billingDayMode;
   const totalDays = billableDays(order.plannedStartAt, newDueAt, mode, timezone);

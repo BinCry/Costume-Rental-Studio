@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ transaction: vi.fn() }));
 
@@ -259,6 +259,27 @@ describe('rental timing and late-fee policy', () => {
 });
 
 describe('rental extension and amendment service', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-10T08:00:00.000Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('rejects a new due date that is after the old one but already past', async () => {
+    vi.setSystemTime(new Date('2026-10-20T08:00:00.000Z'));
+    const tx = transactionFor(activeOrder());
+    const newDueAt = new Date('2026-10-14T08:00:00.000Z');
+    await expect(service.previewExtension(actor, orderId, newDueAt)).rejects.toMatchObject({
+      statusCode: 400,
+      code: 'INVALID_EXTENSION_PERIOD',
+    });
+    await expect(
+      service.extendOrder(actor, orderId, { expectedVersion: 7, newDueAt, reason: 'Late request' }),
+    ).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_EXTENSION_PERIOD' });
+    expect(tx.rentalOrder.update).not.toHaveBeenCalled();
+  });
+
   it('leaves unassigned items unassigned when cancelling an order', async () => {
     const order = activeOrder({
       status: 'PENDING_CONFIRMATION',

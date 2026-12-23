@@ -128,12 +128,13 @@ test('hands over a rental only after the single remaining-balance QR is confirme
   await expect(page.getByRole('heading', { name: 'Giao trang phục' })).toBeVisible();
   await page.getByLabel('Barcode bộ trang phục', { exact: true }).fill(unitCode);
   await page.getByRole('button', { name: /Tra cứu/ }).click();
+  await page.getByRole('button', { name: 'Tiếp tục kiểm tra' }).click();
   await page.getByLabel(`Kiểm tra tình trạng xuất ${unitCode}`, { exact: true }).check();
   await page.getByLabel(`Đối chiếu phụ kiện ${unitCode}`, { exact: true }).check();
   await page
     .locator('input[type="file"]')
     .setInputFiles(fileURLToPath(new URL('../public/brand-mark.png', import.meta.url)));
-  await page.getByRole('button', { name: /3\. Thu tiền/ }).click();
+  await page.getByRole('button', { name: 'Tiếp tục thu tiền' }).click();
   await page.getByLabel('Phương thức thu', { exact: true }).selectOption('BANK_TRANSFER');
   const finish = page.getByRole('button', { name: 'Xác nhận giao đồ', exact: true });
   const qrPanel = page.getByRole('region', { name: 'Thanh toán bằng mã QR' });
@@ -163,6 +164,7 @@ test('hands over a rental only after the single remaining-balance QR is confirme
   await expect(page).toHaveURL(new RegExp(`${handoverUrl}$`));
   await expect(finish).toBeEnabled();
   await finish.click();
-  await expect(page.getByText(/Đơn đã được chuyển sang trạng thái đang thuê/)).toBeVisible();
+  await page.getByRole('button', { name: 'Xác nhận giao', exact: true }).click();
+  await expect(page.getByText('Đã giao trang phục', { exact: true })).toBeVisible();
   expect(handovers).toBe(1);
 });

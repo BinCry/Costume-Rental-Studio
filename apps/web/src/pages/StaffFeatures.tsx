@@ -21,7 +21,7 @@ import { studioAdapter, type ActiveUnit, type Customer, type Unit } from '../fix
 import type { BookingDraft, CatalogItem, DemoScenario, QuoteSnapshot } from '../fixtures/types';
 import { apiEnabled, hasAccessToken } from '../api/client';
 import { isValidPhone, samePhone } from '../utils/phone';
-import { rentalPeriodIssues } from '../utils/rental-period';
+import { rentalPeriodIssues, toDateTimeLocal } from '../utils/rental-period';
 import { matchesCustomerSearch } from '../utils/customer-search';
 import { displayPhone } from '../utils/phone';
 import { colorLabel } from '../components/statusLabels';
@@ -678,17 +678,20 @@ export function CounterRentalPage({
       if (!realApiMode) studioAdapter.recordBooking(id, draft, quote);
       setCreated(id);
       setCreatedMode('pending');
+      let confirmFailed = false;
       if (confirmNow) {
         try {
           await fixtureAdapter.confirmOrder(id, 1, selectedUnits, scenario);
           if (!realApiMode) studioAdapter.reflectConfirmation(id, selectedUnits);
           setCreatedMode('confirmed');
         } catch (caught) {
+          confirmFailed = true;
           setIssue(
             `${caught instanceof Error ? caught.message : 'Chưa xác nhận được bộ.'} Yêu cầu ${id} đã tạo và đang chờ xử lý; mở đơn để kiểm tra, không gửi lại yêu cầu.`,
           );
         }
       }
+      if (!confirmFailed) go('orders', { order: id });
     } catch (e) {
       setIssue(e instanceof Error ? e.message : 'Không thể tạo yêu cầu.');
     } finally {
@@ -717,7 +720,7 @@ export function CounterRentalPage({
             <div className="feature-two-column counter-rental-layout">
               <div>
                 <fieldset
-                  className="fieldset-reset"
+                  className="fieldset-reset counter-rental-form"
                   disabled={!!created || (busy && submittingRef.current)}
                 >
                   <Panel
@@ -894,6 +897,7 @@ export function CounterRentalPage({
                       )}
                       <DateTimeField
                         label="Nhận"
+                        min={toDateTimeLocal(new Date().toISOString())}
                         value={pickup}
                         error={pickupIssue}
                         onChange={(v) => {
@@ -903,6 +907,7 @@ export function CounterRentalPage({
                       />
                       <DateTimeField
                         label="Trả"
+                        min={pickupIssue ? toDateTimeLocal(new Date().toISOString()) : pickup}
                         value={due}
                         error={returnIssue}
                         onChange={(v) => {
@@ -926,7 +931,8 @@ export function CounterRentalPage({
                       </Feedback>
                     )}
                     <Button
-                      variant="secondary"
+                      className="counter-quote-action"
+                      variant={quote ? 'secondary' : 'primary'}
                       loading={busy}
                       disabled={catalogLoading || !catalog.length || creating || !customer}
                       onClick={() => void getQuote()}
@@ -1012,7 +1018,7 @@ export function CounterRentalPage({
                             return (
                               <SelectField
                                 key={line.id}
-                                label={`Chọn mã bộ ${index + 1} · ${line.item?.name ?? ''} · ${line.selectedVariantLabel}`}
+                                label={`Chọn mã bộ ${index + 1}`}
                                 value={selectedUnits[index] ?? ''}
                                 disabled={!!created || busy}
                                 onChange={(event) =>

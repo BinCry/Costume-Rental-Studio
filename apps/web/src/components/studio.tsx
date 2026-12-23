@@ -155,8 +155,14 @@ export function InlineIssue({ text, conflict = false }: { text: string; conflict
     </Feedback>
   ) : null;
 }
-export function FilterBar({ children }: { children: ReactNode }) {
-  return <div className="feature-filters">{children}</div>;
+export function FilterBar({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={`feature-filters ${className}`}>{children}</div>;
 }
 export function SearchField({
   label,

@@ -743,7 +743,7 @@ function apiErrorMessage(status: number, code: string) {
     QUOTE_CHANGED: 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
     QUOTE_CONTEXT_MISSING: 'Hãy tải lại báo giá trước khi gửi yêu cầu.',
     INVALID_ORDER_TRANSITION: 'Đơn đã chuyển sang trạng thái khác. Hãy tải lại trước khi thao tác.',
-    INVALID_EXTENSION_PERIOD: 'Hạn trả mới phải sau hạn trả hiện tại.',
+    INVALID_EXTENSION_PERIOD: 'Hạn trả mới phải sau hạn trả hiện tại và sau thời điểm này.',
     INVALID_RENTAL_PERIOD:
       'Thời gian thuê không phù hợp với chính sách của đơn. Hãy chọn lại lịch.',
     CONTACT_CONFLICT:

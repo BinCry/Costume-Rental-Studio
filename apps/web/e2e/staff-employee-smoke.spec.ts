@@ -131,6 +131,7 @@ test('counter quote uses a real catalog variant and checks availability without 
 
   await page.goto('/van-hanh/tao-don');
   await expect(page.getByRole('heading', { name: 'Tạo đơn thuê tại quầy' })).toBeVisible();
+  await page.getByLabel('Mẫu trang phục').selectOption({ label: 'Áo dài Sen Việt' });
   await expect(page.getByLabel('Size / màu')).toHaveValue('');
   await page.getByLabel('Size / màu').selectOption(variantId);
   await page.getByRole('button', { name: 'Xem báo giá' }).click();
@@ -253,6 +254,7 @@ test('counter confirm creates the request and assigns the selected unit', async 
   });
 
   await page.goto('/van-hanh/tao-don');
+  await page.getByLabel('Mẫu trang phục').selectOption({ label: 'Áo dài Sen Việt' });
   await expect(page.getByLabel('Size / màu')).toHaveValue('');
   await page.getByLabel('Size / màu').selectOption(variantId);
   await page.getByRole('button', { name: 'Xem báo giá' }).click();
@@ -261,8 +263,9 @@ test('counter confirm creates the request and assigns the selected unit', async 
   await unitPicker.selectOption('E2E-UNIT-01');
   await page.getByRole('button', { name: 'Tạo và xác nhận · E2E-UNIT-01' }).click();
 
-  await expect(page.getByText('Đã xác nhận ORD-E2E-01', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Đã gán E2E-UNIT-01 trên hệ thống/)).toBeVisible();
+  // A finished counter order opens in the order list instead of staying on the form.
+  await expect(page).toHaveURL(/\/van-hanh\/don-thue/);
+  expect(new URL(page.url()).href).toContain('ORD-E2E-01');
   expect(createdOrderRequest).toMatchObject({ customerUserId: 'e2e-customer-user' });
   expect(confirmationRequest).toMatchObject({
     expectedVersion: 1,
