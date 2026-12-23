@@ -914,6 +914,7 @@ export function OrdersPage({
               title={`Chi tiết đơn ${order.id}`}
               closeLabel={`Đóng chi tiết đơn ${order.id}`}
               onClose={closeOrderDetail}
+              className="order-detail-dialog"
             >
               <section className="order-detail" aria-label={`Chi tiết đơn ${order.id}`}>
                 <div className="detail-head">

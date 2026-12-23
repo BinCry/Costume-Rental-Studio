@@ -632,6 +632,25 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
   );
 }
 
+export function Skeleton({
+  label,
+  lines = 3,
+  size = 'text',
+}: {
+  label: string;
+  lines?: number;
+  size?: 'text' | 'row';
+}) {
+  return (
+    <div className={`skeleton-block skeleton-block--${size}`} role="status">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: lines }, (_, index) => (
+        <span key={index} className="shimmer" aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
 const dialogStack: HTMLDivElement[] = [];
 let overflowBeforeDialog = '';
 

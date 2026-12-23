@@ -68,6 +68,7 @@ export function DashboardPage({
   const defaultWorkDate = realApiMode ? localDateKey(new Date()) : '2026-10-03';
   const workDate = workDateOverride ?? defaultWorkDate;
   const extraFilterCount = [priority !== 'all', taskStatus !== 'all'].filter(Boolean).length;
+  const [extraFiltersOpen, setExtraFiltersOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [stale, setStale] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
@@ -133,11 +134,10 @@ export function DashboardPage({
         <div>
           <h1>Bảng việc</h1>
         </div>
-        <div className="date-pill">
-          <Icon name="calendar" size={18} />
+        <p className="dashboard-clock">
           {realApiMode ? 'Giờ hiện tại · ' : 'Giờ fixture · '}
           {dateText}
-        </div>
+        </p>
       </div>
       <div className={`staff-toolbar dashboard-toolbar ${realApiMode ? 'api-mode' : ''}`}>
         {!realApiMode && (
@@ -156,7 +156,7 @@ export function DashboardPage({
         )}
         <Field
           label="Tìm mã đơn, barcode hoặc số điện thoại"
-          placeholder="Nhập mã đơn, barcode hoặc số điện thoại"
+          placeholder="Ví dụ: 0912 345 678"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -183,15 +183,22 @@ export function DashboardPage({
           onChange={setWorkDateOverride}
           onValidityChange={setWorkDateInputValid}
         />
-      </div>
-      <details className="queue-filter-disclosure">
-        <summary>
-          <span>Bộ lọc nâng cao</span>
-          <span className="queue-filter-count">
-            {extraFilterCount ? `${extraFilterCount} đang áp dụng` : 'Mức ưu tiên · trạng thái'}
-          </span>
-        </summary>
-        <div className="queue-extra-filters">
+        <button
+          type="button"
+          className="text-link dashboard-more-filters"
+          aria-expanded={extraFiltersOpen}
+          aria-controls="dashboard-extra-filters"
+          onClick={() => setExtraFiltersOpen((open) => !open)}
+        >
+          {extraFiltersOpen ? 'Thu gọn bộ lọc' : 'Thêm bộ lọc'}
+          {extraFilterCount > 0 && ` (${extraFilterCount})`}
+          <Icon name="chevron" size={16} />
+        </button>
+        <div
+          id="dashboard-extra-filters"
+          className="queue-extra-filters"
+          hidden={!extraFiltersOpen}
+        >
           <SelectField
             label="Mức ưu tiên"
             value={effectivePriority}
@@ -214,7 +221,7 @@ export function DashboardPage({
             <option>Đang xử lý</option>
           </SelectField>
         </div>
-      </details>
+      </div>
       <section className="queue-summary" aria-label="Tóm tắt hàng đợi">
         {displayedSummary.map((entry) => (
           <button

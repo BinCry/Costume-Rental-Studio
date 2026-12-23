@@ -1,6 +1,6 @@
 import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Icon } from '../components/ui';
+import { Button, Icon, Skeleton } from '../components/ui';
 import { BrandLogoMark } from '../components/BrandLogoMark';
 import { SiteFooter } from '../components/SiteFooter';
 import { BranchDirectoryContext, useBranchDirectory } from '../components/useBranchOptions';
@@ -1434,9 +1434,7 @@ function StudioAppContent({
         ) : protectedArea ? (
           <div className="page">
             {sessionPending ? (
-              <div className="feature-skeleton shimmer" role="status">
-                Đang xác minh phiên đăng nhập…
-              </div>
+              <Skeleton label="Đang xác minh phiên đăng nhập…" size="row" />
             ) : sessionCheckFailed ? (
               <div className="feedback feedback-warning" role="status">
                 <div>

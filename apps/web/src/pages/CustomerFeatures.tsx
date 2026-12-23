@@ -12,6 +12,7 @@ import {
   Icon,
   SelectField,
   StatusLabel,
+  Skeleton,
 } from '../components/ui';
 import { defaultRentalDate, groupCostumeNames, money, orderStatus } from '../components/support';
 import {
@@ -1325,9 +1326,7 @@ function CustomerPaymentPanel({
           được duyệt.
         </Feedback>
       ) : loading && !settlement ? (
-        <p className="muted" role="status">
-          Đang tải trạng thái thanh toán…
-        </p>
+        <Skeleton label="Đang tải trạng thái thanh toán…" />
       ) : loadError && !settlement ? (
         <Feedback
           tone="danger"
@@ -1690,11 +1689,7 @@ export function AccountPage({
                 />
                 {isApiCustomer && (
                   <>
-                    {profileLoading && (
-                      <p className="muted" role="status">
-                        Đang tải thông tin liên hệ…
-                      </p>
-                    )}
+                    {profileLoading && <Skeleton label="Đang tải thông tin liên hệ…" />}
                     {profileIssue && !accountEditing && (
                       <Feedback
                         tone="danger"

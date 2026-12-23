@@ -10,7 +10,7 @@ import {
 import { pathFor, type Navigate } from '../app/routes';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { BranchDirectoryContext } from '../components/useBranchOptions';
-import { Button, Icon } from '../components/ui';
+import { Button, Icon, Skeleton } from '../components/ui';
 import {
   chatDraftKey,
   chatLoginKey,
@@ -457,11 +457,13 @@ export function CustomerChat({
                   }}
                 />
               ) : (
-                <p className="chat-empty">
-                  {target || !directory?.ready
-                    ? 'Đang tải cuộc trò chuyện…'
-                    : 'Chọn chi nhánh để bắt đầu.'}
-                </p>
+                <div className="chat-empty">
+                  {target || !directory?.ready ? (
+                    <Skeleton label="Đang tải cuộc trò chuyện" />
+                  ) : (
+                    'Chọn chi nhánh để bắt đầu.'
+                  )}
+                </div>
               )}
             </>
           )}

@@ -19,7 +19,7 @@ import {
   type ChatTarget,
 } from '../api/client';
 import { ImageWithFallback } from '../components/ImageWithFallback';
-import { Button } from '../components/ui';
+import { Button, Skeleton } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { emptyChatDraft, readChatStorage, saveChatDraft, type ChatDraft } from './chatDraft';
 import { startsChatTimeGroup } from './chatTime';
@@ -271,9 +271,13 @@ export function ChatThread({
           </Button>
         )}
         {messages.length === 0 && !loadIssue && (
-          <p className="chat-empty">
-            {conversationId && !loaded ? 'Đang tải tin nhắn…' : 'Chưa có tin nhắn.'}
-          </p>
+          <div className="chat-empty">
+            {conversationId && !loaded ? (
+              <Skeleton label="Đang tải tin nhắn" />
+            ) : (
+              'Chưa có tin nhắn.'
+            )}
+          </div>
         )}
         {messages.map((message, index) => {
           const timeLabel = timeLabels[index];

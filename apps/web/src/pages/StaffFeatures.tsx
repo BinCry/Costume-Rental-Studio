@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Navigate } from '../App';
-import { Button, Feedback, Field, SelectField, StatusLabel } from '../components/ui';
+import { Button, Feedback, Field, SelectField, StatusLabel, Skeleton } from '../components/ui';
 import { counterRentalPeriod, displayCustomerCode, money } from '../components/support';
 import {
   BarcodeLookup,
@@ -911,11 +911,7 @@ export function CounterRentalPage({
                         }}
                       />
                     </div>
-                    {catalogLoading && (
-                      <p className="muted" role="status">
-                        Đang tải danh mục trang phục…
-                      </p>
-                    )}
+                    {catalogLoading && <Skeleton label="Đang tải danh mục trang phục…" />}
                     {catalogError && (
                       <Feedback
                         tone="danger"

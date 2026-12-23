@@ -11,6 +11,7 @@ import {
   SelectField,
   SkeletonGrid,
   TextAreaField,
+  Skeleton,
 } from '../components/ui';
 import { defaultRentalDate, money } from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
@@ -916,7 +917,7 @@ export function BookingPage({
               )}
             </div>
             {pickerClosed ? null : loading ? (
-              <p className="booking-selection-status">Đang tải bộ sưu tập…</p>
+              <Skeleton label="Đang tải bộ sưu tập" size="row" />
             ) : error ? (
               <p className="booking-selection-status" role="status">
                 Chưa tải được danh sách. Hãy thử lại ở phần thông tin thuê.

@@ -12,6 +12,7 @@ import {
   SelectField,
   TextAreaField,
   StatusLabel,
+  Skeleton,
 } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import {
@@ -147,9 +148,7 @@ function CreateInventoryUnitPanel({
   return (
     <Panel title={`Ghi nhận bộ mới · ${branch}`}>
       {loading ? (
-        <p className="muted" role="status">
-          Đang tải biến thể đang kinh doanh…
-        </p>
+        <Skeleton label="Đang tải biến thể đang kinh doanh…" />
       ) : (
         <form
           className="stack-form inventory-unit-form"
@@ -888,9 +887,7 @@ export function InventoryPage({
                       </Feedback>
                     )}
                     {blocksResource.loading && !blocksResource.data ? (
-                      <p className="muted" role="status">
-                        Đang tải lịch…
-                      </p>
+                      <Skeleton label="Đang tải lịch…" />
                     ) : blocksResource.data?.length ? (
                       <div
                         className="responsive-table inventory-block-table"
@@ -1319,9 +1316,7 @@ export function InventoryPage({
                   </Feedback>
                 )}
                 {capacityResource.loading ? (
-                  <p className="muted" role="status">
-                    Đang tải ca xử lý…
-                  </p>
+                  <Skeleton label="Đang tải ca xử lý…" />
                 ) : (
                   <div className="feature-card-list">
                     {(capacityResource.data ?? []).map((window: CapacityWindowRecord) => (

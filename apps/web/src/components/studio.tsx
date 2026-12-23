@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { apiEnabled, hasAccessToken } from '../api/client';
-import { Button, EmptyState, Feedback, Field, SelectField, StatusLabel } from './ui';
+import { Button, EmptyState, Feedback, Field, SelectField, StatusLabel, Skeleton } from './ui';
 import { money } from './support';
 import type { DemoScenario, Tone } from '../fixtures/types';
 import type { Permission, Unit } from '../fixtures/studio';
@@ -114,9 +114,7 @@ export function StateGate<T>({
   if (loading)
     return (
       <div className="page">
-        <div className="feature-skeleton shimmer" role="status">
-          Đang tải dữ liệu…
-        </div>
+        <Skeleton label="Đang tải dữ liệu…" size="row" />
       </div>
     );
   if (error)

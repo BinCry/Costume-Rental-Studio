@@ -12,6 +12,7 @@ import {
   SelectField,
   TextAreaField,
   StatusLabel,
+  Skeleton,
 } from '../components/ui';
 import { money } from '../components/support';
 import {
@@ -210,9 +211,7 @@ function ModelAccessoriesPanel({
         </p>
       </div>
       {loading ? (
-        <p className="muted" role="status">
-          Đang tải phụ kiện…
-        </p>
+        <Skeleton label="Đang tải phụ kiện…" />
       ) : loadError ? (
         <Feedback tone="danger" title="Không tải được danh sách phụ kiện">
           {loadError}{' '}
@@ -1200,9 +1199,7 @@ export function CatalogAdminPage({
                                 {mediaOwnerId === editing.id &&
                                   mediaOwnerErrorId !== editing.id &&
                                   (mediaLoading || mediaOwnerLoadedId !== editing.id) && (
-                                    <p className="muted" role="status">
-                                      Đang tải thư viện ảnh…
-                                    </p>
+                                    <Skeleton label="Đang tải thư viện ảnh…" />
                                   )}
                                 {mediaBusy && mediaProgress !== undefined && (
                                   <div

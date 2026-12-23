@@ -8,6 +8,7 @@ import {
   Field,
   SelectField,
   TextAreaField,
+  Skeleton,
 } from '../components/ui';
 import {
   InlineIssue,
@@ -327,9 +328,7 @@ export function CrmPage({
                         {realApiMode &&
                         apiRentalHistory[person.code] === undefined &&
                         !apiRentalHistoryErrors[person.code] ? (
-                          <p className="muted" role="status">
-                            Đang tải lịch sử thuê…
-                          </p>
+                          <Skeleton label="Đang tải lịch sử thuê…" />
                         ) : realApiMode && apiRentalHistoryErrors[person.code] ? (
                           <Feedback
                             tone="danger"
@@ -368,9 +367,7 @@ export function CrmPage({
                         {realApiMode &&
                         apiInteractions[JSON.stringify([person.code, branch])] === undefined &&
                         !apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
-                          <p className="muted" role="status">
-                            Đang tải lịch sử liên hệ…
-                          </p>
+                          <Skeleton label="Đang tải lịch sử liên hệ…" />
                         ) : realApiMode &&
                           apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
                           <Feedback

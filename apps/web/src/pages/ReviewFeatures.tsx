@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Button, DetailDialog, EmptyState, Feedback, StatusLabel } from '../components/ui';
+import {
+  Button,
+  DetailDialog,
+  EmptyState,
+  Feedback,
+  StatusLabel,
+  Skeleton,
+} from '../components/ui';
 import { PageHeading } from '../components/studio';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
@@ -184,11 +191,7 @@ export function CustomerOrderReviews({
         </div>
         <p>Mỗi mẫu trong đơn có một đánh giá riêng.</p>
       </header>
-      {loading ? (
-        <p className="review-loading" role="status">
-          Đang tải trạng thái đánh giá…
-        </p>
-      ) : null}
+      {loading ? <Skeleton label="Đang tải trạng thái đánh giá…" /> : null}
       {loadError ? (
         <Feedback
           tone="danger"
@@ -464,11 +467,7 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
           </label>
         </div>
       ) : null}
-      {loading ? (
-        <p className="product-review-message" role="status">
-          Đang tải đánh giá…
-        </p>
-      ) : null}
+      {loading ? <Skeleton label="Đang tải đánh giá…" /> : null}
       {error ? (
         <Feedback
           tone="warning"
@@ -799,9 +798,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
           </Feedback>
         ) : null}
         {loading ? (
-          <p className="product-review-message" role="status">
-            Đang tải đánh giá…
-          </p>
+          <Skeleton label="Đang tải đánh giá…" />
         ) : data?.items.length ? (
           <>
             <div

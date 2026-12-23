@@ -1490,7 +1490,13 @@ export default function App() {
               </div>
             </div>
 
-            {catalog.status === 'loading' && <span className="hint">Đang tải bộ sưu tập…</span>}
+            {catalog.status === 'loading' && (
+              <div className="catalog-skeleton" role="status" aria-label="Đang tải bộ sưu tập">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
             {catalog.status === 'error' && (
               <span className="error">Lỗi bộ sưu tập: {catalog.error}</span>
             )}

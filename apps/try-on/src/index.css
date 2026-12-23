@@ -2658,3 +2658,25 @@ select:disabled {
     justify-self: end;
   }
 }
+
+.catalog-skeleton {
+  display: grid;
+  gap: 12px;
+}
+.catalog-skeleton span {
+  height: 72px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #f7f7f8 25%, #ececef 50%, #f7f7f8 75%);
+  background-size: 200% 100%;
+  animation: catalog-shimmer 1.5s infinite;
+}
+@keyframes catalog-shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-skeleton span {
+    animation: none;
+  }
+}

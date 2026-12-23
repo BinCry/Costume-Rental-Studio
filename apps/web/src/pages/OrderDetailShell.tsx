@@ -12,6 +12,7 @@ import {
   SelectField,
   StatusLabel,
   TextAreaField,
+  Skeleton,
 } from '../components/ui';
 import {
   money,
@@ -630,7 +631,7 @@ function ReturnSettlementWorkflow({
         </p>
       )}
       {detailsLoading && (
-        <Feedback title={closedBeforePickup ? 'Đang tải giao dịch' : 'Đang tải biên bản trả đồ'} />
+        <Skeleton label={closedBeforePickup ? 'Đang tải giao dịch' : 'Đang tải biên bản trả đồ'} />
       )}
       {detailsError && (
         <Feedback tone="danger" title="Không tải được biên bản">
@@ -905,7 +906,7 @@ function ReturnSettlementWorkflow({
               aria-live="polite"
             >
               <h3>Trạng thái {refundLabelText}</h3>
-              {refundsLoading && <Feedback title={`Đang tải giao dịch ${refundLabelText}`} />}
+              {refundsLoading && <Skeleton label={`Đang tải giao dịch ${refundLabelText}`} />}
               {refundsError && (
                 <Feedback tone="danger" title={`Không tải được giao dịch ${refundLabelText}`}>
                   {refundsError}
@@ -942,7 +943,7 @@ function ReturnSettlementWorkflow({
                 <div className="return-settlement-form">
                   {canPrepare &&
                     depositRefundAvailable + rentalRefundAvailable > 0 &&
-                    !currentDepositSources && <p role="status">Đang tải khoản đã thu.</p>}
+                    !currentDepositSources && <Skeleton label="Đang tải khoản đã thu." />}
                   {currentDepositSources?.error && (
                     <Feedback tone="danger" title="Không tải được giao dịch thu cọc">
                       {currentDepositSources.error}
@@ -2764,9 +2765,7 @@ export function OrderDetailShell({
               {mode === 'handover' ? (
                 <>
                   {realApiMode && settlementLoading && (
-                    <p className="field-hint" role="status">
-                      Đang tải số dư thanh toán…
-                    </p>
+                    <Skeleton label="Đang tải số dư thanh toán…" />
                   )}
                   {realApiMode && settlementError && (
                     <Feedback
