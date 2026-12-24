@@ -1,3 +1,4 @@
+import { compareSizes } from '../components/support';
 import { colorLabel, unitStatusLabels } from '../components/statusLabels';
 import type { BookingDraft, CatalogItem, Order, QueueTask, QuoteSnapshot } from '../fixtures/types';
 import { bookingItems } from '../fixtures/types';
@@ -1087,6 +1088,9 @@ export async function saveBranch(branch: Branch): Promise<Branch> {
     }
   }
 }
+const sortBySize = (items: ApiVariant[]) =>
+  [...items].sort((left, right) => compareSizes(left.sizeCode, right.sizeCode));
+
 export async function listCatalog(): Promise<CatalogItem[]> {
   const variantsPage = await requestAllPages<ApiVariant>(
     '/api/v1/public/catalog/variants',
@@ -1138,14 +1142,14 @@ export async function listCatalog(): Promise<CatalogItem[]> {
     id: modelId,
     name: group.model?.name ?? group.variants[0]?.variantCode ?? 'Trang phục',
     category: group.model?.category?.name ?? 'Trang phục',
-    sizes: [...group.sizes].sort(),
+    sizes: [...group.sizes].sort(compareSizes),
     colors: [...group.colors].sort(),
     imagePosition: group.imageUrl ? 'center' : 'missing',
     imageUrl: group.imageUrl,
     imageAlt: group.imageAlt,
     rentalCount: group.model?.rentalCount,
     reviewSummary: group.model?.reviewSummary,
-    apiVariants: group.variants.map((variant) => ({
+    apiVariants: sortBySize(group.variants).map((variant) => ({
       id: variant.id,
       code: variant.variantCode,
       size: variant.sizeCode,

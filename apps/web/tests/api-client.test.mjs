@@ -621,7 +621,7 @@ describe('web API client session and error handling', () => {
     expect(catalog[0]).toMatchObject({
       id: 'model-1',
       imageUrl: 'https://img.example.test/dam.jpg',
-      sizes: ['M', 'S'],
+      sizes: ['S', 'M'],
       apiVariants: [
         { id: 'variant-s', code: 'DAM-S-XANH', size: 'S', color: 'Xanh' },
         { id: 'variant-m', code: 'DAM-M-XANH', size: 'M', color: 'Xanh' },

@@ -624,3 +624,14 @@ body:has([role='dialog'][aria-modal='true']) .chat-launcher {
     inset-block-end: calc(var(--chat-bottom-gap) + 60px);
   }
 }
+
+/* On phones the add buttons, prices and next step sit on the right, so chat moves to the left. */
+@media (max-width: 720px) {
+  .chat-launcher--booking {
+    inset-inline: calc(12px + env(safe-area-inset-left, 0px)) auto;
+    inset-block-end: var(--chat-bottom-gap);
+  }
+  body:has(.chat-launcher--booking:not([hidden])) .site-footer-public {
+    padding-bottom: 76px;
+  }
+}

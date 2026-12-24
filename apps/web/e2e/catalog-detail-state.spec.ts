@@ -588,12 +588,12 @@ test('flags reversed and equal dates at the return field before a public availab
   );
   const sizeL = page.getByRole('button', { name: /^L · / });
   const sizeM = page.getByRole('button', { name: /^M · / });
-  await expect(sizeL).toHaveAttribute('aria-pressed', 'true');
-  await sizeM.click();
-  await expect.poll(() => new URL(page.url()).searchParams.get('variantCode')).toBe('LINA-M');
-  await page.reload();
   await expect(sizeM).toHaveAttribute('aria-pressed', 'true');
-  await expect(sizeL).toHaveAttribute('aria-pressed', 'false');
+  await sizeL.click();
+  await expect.poll(() => new URL(page.url()).searchParams.get('variantCode')).toBe('LINA-L');
+  await page.reload();
+  await expect(sizeL).toHaveAttribute('aria-pressed', 'true');
+  await expect(sizeM).toHaveAttribute('aria-pressed', 'false');
 
   const due = page.getByRole('textbox', { name: 'Trả', exact: true });
   await expect(due).toHaveAccessibleDescription('Thời điểm trả phải sau thời điểm nhận.');
@@ -607,7 +607,7 @@ test('flags reversed and equal dates at the return field before a public availab
   await expect(page.getByText('Có sẵn theo lịch đã chọn', { exact: true })).toBeVisible();
   expect(requests).toHaveLength(1);
   const query = requests[0].searchParams;
-  expect(query.get('variantId')).toBe('variant-1');
+  expect(query.get('variantId')).toBe('variant-l');
   expect(query.get('pickupBranchId')).toBe('branch-1');
   expect(query.get('plannedStartAt')).toBe(new Date('2028-04-05T10:00').toISOString());
   expect(query.get('plannedDueAt')).toBe(new Date('2028-04-06T10:00').toISOString());

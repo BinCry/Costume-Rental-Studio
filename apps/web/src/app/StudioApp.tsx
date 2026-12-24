@@ -1454,8 +1454,9 @@ function StudioAppContent({
                 <div>
                   <h2>Cần đăng nhập</h2>
                   <p>
-                    Đăng nhập bằng tài khoản đã được cấp quyền. Trang sẽ đưa bạn trở lại đúng khu
-                    vực sau khi xác thực.
+                    {staff
+                      ? 'Đăng nhập bằng tài khoản đã được cấp quyền. Trang sẽ đưa bạn trở lại đúng khu vực sau khi xác thực.'
+                      : 'Đăng nhập để xem các đơn thuê của bạn. Sau khi đăng nhập, bạn sẽ quay lại trang này.'}
                   </p>
                   <button
                     type="button"

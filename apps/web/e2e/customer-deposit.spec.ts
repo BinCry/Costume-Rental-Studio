@@ -243,7 +243,9 @@ for (const advance of [false, true]) {
         await page.getByRole('link', { name: 'Về Studio' }).click();
         await expect(page).toHaveURL(returnUrl.href);
         await expect(page.getByText('Đã đặt cọc', { exact: true })).toBeVisible();
-        await expect(page.getByText(/Đã thanh toán 75\.000 đ · Còn lại 225\.000 đ/)).toBeVisible();
+        await expect(
+          page.getByText(/Đã thanh toán 75\.000\sđ · Còn lại 225\.000\sđ/),
+        ).toBeVisible();
         return;
       }
       await expect(estimate.getByText('Chưa cần thanh toán', { exact: true })).toBeVisible();

@@ -1,6 +1,19 @@
 import type { OrderStatus, Tone } from '../fixtures/types';
 
-export const money = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)} đ`;
+// The no-break space keeps "đ" on the same line as the amount.
+export const money = (value: number) => `${new Intl.NumberFormat('vi-VN').format(value)}\u00a0đ`;
+
+const letterSizes = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL'];
+
+/** Letter sizes from small to large, then numeric sizes, then anything else by name. */
+export function compareSizes(left: string, right: string) {
+  const rank = (size: string) => {
+    const letter = letterSizes.indexOf(size.trim().toUpperCase());
+    if (letter >= 0) return letter;
+    return /^\d/.test(size.trim()) ? letterSizes.length : letterSizes.length + 1;
+  };
+  return rank(left) - rank(right) || left.localeCompare(right, 'vi', { numeric: true });
+}
 
 export function returnConditionLabel(conditionIn: string | null | undefined) {
   const labels: Record<string, string> = {

@@ -22,7 +22,7 @@ import {
   SkeletonGrid,
   StatusLabel,
 } from '../components/ui';
-import { money } from '../components/support';
+import { compareSizes, money } from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
 import { branches, fixtureAdapter, fixturePeriod } from '../fixtures/adapter';
 import type { CatalogItem, DemoScenario } from '../fixtures/types';
@@ -518,7 +518,7 @@ export function CatalogPage({
   const categoryOptions = [
     ...new Set((data ?? []).map((item) => item.category).filter(Boolean)),
   ].sort();
-  const sizeOptions = [...new Set((data ?? []).flatMap((item) => item.sizes))].sort();
+  const sizeOptions = [...new Set((data ?? []).flatMap((item) => item.sizes))].sort(compareSizes);
   const colorOptions = [...new Set((data ?? []).flatMap((item) => item.colors))].sort();
   const filteredByControls = (data ?? [])
     .filter(
