@@ -50,6 +50,7 @@ import {
   uploadRentalEvidence,
 } from '../api/client';
 import { PickupQrPayment, type PickupQrAction } from './PickupQrPayment';
+import { toDateTimeLocal } from '../utils/rental-period';
 import { displayPhone } from '../utils/phone';
 
 function parseVndAmount(value: unknown): number | null {
@@ -1995,7 +1996,7 @@ export function OrderDetailShell({
     });
     if (invalidRepairSchedule) {
       setOperationIssue(
-        `Nhập thời điểm sửa xong trong tương lai cho bộ ${invalidRepairSchedule.unitCode ?? invalidRepairSchedule.id}.`,
+        `Chọn thời điểm sửa xong sau hiện tại cho bộ ${invalidRepairSchedule.unitCode ?? invalidRepairSchedule.id}.`,
       );
       return;
     }
@@ -2648,6 +2649,7 @@ export function OrderDetailShell({
                                 label="Dự kiến sẵn sàng sau sửa chữa (bắt buộc)"
                                 required
                                 hint="Nhập thời điểm dự kiến bộ có thể đưa vào sử dụng sau sửa chữa."
+                                min={toDateTimeLocal(new Date().toISOString())}
                                 value={repairBlockedUntil[item.id] ?? ''}
                                 onChange={(value) => {
                                   const valid =
@@ -2666,7 +2668,7 @@ export function OrderDetailShell({
                                 error={
                                   repairBlockedUntil[item.id] &&
                                   repairScheduleValidity[item.id] !== true
-                                    ? 'Chọn thời điểm trong tương lai.'
+                                    ? 'Thời điểm này đã qua. Chọn giờ sau hiện tại.'
                                     : undefined
                                 }
                               />
@@ -3005,11 +3007,7 @@ export function OrderDetailShell({
                       toán tại chi nhánh.
                     </Feedback>
                   )}
-                  {realApiMode && settlementLoading && (
-                    <Feedback title="Đang tải quyết toán từ máy chủ">
-                      Đang đối chiếu khoản đã thu, cấn trừ và trạng thái hoàn cọc.
-                    </Feedback>
-                  )}
+                  {realApiMode && settlementLoading && <Skeleton label="Đang tải quyết toán" />}
                   {realApiMode && settlementError && (
                     <Feedback tone="danger" title="Không tải được quyết toán">
                       {settlementError}
@@ -3055,10 +3053,10 @@ export function OrderDetailShell({
                           action={
                             <Button
                               variant="secondary"
-                              disabled={settlementLoading}
+                              loading={settlementLoading}
                               onClick={() => void refreshSettlement()}
                             >
-                              {settlementLoading ? 'Đang tải...' : 'Tải lại quyết toán'}
+                              Tải lại quyết toán
                             </Button>
                           }
                         />

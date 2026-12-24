@@ -6,7 +6,7 @@
 }
 .cart-page > h1 small {
   color: var(--text-secondary);
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 500;
 }
 .cart-page > .feedback {
@@ -19,7 +19,7 @@
   background: var(--surface);
 }
 .cart-schedule {
-  padding: 14px 20px;
+  padding: 16px 24px;
 }
 .cart-schedule-top {
   display: flex;
@@ -56,7 +56,7 @@
   display: flex;
   grid-column: 1 / -1;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
 }
 
 .costume-thumb {
@@ -122,15 +122,15 @@
   grid-template-columns: 44px minmax(0, 1fr) 130px 136px 130px 52px;
   gap: 0 16px;
   align-items: center;
-  padding: 14px 16px 14px 8px;
+  padding: 16px 16px 16px 8px;
 }
 .cart-lines > li {
   border-block-start: 1px solid var(--border);
 }
 .cart-head {
-  padding-block: 10px;
+  padding-block: 8px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .cart-head > :nth-child(n + 3) {
   text-align: center;
@@ -139,7 +139,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 12px;
   min-block-size: 44px;
   font-size: 14px;
   cursor: pointer;
@@ -152,7 +152,7 @@
 }
 .cart-item {
   display: flex;
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
 }
 .cart-item > div {
@@ -160,7 +160,7 @@
   flex: 1;
   align-content: center;
   justify-items: start;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
 }
 .cart-item-name {
@@ -169,7 +169,7 @@
   border: 0;
   background: none;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   text-align: start;
   overflow-wrap: anywhere;
@@ -183,7 +183,7 @@ button.cart-item-name:hover {
 .cart-item select {
   max-width: 100%;
   min-height: 40px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
@@ -191,7 +191,7 @@ button.cart-item-name:hover {
 }
 .cart-item p {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
 }
 .cart-free {
   color: var(--text-secondary);
@@ -213,7 +213,7 @@ button.cart-item-name:hover {
 .cart-note {
   margin: 0 0 12px;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .cart-bar {
   position: sticky;
@@ -222,7 +222,7 @@ button.cart-item-name:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 20px;
+  gap: 8px 24px;
   padding: 12px 16px max(12px, env(safe-area-inset-bottom));
   border: 1px solid var(--border);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
@@ -252,7 +252,7 @@ button.cart-item-name:hover {
 }
 /* Chat floats above the bar, as an icon so it stays beside the list. */
 body:has(.cart-bar) .chat-launcher {
-  inset-block-end: calc(var(--chat-bottom-gap) + 78px);
+  inset-block-end: calc(var(--chat-bottom-gap) + 72px);
   justify-content: center;
   width: 48px;
   padding: 0;
@@ -274,10 +274,10 @@ body:has(.cart-bar) .chat-launcher-label {
   right: 0;
   min-width: 18px;
   padding: 0 4px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--brand-primary);
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -288,7 +288,7 @@ body:has(.cart-bar) .chat-launcher-label {
   top: 100%;
   right: 0;
   width: 380px;
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -297,17 +297,17 @@ body:has(.cart-bar) .chat-launcher-label {
 }
 .cart-preview-title {
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .cart-preview ul {
-  margin: 6px 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
 }
 .cart-preview li {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
   padding-block: 8px;
 }
@@ -327,7 +327,7 @@ body:has(.cart-bar) .chat-launcher-label {
 }
 .cart-preview-price {
   color: var(--brand-primary);
-  font-size: 13px;
+  font-size: 14px;
 }
 .cart-preview-footer {
   display: flex;
@@ -339,7 +339,7 @@ body:has(.cart-bar) .chat-launcher-label {
 }
 .cart-preview-empty {
   margin: 0;
-  padding: 20px;
+  padding: 24px;
   text-align: center;
 }
 /* Touch screens open the cart page directly. */
@@ -351,7 +351,7 @@ body:has(.cart-bar) .chat-launcher-label {
 
 @media (max-width: 860px) {
   .cart-schedule {
-    padding-inline: 14px;
+    padding-inline: 16px;
   }
   .cart-schedule-form {
     grid-template-columns: minmax(0, 1fr);
@@ -368,8 +368,8 @@ body:has(.cart-bar) .chat-launcher-label {
       'check item item'
       '. price stepper'
       '. subtotal remove';
-    gap: 6px 8px;
-    padding: 12px 12px 6px 4px;
+    gap: 8px 8px;
+    padding: 12px 12px 8px 4px;
   }
   .cart-row > .cart-check {
     grid-area: check;
@@ -412,7 +412,7 @@ body:has(.cart-bar) .chat-launcher-label {
     text-align: start;
   }
   .cart-total strong {
-    font-size: 17px;
+    font-size: 16px;
   }
   .cart-bar > .button {
     min-width: 120px;

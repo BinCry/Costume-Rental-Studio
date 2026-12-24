@@ -1064,7 +1064,7 @@ export default function App() {
         </a>
         <nav
           id="studio-navigation"
-          className={`studio-links${mobileMenuOpen ? 'open' : ''}`}
+          className={`studio-links ${mobileMenuOpen ? 'open' : ''}`}
           aria-label="Điều hướng Studio"
         >
           <a
@@ -1222,7 +1222,7 @@ export default function App() {
             <div className="controls-group-left">
               <button
                 type="button"
-                className={`live-pill${webcam.status === 'ready' ? 'active' : ''}`}
+                className={`live-pill ${webcam.status === 'ready' ? 'active' : ''}`}
                 onClick={() => {
                   if (webcam.status === 'ready') webcam.stop();
                   else void webcam.start();
@@ -1522,7 +1522,7 @@ export default function App() {
           `.active` is what actually makes it visible — see index.css. This
           also keeps working if the Fullscreen API itself is unavailable or
           denied, since the fixed positioning alone covers the viewport. */}
-      <div ref={fullscreenRef} className={`fullscreen-view${isFullscreen ? 'active' : ''}`}>
+      <div ref={fullscreenRef} className={`fullscreen-view ${isFullscreen ? 'active' : ''}`}>
         {isFullscreen && (
           <>
             <div className="fullscreen-canvas-wrap">
@@ -1563,7 +1563,7 @@ export default function App() {
 
             {showGestureHint && captureState.kind === 'idle' && (
               <div className="fullscreen-gesture-hint">
-                ‹ swipe to change outfit › &nbsp;·&nbsp; ↑ swipe up for a photo
+                ‹ vuốt ngang để đổi đồ › &nbsp;·&nbsp; ↑ vuốt lên để chụp ảnh
               </div>
             )}
 
@@ -1583,21 +1583,21 @@ export default function App() {
                   className="fullscreen-help-button"
                   onClick={() => setShowGestureHelp((v) => !v)}
                   aria-expanded={showGestureHelp}
-                  aria-label="gesture help"
+                  aria-label="Hướng dẫn cử chỉ"
                 >
                   ?
                 </button>
                 {showGestureHelp && (
                   <div className="fullscreen-help-panel">
                     <p>
-                      <strong>‹ swipe left/right ›</strong>
+                      <strong>‹ vuốt trái/phải ›</strong>
                       <br />
-                      change the outfit
+                      đổi trang phục
                     </p>
                     <p>
-                      <strong>↑ swipe up</strong>
+                      <strong>↑ vuốt lên</strong>
                       <br />
-                      take a photo
+                      chụp ảnh
                     </p>
                   </div>
                 )}
@@ -1606,9 +1606,9 @@ export default function App() {
 
             <div className="fullscreen-overlay-top">
               <button onClick={startCountdown} disabled={captureState.kind !== 'idle'}>
-                📷 take photo
+                📷 Chụp ảnh
               </button>
-              <button onClick={exitFullscreenMode}>✕ close</button>
+              <button onClick={exitFullscreenMode}>✕ Đóng</button>
             </div>
 
             <div className="fullscreen-garments">
@@ -1625,7 +1625,7 @@ export default function App() {
             {captureState.kind === 'countdown' && (
               <div className="capture-overlay capture-countdown">
                 <div className="capture-countdown-number">{captureState.secondsLeft}</div>
-                <button onClick={() => setCaptureState({ kind: 'idle' })}>cancel</button>
+                <button onClick={() => setCaptureState({ kind: 'idle' })}>Hủy</button>
               </div>
             )}
 
@@ -1633,20 +1633,20 @@ export default function App() {
               <div className="capture-overlay capture-review">
                 <img
                   src={captureState.photoUrl}
-                  alt="captured try-on photo"
+                  alt="Ảnh thử đồ vừa chụp"
                   className="capture-review-image"
                 />
                 {shareUnsupported && (
                   <p className="hint">
-                    sharing isn't supported in this browser — use download, then share it yourself.
+                    Trình duyệt này chưa hỗ trợ chia sẻ. Hãy tải ảnh về rồi tự chia sẻ.
                   </p>
                 )}
                 <div className="capture-review-actions">
-                  <button onClick={discardPhoto}>↺ retake</button>
+                  <button onClick={discardPhoto}>↺ Chụp lại</button>
                   <a href={captureState.photoUrl} download="try-on.png">
-                    ⭳ download
+                    ⭳ Tải ảnh
                   </a>
-                  <button onClick={() => void sharePhoto()}>share</button>
+                  <button onClick={() => void sharePhoto()}>Chia sẻ</button>
                 </div>
               </div>
             )}

@@ -664,12 +664,20 @@ test('the cart stays reachable on a phone without opening the menu', async ({ pa
 
 test('the chat button does not cover the rental buttons on a laptop', async ({ page }) => {
   await mockStudio(page);
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await openDetail(page, lina);
-  await expect(page.getByRole('button', { name: 'Thuê ngay', exact: true })).toBeVisible();
-  const rent = await page.getByRole('button', { name: 'Thuê ngay', exact: true }).boundingBox();
-  const chat = await page.getByRole('button', { name: 'Nhắn với Studio' }).boundingBox();
-  expect(rent!.x + rent!.width).toBeLessThanOrEqual(chat!.x);
+  for (const width of [1366, 1024]) {
+    await page.setViewportSize({ width, height: 768 });
+    await openDetail(page, lina);
+    await expect(page.getByRole('button', { name: 'Thuê ngay', exact: true })).toBeVisible();
+    const rent = await page.getByRole('button', { name: 'Thuê ngay', exact: true }).boundingBox();
+    const add = await page.getByRole('button', { name: 'Thêm vào giỏ' }).boundingBox();
+    const area = await page.locator('.costume-detail-start').boundingBox();
+    const chat = await page.getByRole('button', { name: 'Nhắn với Studio' }).boundingBox();
+    expect(rent!.x + rent!.width, `at ${width}px`).toBeLessThanOrEqual(chat!.x);
+    // The pair sits in the middle of its column.
+    const left = add!.x - area!.x;
+    const right = area!.x + area!.width - rent!.x - rent!.width;
+    expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
+  }
 });
 
 test('the cart fits phones and laptops', async ({ page }) => {
@@ -686,7 +694,10 @@ test('the cart fits phones and laptops', async ({ page }) => {
       page.locator('.cart-bar').boundingBox(),
       page.locator('.chat-launcher').boundingBox(),
     ]);
-    const apart = chat!.y + chat!.height <= bar!.y || chat!.y >= bar!.y + bar!.height;
+    const apart =
+      chat!.y + chat!.height <= bar!.y ||
+      chat!.y >= bar!.y + bar!.height ||
+      chat!.x >= bar!.x + bar!.width;
     expect(apart, `chat covers the bar at ${width}px`).toBe(true);
   }
 });

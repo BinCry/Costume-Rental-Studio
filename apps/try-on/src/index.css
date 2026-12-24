@@ -33,7 +33,7 @@ body {
 
 .layout {
   display: flex;
-  gap: 1.25rem;
+  gap: 24px;
   flex: 1;
   min-height: 0; /* required for flex children to scroll instead of growing past the viewport */
 }
@@ -131,19 +131,21 @@ body {
   object-fit: cover;
 }
 
-.fullscreen-hint {
+.hint.fullscreen-hint {
+  color: #fff;
   position: absolute;
   bottom: 1rem;
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
   background: rgba(17, 19, 24, 0.7);
-  padding: 0.4rem 0.9rem;
+  padding: 8px 16px;
   border-radius: 999px;
   z-index: 2;
 }
 
 .fullscreen-gesture-hint {
+  color: #fff;
   position: absolute;
   top: 1rem;
   left: 50%;
@@ -151,7 +153,7 @@ body {
   background: rgba(17, 19, 24, 0.7);
   padding: 0.5rem 1rem;
   border-radius: 999px;
-  font-size: 0.9rem;
+  font-size: 14px;
   white-space: nowrap;
   z-index: 2;
   animation: fullscreen-hint-fade 0.5s ease 5.5s forwards;
@@ -248,9 +250,9 @@ body {
   width: 190px;
   background: rgba(17, 19, 24, 0.9);
   border: 1px solid #374151;
-  border-radius: 10px;
-  padding: 0.75rem 0.85rem;
-  font-size: 0.85rem;
+  border-radius: 12px;
+  padding: 0.75rem 12px;
+  font-size: 14px;
   line-height: 1.4;
 }
 
@@ -259,7 +261,7 @@ body {
 }
 
 .fullscreen-help-panel p + p {
-  margin-top: 0.6rem;
+  margin-top: 12px;
 }
 
 .fullscreen-garments {
@@ -309,7 +311,7 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.25rem;
+  gap: 24px;
 }
 
 .capture-countdown {
@@ -344,8 +346,8 @@ body {
   color: inherit;
   text-decoration: none;
   border: 1px solid #374151;
-  border-radius: 6px;
-  padding: 0.45rem 0.9rem;
+  border-radius: 8px;
+  padding: 8px 16px;
   background: #1f2430;
 }
 
@@ -363,8 +365,8 @@ body {
 .modal-content {
   background: #111318;
   border: 1px solid #374151;
-  border-radius: 10px;
-  padding: 1.25rem;
+  border-radius: 12px;
+  padding: 24px;
   max-width: 480px;
   width: 100%;
   max-height: 90vh;
@@ -410,14 +412,14 @@ body {
 }
 
 h1 {
-  font-size: 1.15rem;
+  font-size: 20px;
   margin: 0 0 0.25rem;
 }
 
 .tagline {
-  margin: 0 0 0.35rem;
+  margin: 0 0 8px;
   color: #9ca3af;
-  font-size: 0.85rem;
+  font-size: 14px;
   white-space: nowrap;
 }
 
@@ -429,7 +431,7 @@ h1 {
 .status {
   margin: 0 0 1rem;
   color: #9ca3af;
-  font-size: 0.9rem;
+  font-size: 14px;
 }
 
 .status .ok {
@@ -441,16 +443,16 @@ h1 {
 }
 
 .webmcp-status {
-  margin-top: -0.6rem;
+  margin-top: -12px;
   color: #7dd3fc;
-  font-size: 0.8rem;
+  font-size: 12px;
 }
 
 .webmcp-dot {
   display: inline-block;
   width: 7px;
   height: 7px;
-  margin-right: 0.4rem;
+  margin-right: 8px;
   border-radius: 50%;
   background: #38bdf8;
   box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.6);
@@ -466,21 +468,21 @@ h1 {
 .looks-panel-header {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 0.4rem;
+  gap: 12px;
+  margin-bottom: 8px;
 }
 
 .looks-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
+  gap: 12px;
 }
 
 .look-card {
   width: 116px;
   border: 1px solid #2b3140;
   border-radius: 8px;
-  padding: 0.35rem;
+  padding: 8px;
   background: #14171e;
 }
 
@@ -492,19 +494,19 @@ h1 {
 .look-card img {
   display: block;
   width: 100%;
-  border-radius: 5px;
+  border-radius: 4px;
   background: #000;
 }
 
 .look-card-label {
-  margin-top: 0.3rem;
-  font-size: 0.8rem;
+  margin-top: 4px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .look-card-garments {
   color: #9ca3af;
-  font-size: 0.7rem;
+  font-size: 12px;
   line-height: 1.25;
   margin-top: 0.1rem;
 }
@@ -513,12 +515,12 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 0.35rem;
+  margin-top: 8px;
 }
 
 .look-card-compare {
-  font-size: 0.7rem;
-  padding: 0.2rem 0.45rem;
+  font-size: 12px;
+  padding: 4px 8px;
 }
 
 .look-card-compare[aria-pressed='true'] {
@@ -528,8 +530,8 @@ h1 {
 }
 
 .look-card-remove {
-  font-size: 0.7rem;
-  padding: 0.2rem 0.4rem;
+  font-size: 12px;
+  padding: 4px 8px;
   color: #9ca3af;
 }
 
@@ -541,7 +543,7 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.8rem;
+  margin-bottom: 12px;
 }
 
 .looks-compare-row {
@@ -571,7 +573,7 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
-  margin-top: 0.4rem;
+  margin-top: 8px;
 }
 
 .looks-compare-item-label {
@@ -614,12 +616,12 @@ h1 {
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
-  padding: 0.4rem 0.8rem;
+  padding: 8px 12px;
   border-radius: 999px;
   background: rgba(8, 47, 73, 0.92);
   border: 1px solid #38bdf8;
   color: #e0f2fe;
-  font-size: 0.85rem;
+  font-size: 14px;
   white-space: nowrap;
   animation: agent-apply-flash 3.4s ease-out forwards;
 }
@@ -643,7 +645,7 @@ h1 {
 /* Structured reaction channel (WebMCP Day 4, see components/ReactionBar.tsx). */
 .reaction-bar {
   margin-top: 0.75rem;
-  padding: 0.6rem 0.75rem;
+  padding: 8px 0.75rem;
   border: 1px solid #2b3140;
   border-radius: 8px;
   background: #14171e;
@@ -659,12 +661,12 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: 8px;
 }
 
 .reaction-chip {
-  font-size: 0.8rem;
-  padding: 0.28rem 0.6rem;
+  font-size: 12px;
+  padding: 4px 8px;
   border-radius: 999px;
 }
 
@@ -695,17 +697,17 @@ h1 {
 .reaction-note {
   width: 100%;
   margin-top: 0.5rem;
-  padding: 0.35rem 0.5rem;
-  font-size: 0.8rem;
+  padding: 8px 0.5rem;
+  font-size: 12px;
   background: #0d1016;
   border: 1px solid #2b3140;
-  border-radius: 6px;
+  border-radius: 8px;
   color: inherit;
 }
 
 .reaction-last {
   display: inline-block;
-  margin-top: 0.4rem;
+  margin-top: 8px;
 }
 
 /* Presentation mode (App.tsx ?present) — a clean stage for demo screenshots
@@ -750,7 +752,7 @@ h1 {
 
 .hint {
   color: #9ca3af;
-  font-size: 0.9rem;
+  font-size: 14px;
 }
 
 .controls {
@@ -759,7 +761,7 @@ h1 {
   align-items: center;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
-  font-size: 0.9rem;
+  font-size: 14px;
 }
 
 select,
@@ -767,8 +769,8 @@ button {
   background: #1f2430;
   color: #e5e7eb;
   border: 1px solid #374151;
-  border-radius: 6px;
-  padding: 0.3rem 0.6rem;
+  border-radius: 8px;
+  padding: 4px 8px;
   font: inherit;
   cursor: pointer;
 }
@@ -841,7 +843,7 @@ main {
 .garment-picker {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 0.6rem;
+  gap: 12px;
 }
 
 /* The actual grid/flex item — sized here, not on the inner button, so the
@@ -854,7 +856,7 @@ main {
 }
 
 .garment-thumb {
-  padding: 0.4rem;
+  padding: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -869,7 +871,7 @@ main {
 }
 
 .garment-thumb-none {
-  font-size: 0.85rem;
+  font-size: 14px;
   color: #9ca3af;
 }
 
@@ -890,7 +892,7 @@ main {
   padding: 0;
   border-radius: 999px;
   background: #1f2430;
-  font-size: 0.65rem;
+  font-size: 12px;
   line-height: 1;
   display: flex;
   align-items: center;
@@ -927,18 +929,18 @@ main {
   flex-wrap: wrap;
   align-items: stretch;
   justify-content: flex-end;
-  gap: 0.35rem;
-  font-size: 0.8rem;
+  gap: 8px;
+  font-size: 12px;
 }
 
 .perf-stats .segmented button {
-  padding: 0.2rem 0.45rem;
+  padding: 4px 8px;
 }
 
 .segmented {
   display: flex;
   border: 1px solid #374151;
-  border-radius: 6px;
+  border-radius: 8px;
   overflow: hidden;
 }
 
@@ -965,7 +967,7 @@ main {
   gap: 0.05rem;
   padding: 0.15rem 0.5rem;
   border: 1px solid #374151;
-  border-radius: 6px;
+  border-radius: 8px;
   /* Fixed width, not a min: in live mode fps/segment/pose update every
      frame, and a value's text width naturally varies ("5.2 ms" vs
      "123.4 ms") — without a hard width, each tile (and the toggle/backend
@@ -975,19 +977,19 @@ main {
 }
 
 .stat-label {
-  font-size: 0.6rem;
+  font-size: 12px;
   color: #898781;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .stat-value {
-  font-size: 0.8rem;
+  font-size: 12px;
   font-weight: 600;
   color: #e5e7eb;
   display: flex;
   align-items: center;
-  gap: 0.3rem;
+  gap: 4px;
   /* Same-width digits: proportional fonts otherwise make "1" narrower than
      "8", so even a fixed-width tile can jitter by a pixel or two as the
      digits themselves change every frame in live mode. */
@@ -1083,7 +1085,7 @@ main {
     overflow-x: auto;
     overflow-y: hidden;
     padding-right: 0;
-    padding-bottom: 0.35rem;
+    padding-bottom: 8px;
   }
 
   .garment-sidebar-list .garment-picker {
@@ -1103,18 +1105,18 @@ main {
   button,
   select,
   .capture-review-actions a {
-    padding: 0.6rem 1rem;
+    padding: 8px 1rem;
     font-size: 1rem;
   }
 
   .segmented button {
-    padding: 0.6rem 1rem;
+    padding: 8px 1rem;
   }
 
   label {
     display: inline-flex;
     align-items: center;
-    gap: 0.45rem;
+    gap: 8px;
     min-height: 44px;
   }
 
@@ -1129,6 +1131,10 @@ main {
      account for notch/home-indicator safe areas (index.html sets
      viewport-fit=cover so env() reports real values here); the max()
      fallback keeps a sane margin on devices without any inset. */
+  .fullscreen-gesture-hint {
+    top: 72px;
+  }
+
   .fullscreen-overlay-top {
     top: max(0.75rem, env(safe-area-inset-top));
     right: max(0.75rem, env(safe-area-inset-right));
@@ -1244,7 +1250,7 @@ body {
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--studio-ink);
   cursor: pointer;
@@ -1257,7 +1263,7 @@ body {
 .studio-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: max-content;
   color: var(--studio-ink);
   text-decoration: none;
@@ -1267,13 +1273,13 @@ body {
   width: 34px;
   height: 34px;
   flex: 0 0 auto;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
 }
 
 .studio-wordmark {
   display: block;
-  font-size: 19px;
+  font-size: 20px;
   line-height: 20px;
   font-weight: 700;
   letter-spacing: -0.06em;
@@ -1296,13 +1302,13 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-left: 28px;
+  margin-left: 24px;
   color: var(--studio-muted);
   font-size: 14px;
   font-weight: 600;
 }
 .studio-links span {
-  padding: 6px 12px;
+  padding: 8px 12px;
   border-radius: 8px;
   white-space: nowrap;
 }
@@ -1310,8 +1316,8 @@ body {
   min-height: 44px;
   display: flex;
   align-items: center;
-  padding: 0 14px;
-  border-radius: 6px;
+  padding: 0 16px;
+  border-radius: 8px;
   color: inherit;
   text-decoration: none;
   white-space: nowrap;
@@ -1328,7 +1334,7 @@ body {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 24px;
   color: var(--studio-ink);
   font-size: 14px;
   font-weight: 600;
@@ -1347,10 +1353,10 @@ body {
 }
 .studio-account button {
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 16px;
   background: #fff;
   border: 1px solid var(--studio-line);
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--studio-ink);
   font: inherit;
   cursor: pointer;
@@ -1363,8 +1369,8 @@ body {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
-  padding: 0 18px;
-  border-radius: 6px;
+  padding: 0 16px;
+  border-radius: 8px;
   background: var(--studio-wine);
   color: #fff !important;
 }
@@ -1382,7 +1388,7 @@ body {
   max-width: 1440px;
   width: 100%;
   margin: 0 auto;
-  padding: 8px clamp(14px, 2.5vw, 36px) 12px;
+  padding: 8px clamp(16px, 2.5vw, 32px) 12px;
   display: grid;
   grid-template-columns: 1fr 320px;
   gap: 16px;
@@ -1426,13 +1432,13 @@ body {
   background: var(--studio-paper);
   border: 1px solid var(--studio-line);
   border-radius: 12px;
-  padding: 0 10px;
+  padding: 0 8px;
   display: flex;
   flex-wrap: nowrap !important;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
   box-sizing: border-box;
   overflow-x: auto;
@@ -1449,7 +1455,7 @@ body {
   max-height: 42px;
   display: flex;
   align-items: center;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   box-sizing: border-box;
 }
 
@@ -1470,7 +1476,7 @@ body {
   border-radius: 12px;
   background: #fff;
   color: var(--studio-ink);
-  font-size: 0.84rem;
+  font-size: 14px;
   font-weight: 650;
   cursor: pointer;
   transition: all 180ms ease;
@@ -1518,7 +1524,7 @@ body {
   max-height: 32px !important;
   box-sizing: border-box !important;
   margin: 0 !important;
-  padding: 0 10px !important;
+  padding: 0 8px !important;
   border-radius: 8px !important;
   border: 1px solid var(--studio-line) !important;
   background: #fff !important;
@@ -1528,7 +1534,7 @@ body {
   line-height: 1 !important;
   vertical-align: middle !important;
   font-family: inherit !important;
-  font-size: 0.8rem !important;
+  font-size: 12px !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02) !important;
 }
 
@@ -1536,7 +1542,7 @@ body {
   color: var(--studio-wine-deep) !important;
   font-weight: 750 !important;
   white-space: nowrap !important;
-  gap: 6px !important;
+  gap: 8px !important;
 }
 
 .accel-label-full,
@@ -1568,7 +1574,7 @@ body {
   transition: all 180ms ease !important;
   user-select: none !important;
   white-space: nowrap !important;
-  gap: 5px !important;
+  gap: 4px !important;
 }
 
 .filter-chip:hover {
@@ -1627,12 +1633,12 @@ body {
 .perf-stats .segmented button {
   height: 26px;
   min-height: 26px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 8px;
+  border-radius: 8px;
   border: none !important;
   background: transparent;
   color: #6b5961;
-  font-size: 0.74rem;
+  font-size: 12px;
   font-weight: 650;
   cursor: pointer;
   transition: all 180ms ease;
@@ -1672,7 +1678,7 @@ body {
 }
 
 .stat-label {
-  font-size: 0.52rem;
+  font-size: 12px;
   font-weight: 750;
   color: #8b7a82;
   text-transform: uppercase;
@@ -1682,7 +1688,7 @@ body {
 }
 
 .stat-value {
-  font-size: 0.74rem;
+  font-size: 12px;
   font-weight: 700;
   color: #30272c;
   line-height: 1;
@@ -1749,9 +1755,9 @@ main {
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 10px;
-  padding: 7px 16px;
-  font-size: 0.78rem;
+  border-radius: 12px;
+  padding: 8px 16px;
+  font-size: 12px;
   font-weight: 550;
   line-height: 1.35;
   color: #ffffff;
@@ -1824,7 +1830,7 @@ main {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 16px;
   padding: 24px;
   background: linear-gradient(145deg, #fbf4f6 0%, #f6eff2 100%);
   text-align: center;
@@ -1847,7 +1853,7 @@ main {
 }
 
 .camera-placeholder-status {
-  font-size: 0.88rem;
+  font-size: 14px;
   font-weight: 650;
   color: var(--studio-wine);
 }
@@ -1858,9 +1864,9 @@ main {
   padding: 0 24px;
   background: var(--studio-wine);
   border: 1px solid var(--studio-wine);
-  border-radius: 10px;
+  border-radius: 12px;
   color: #fff;
-  font-size: 0.9rem;
+  font-size: 14px;
   font-weight: 700;
   box-shadow: 0 4px 14px rgba(198, 38, 98, 0.28);
   cursor: pointer;
@@ -1884,7 +1890,7 @@ main {
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 12px 12px 10px;
+  padding: 12px 12px 8px;
   border: 1px solid var(--studio-line);
   border-radius: 16px;
   background: var(--studio-paper);
@@ -1894,7 +1900,7 @@ main {
 }
 
 .garment-list-header {
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--studio-line);
   flex-shrink: 0;
@@ -1910,14 +1916,14 @@ main {
 
 .garment-list-title {
   margin: 0;
-  font-size: 0.98rem;
+  font-size: 16px;
   font-weight: 750;
   color: var(--studio-ink);
   letter-spacing: -0.02em;
 }
 
 .garment-badge {
-  font-size: 0.7rem;
+  font-size: 12px;
   font-weight: 700;
   color: var(--studio-wine);
   background: #fdf0f5;
@@ -1950,7 +1956,7 @@ main {
 
 .garment-picker-wrap::-webkit-scrollbar-thumb {
   background-color: #d9c8d0;
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 .garment-picker-wrap::-webkit-scrollbar-thumb:hover {
@@ -1960,7 +1966,7 @@ main {
 .garment-picker {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
@@ -1976,7 +1982,7 @@ main {
   border: 1px solid #ecdee3;
   border-radius: 12px;
   background: #fcfafa;
-  padding: 6px;
+  padding: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2018,9 +2024,9 @@ main {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
   color: #8b7a82;
-  font-size: 0.78rem;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
@@ -2043,7 +2049,7 @@ main {
 
 .modal-content {
   border-color: var(--studio-line);
-  border-radius: 18px;
+  border-radius: 16px;
   background: #fffdfd;
   color: var(--studio-ink);
 }
@@ -2060,18 +2066,18 @@ main {
 
 .stage-action-btn {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 8px;
   background: rgba(17, 19, 24, 0.78);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.2);
   color: #fff;
-  font-size: 0.78rem;
+  font-size: 12px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
   transition: all 180ms ease;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
@@ -2109,7 +2115,7 @@ main {
   }
   .studio-links span {
     padding-inline: 8px;
-    font-size: 0.88rem;
+    font-size: 14px;
   }
 }
 
@@ -2139,7 +2145,7 @@ main {
     gap: 2px;
     padding: 8px;
     border: 1px solid var(--studio-line);
-    border-radius: 10px;
+    border-radius: 12px;
     background: #fff;
     box-shadow: 0 16px 36px rgba(28, 16, 23, 0.14);
   }
@@ -2157,7 +2163,7 @@ main {
     min-height: 48px;
     width: 100%;
     justify-content: flex-start;
-    margin-top: 6px;
+    margin-top: 8px;
     padding: 0 12px;
     border: 0;
     border-top: 1px solid var(--studio-line);
@@ -2174,7 +2180,7 @@ main {
   }
   .studio-mobile-auth {
     flex-direction: column;
-    margin-top: 6px;
+    margin-top: 8px;
     border-top: 1px solid var(--studio-line);
   }
   .studio-mobile-auth a:last-child {
@@ -2198,8 +2204,8 @@ main {
   .layout {
     display: flex !important;
     flex-direction: column !important;
-    padding: 12px 14px 36px !important;
-    gap: 14px !important;
+    padding: 12px 16px 32px !important;
+    gap: 16px !important;
     width: 100% !important;
     box-sizing: border-box !important;
   }
@@ -2219,8 +2225,8 @@ main {
     flex-direction: column !important;
     align-items: stretch !important;
     gap: 8px !important;
-    padding: 8px 10px !important;
-    margin-bottom: 10px !important;
+    padding: 8px 8px !important;
+    margin-bottom: 12px !important;
     overflow: visible !important;
   }
   .controls-group-left {
@@ -2243,9 +2249,9 @@ main {
     height: 30px !important;
     min-height: 30px !important;
     max-height: 30px !important;
-    font-size: 0.74rem !important;
+    font-size: 12px !important;
     padding: 0 4px !important;
-    border-radius: 7px !important;
+    border-radius: 8px !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -2285,7 +2291,7 @@ main {
     flex: 1 !important;
     height: 26px !important;
     min-height: 26px !important;
-    font-size: 0.76rem !important;
+    font-size: 12px !important;
     padding: 0 8px !important;
     justify-content: center !important;
     white-space: nowrap !important;
@@ -2296,27 +2302,27 @@ main {
     min-height: 32px !important;
     max-height: 32px !important;
     min-width: auto !important;
-    padding: 0 9px !important;
+    padding: 0 8px !important;
     display: inline-flex !important;
     flex-direction: row !important;
     align-items: center !important;
-    gap: 5px !important;
+    gap: 4px !important;
     white-space: nowrap !important;
     margin: 0 !important;
   }
   .stat-label {
     margin-bottom: 0 !important;
-    font-size: 0.62rem !important;
+    font-size: 12px !important;
     line-height: 1 !important;
   }
   .stat-value {
-    font-size: 0.72rem !important;
+    font-size: 12px !important;
     line-height: 1 !important;
   }
   .stage-overlay-message {
     bottom: 8px !important;
-    padding: 5px 12px !important;
-    font-size: 0.72rem !important;
+    padding: 4px 12px !important;
+    font-size: 12px !important;
     border-radius: 8px !important;
     max-width: calc(100% - 16px) !important;
     white-space: nowrap !important;
@@ -2324,13 +2330,13 @@ main {
   .stage-top-actions {
     top: 8px !important;
     right: 8px !important;
-    gap: 6px !important;
+    gap: 8px !important;
   }
   .stage-action-btn {
     height: 28px !important;
-    padding: 0 7px !important;
-    border-radius: 6px !important;
-    font-size: 0.72rem !important;
+    padding: 0 8px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
   }
   .stage-action-btn span {
     display: none !important;
@@ -2339,7 +2345,7 @@ main {
     aspect-ratio: 16 / 9 !important;
     height: auto !important;
     flex: 0 0 auto !important;
-    border-radius: 14px !important;
+    border-radius: 16px !important;
     width: 100% !important;
   }
   .sidebar-upload-wrap {
@@ -2351,19 +2357,19 @@ main {
   .garment-upload-trigger-btn {
     height: 44px !important;
     min-height: 44px !important;
-    font-size: 0.88rem !important;
+    font-size: 14px !important;
   }
   .garment-sidebar-list {
     flex: 0 0 auto !important;
     height: auto !important;
     max-height: none !important;
-    padding: 14px !important;
+    padding: 16px !important;
     border-radius: 16px !important;
     overflow: visible !important;
   }
   .garment-list-header {
-    margin-bottom: 14px !important;
-    padding-bottom: 10px !important;
+    margin-bottom: 16px !important;
+    padding-bottom: 8px !important;
   }
   .garment-picker-wrap {
     flex: 0 0 auto !important;
@@ -2376,7 +2382,7 @@ main {
   .garment-picker {
     display: flex !important;
     flex-wrap: nowrap !important;
-    gap: 10px !important;
+    gap: 12px !important;
     width: auto !important;
   }
   .garment-thumb-wrap {
@@ -2393,27 +2399,27 @@ main {
     height: 31px;
   }
   .studio-wordmark {
-    font-size: 17px;
+    font-size: 16px;
   }
   .live-pill,
   .filter-chip {
     height: 30px !important;
     min-height: 30px !important;
     max-height: 30px !important;
-    font-size: 0.73rem !important;
+    font-size: 12px !important;
     padding: 0 4px !important;
   }
   .perf-stats .segmented button {
-    font-size: 0.72rem !important;
-    padding: 0 6px !important;
+    font-size: 12px !important;
+    padding: 0 8px !important;
   }
   .stat-tile {
     padding: 1px 8px !important;
   }
   .stage-overlay-message {
     bottom: 8px !important;
-    padding: 5px 12px !important;
-    font-size: 0.71rem !important;
+    padding: 4px 12px !important;
+    font-size: 12px !important;
     line-height: 1.32 !important;
   }
 }
@@ -2432,7 +2438,7 @@ main {
   display: grid;
   gap: 16px;
   max-width: 560px;
-  padding: 20px 24px 24px;
+  padding: 24px 24px 24px;
 }
 .garment-upload[open]:has(.anchor-edit-row) {
   max-width: 780px;
@@ -2463,11 +2469,11 @@ main {
   flex: none;
   width: 44px;
   height: 44px;
-  margin-inline-end: -10px;
+  margin-inline-end: -12px;
   padding: 0;
   place-items: center;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
   color: var(--studio-ink);
 }
@@ -2477,7 +2483,7 @@ main {
 .upload-field {
   display: grid;
   flex: 1 1 160px;
-  gap: 6px;
+  gap: 8px;
   color: var(--studio-ink);
   font-size: 0.875rem;
   font-weight: 600;
@@ -2491,7 +2497,7 @@ main {
   position: relative;
   display: grid;
   gap: 4px;
-  padding: 28px 16px;
+  padding: 24px 16px;
   justify-items: center;
   border: 1px dashed #d9c8d0;
   border-radius: 12px;
@@ -2532,9 +2538,9 @@ main {
 .upload-primary {
   min-width: 120px;
   min-height: 44px;
-  padding: 0 20px;
+  padding: 0 24px;
   border: 1px solid var(--studio-wine);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--studio-wine);
   color: #fff;
   font-weight: 600;
@@ -2548,12 +2554,12 @@ main {
 select {
   width: 100%;
   min-height: 44px;
-  padding: 9px 12px;
+  padding: 8px 12px;
   border: 1px solid #a8959d;
   border-radius: 8px;
   background: #fff;
   color: var(--studio-ink);
-  font-size: 0.9rem;
+  font-size: 14px;
   appearance: none;
   padding-inline-end: 38px !important;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") !important;
@@ -2595,15 +2601,15 @@ select:disabled {
     margin-block: 4px;
     padding: 4px;
     border: 1px solid var(--studio-line);
-    border-radius: 10px;
+    border-radius: 12px;
     background: #fff;
     color: var(--studio-ink);
     box-shadow: 0 8px 24px rgb(23 23 23 / 12%);
   }
   select option {
     min-height: 40px;
-    padding: 8px 10px;
-    border-radius: 6px;
+    padding: 8px 8px;
+    border-radius: 8px;
     font-size: 14px;
     font-weight: 400;
     line-height: 20px;
@@ -2665,7 +2671,7 @@ select:disabled {
 }
 .catalog-skeleton span {
   height: 72px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: linear-gradient(90deg, #f7f7f8 25%, #ececef 50%, #f7f7f8 75%);
   background-size: 200% 100%;
   animation: catalog-shimmer 1.5s infinite;
