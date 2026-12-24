@@ -12,6 +12,9 @@ import {
   SelectField,
   TextAreaField,
   StatusLabel,
+  Skeleton,
+  Pagination,
+  tablePageSize,
 } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import {
@@ -147,9 +150,7 @@ function CreateInventoryUnitPanel({
   return (
     <Panel title={`Ghi nhận bộ mới · ${branch}`}>
       {loading ? (
-        <p className="muted" role="status">
-          Đang tải biến thể đang kinh doanh…
-        </p>
+        <Skeleton label="Đang tải biến thể đang kinh doanh…" />
       ) : (
         <form
           className="stack-form inventory-unit-form"
@@ -248,7 +249,7 @@ const transferStatus: Record<TransferStatus, string> = {
   APPROVED: 'Đã duyệt',
   IN_TRANSIT: 'Đang vận chuyển',
   RECEIVED: 'Đã nhận đủ',
-  REJECTED: 'Từ chối',
+  REJECTED: 'Đã từ chối',
   CANCELLED: 'Đã hủy',
 };
 const transferNextStep: Partial<Record<TransferStatus, string>> = {
@@ -288,6 +289,7 @@ export function InventoryPage({
   );
   const capacityResource = useFixtureResource(scenario, loadCapacity, branch);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [filter, setFilter] = useState('Tất cả');
   const [selected, setSelected] = useState<Unit>();
   const [barcodeIssue, setBarcodeIssue] = useState('');
@@ -620,6 +622,11 @@ export function InventoryPage({
               normalizeSearchText(search),
             ),
         );
+        const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / tablePageSize)));
+        const pageUnits = visible.slice(
+          (currentPage - 1) * tablePageSize,
+          currentPage * tablePageSize,
+        );
         return (
           <div className="page">
             <PageHeading
@@ -660,7 +667,7 @@ export function InventoryPage({
                 tabIndex={0}
               >
                 <Panel title="Tra cứu bộ">
-                  <FilterBar>
+                  <FilterBar className="inventory-lookup">
                     <Field
                       label="Tìm mẫu hoặc quét barcode"
                       value={search}
@@ -668,6 +675,7 @@ export function InventoryPage({
                       autoComplete="off"
                       onChange={(event) => {
                         setSearch(event.target.value);
+                        setPage(1);
                         setBarcodeIssue('');
                       }}
                       onKeyDown={lookupScannedBarcode}
@@ -675,7 +683,10 @@ export function InventoryPage({
                     <SelectField
                       label="Trạng thái vận hành"
                       value={filter}
-                      onChange={(e) => setFilter(e.target.value)}
+                      onChange={(e) => {
+                        setFilter(e.target.value);
+                        setPage(1);
+                      }}
                     >
                       <option>Tất cả</option>
                       {Object.entries(unitStatusLabels).map(([code, label]) => (
@@ -685,19 +696,25 @@ export function InventoryPage({
                       ))}
                     </SelectField>
                   </FilterBar>
-                  <p className="field-hint">Nhấn Enter sau khi quét mã để mở chi tiết.</p>
                   <InlineIssue text={barcodeIssue} />
                 </Panel>
                 <Panel title={`${visible.length} bộ tại ${branch}`}>
                   <div className="inventory-unit-cards" aria-label="Danh sách bộ trang phục">
-                    {visible.map((unit) => (
+                    {pageUnits.map((unit) => (
                       <article
                         className={`inventory-unit-card ${selected?.barcode === unit.barcode ? 'selected' : ''}`}
                         key={unit.barcode}
+                        onClick={() => selectUnit(unit)}
                       >
                         <div className="inventory-unit-card__head">
                           <div>
-                            <strong>{unit.barcode}</strong>
+                            <button
+                              type="button"
+                              className="row-open"
+                              aria-label={`Chi tiết bộ ${unit.barcode}`}
+                            >
+                              {unit.barcode}
+                            </button>
                             <span>{unit.model}</span>
                             <small>{unit.variant}</small>
                           </div>
@@ -751,15 +768,6 @@ export function InventoryPage({
                             </dd>
                           </div>
                         </dl>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          className="inventory-detail-action"
-                          aria-label={`Chi tiết bộ ${unit.barcode}`}
-                          onClick={() => selectUnit(unit)}
-                        >
-                          Chi tiết bộ
-                        </Button>
                       </article>
                     ))}
                   </div>
@@ -782,17 +790,24 @@ export function InventoryPage({
                           <th title="Có cho thuê được trong kỳ đang chọn hay không">Khả dụng</th>
                           <th>Lịch xử lý</th>
                           <th>Ngày nhập</th>
-                          <th>Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {visible.map((u) => (
+                        {pageUnits.map((u) => (
                           <tr
                             key={u.barcode}
-                            className={selected?.barcode === u.barcode ? 'selected' : ''}
+                            className={`row-clickable ${selected?.barcode === u.barcode ? 'selected' : ''}`}
+                            onClick={() => selectUnit(u)}
                           >
                             <td>
-                              <strong title={u.barcode}>{u.barcode}</strong>
+                              <button
+                                type="button"
+                                className="row-open"
+                                title={u.barcode}
+                                aria-label={`Chi tiết bộ ${u.barcode}`}
+                              >
+                                {u.barcode}
+                              </button>
                             </td>
                             <td>
                               {u.model}
@@ -824,22 +839,17 @@ export function InventoryPage({
                             </td>
                             <td>{unitScheduleSummary(u, blocksResource.data ?? [])}</td>
                             <td>{u.acquiredAt ? formatVietnamDateTime(u.acquiredAt) : '—'}</td>
-                            <td className="inventory-unit-action">
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                className="inventory-detail-action"
-                                aria-label={`Chi tiết bộ ${u.barcode}`}
-                                onClick={() => selectUnit(u)}
-                              >
-                                Chi tiết
-                              </Button>
-                            </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
+                  <Pagination
+                    label="Trang danh sách bộ"
+                    page={currentPage}
+                    total={visible.length}
+                    onChange={setPage}
+                  />
                   {!visible.length && (
                     <p className="muted">
                       {search.trim()
@@ -888,9 +898,7 @@ export function InventoryPage({
                       </Feedback>
                     )}
                     {blocksResource.loading && !blocksResource.data ? (
-                      <p className="muted" role="status">
-                        Đang tải lịch…
-                      </p>
+                      <Skeleton label="Đang tải lịch…" />
                     ) : blocksResource.data?.length ? (
                       <div
                         className="responsive-table inventory-block-table"
@@ -1319,9 +1327,7 @@ export function InventoryPage({
                   </Feedback>
                 )}
                 {capacityResource.loading ? (
-                  <p className="muted" role="status">
-                    Đang tải ca xử lý…
-                  </p>
+                  <Skeleton label="Đang tải ca xử lý…" />
                 ) : (
                   <div className="feature-card-list">
                     {(capacityResource.data ?? []).map((window: CapacityWindowRecord) => (
@@ -1604,12 +1610,10 @@ export function TransfersPage({
         return (
           <div className="page">
             <PageHeading
-              eyebrow="KHO / ĐIỀU CHUYỂN"
               title="Điều chuyển chi nhánh"
               action={
                 canCreate ? (
                   <Button
-                    variant="secondary"
                     onClick={() => {
                       if (showCreateTransfer) {
                         setShowCreateTransfer(false);
@@ -1629,9 +1633,10 @@ export function TransfersPage({
               {canCreate && showCreateTransfer && (
                 <DetailDialog
                   title="Tạo phiếu điều chuyển"
+                  className="transfer-create-dialog"
                   onClose={() => setShowCreateTransfer(false)}
                 >
-                  <Panel title="Tạo yêu cầu">
+                  <Panel>
                     <div className="feature-filters">
                       {realApiMode ? (
                         <div className="field">
@@ -1734,24 +1739,26 @@ export function TransfersPage({
                   </Panel>
                 </DetailDialog>
               )}
-              <Panel title="Phiếu điều chuyển">
-                <label className="admin-model-search">
-                  Lọc theo trạng thái
-                  <select
-                    value={transferFilter}
-                    onChange={(event) =>
-                      setTransferFilter(event.target.value as typeof transferFilter)
-                    }
-                  >
-                    <option value="open">Đang cần xử lý</option>
-                    <option value="all">Tất cả</option>
-                    {Object.entries(transferStatus).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <Panel>
+                <div className="transfer-toolbar">
+                  <div className="field">
+                    <select
+                      aria-label="Lọc theo trạng thái"
+                      value={transferFilter}
+                      onChange={(event) =>
+                        setTransferFilter(event.target.value as typeof transferFilter)
+                      }
+                    >
+                      <option value="open">Cần xử lý</option>
+                      <option value="all">Tất cả</option>
+                      {Object.entries(transferStatus).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
                 {transfers.length === 0 ? (
                   <EmptyState title="Chưa có phiếu điều chuyển">
                     Tạo phiếu đầu tiên để theo dõi quá trình chuyển bộ.
@@ -1772,7 +1779,6 @@ export function TransfersPage({
                           <th scope="col">Bộ</th>
                           <th scope="col">Lý do</th>
                           <th scope="col">Trạng thái</th>
-                          <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1787,12 +1793,25 @@ export function TransfersPage({
                           .map((transfer) => (
                             <tr
                               key={transfer.code}
-                              className={
-                                detailOpen && current?.code === transfer.code ? 'selected' : ''
-                              }
+                              className={`row-clickable ${detailOpen && current?.code === transfer.code ? 'selected' : ''}`}
+                              onClick={() => {
+                                if (busy || (detailOpen && selected === transfer.code)) return;
+                                setSelected(transfer.code);
+                                setChecks({});
+                                setReason('');
+                                setIssue('');
+                                setNotice('');
+                                setDetailOpen(true);
+                              }}
                             >
                               <td data-label="Mã phiếu">
-                                <strong>{transfer.code}</strong>
+                                <button
+                                  type="button"
+                                  className="row-open"
+                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
+                                >
+                                  {transfer.code}
+                                </button>
                               </td>
                               <td data-label="Chi nhánh xuất">{transfer.from}</td>
                               <td data-label="Chi nhánh nhận">{transfer.to}</td>
@@ -1819,26 +1838,6 @@ export function TransfersPage({
                                   </small>
                                 )}
                               </td>
-                              <td data-label="Chi tiết">
-                                <Button
-                                  type="button"
-                                  variant="quiet"
-                                  disabled={busy}
-                                  aria-pressed={detailOpen && current?.code === transfer.code}
-                                  aria-label={`Chi tiết phiếu ${transfer.code}`}
-                                  onClick={() => {
-                                    if (detailOpen && selected === transfer.code) return;
-                                    setSelected(transfer.code);
-                                    setChecks({});
-                                    setReason('');
-                                    setIssue('');
-                                    setNotice('');
-                                    setDetailOpen(true);
-                                  }}
-                                >
-                                  Chi tiết
-                                </Button>
-                              </td>
                             </tr>
                           ))}
                       </tbody>
@@ -1849,6 +1848,7 @@ export function TransfersPage({
               {detailOpen && current && (
                 <DetailDialog
                   title={`Phiếu điều chuyển ${current.code}`}
+                  className="transfer-detail-dialog"
                   onClose={() => setDetailOpen(false)}
                 >
                   <div

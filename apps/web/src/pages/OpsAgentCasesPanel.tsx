@@ -19,7 +19,14 @@ import {
   type OpsAgentOption,
 } from '../api/client';
 import { AssistantMarkdown } from '../components/AssistantMarkdown';
-import { Button, ConfirmDialog, DateTimeField, EmptyState, Feedback } from '../components/ui';
+import {
+  Button,
+  ConfirmDialog,
+  DateTimeField,
+  EmptyState,
+  Feedback,
+  Skeleton,
+} from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { opsAgentPanelActions } from './opsAgentPanelActions';
 
@@ -917,9 +924,7 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
       </div>
 
       {loading && cases.length === 0 ? (
-        <div className="ops-alert-loading" role="status">
-          Đang tải danh sách cảnh báo…
-        </div>
+        <Skeleton label="Đang tải danh sách cảnh báo…" size="row" />
       ) : !error && visibleCases.length === 0 && !nextCursor ? (
         <EmptyState
           title={cases.length ? 'Không tìm thấy cảnh báo phù hợp' : 'Chi nhánh chưa có cảnh báo'}
@@ -942,7 +947,9 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
               <button
                 type="button"
                 key={item.caseId}
-                className={`ops-alert-row${item.caseId === selectedId ? 'is-selected' : ''}`}
+                className={
+                  item.caseId === selectedId ? 'ops-alert-row is-selected' : 'ops-alert-row'
+                }
                 aria-pressed={item.caseId === selectedId}
                 onClick={() => {
                   selectedIdRef.current = item.caseId;
@@ -1037,9 +1044,7 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
                   </Feedback>
                 )}
                 {detailLoading && (
-                  <div className="ops-alert-loading" role="status">
-                    Đang tải chi tiết và trạng thái mới nhất…
-                  </div>
+                  <Skeleton label="Đang tải chi tiết và trạng thái mới nhất…" size="row" />
                 )}
 
                 <div className="ops-alert-facts">
@@ -1231,7 +1236,11 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
                             const ready = option.feasible !== false;
                             return (
                               <article
-                                className={`ops-alert-option${recommendedOption ? 'is-recommended' : ''}`}
+                                className={
+                                  recommendedOption
+                                    ? 'ops-alert-option is-recommended'
+                                    : 'ops-alert-option'
+                                }
                                 key={option.optionId}
                                 role="listitem"
                               >
@@ -1388,7 +1397,9 @@ export function OpsAgentCasesPanel({ branchId }: { branchId?: string }) {
                           label="Thời điểm đã liên hệ"
                           required
                           value={followUp.occurredAt}
-                          onChange={(occurredAt) => updateFollowUp((draft) => ({ ...draft, occurredAt }))}
+                          onChange={(occurredAt) =>
+                            updateFollowUp((draft) => ({ ...draft, occurredAt }))
+                          }
                         />
                         {requiresPromisedReturn && (
                           <DateTimeField

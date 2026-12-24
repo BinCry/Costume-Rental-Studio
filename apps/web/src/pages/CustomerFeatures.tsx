@@ -5,11 +5,14 @@ import { BrandLogoMark } from '../components/BrandLogoMark';
 import {
   Button,
   ConfirmDialog,
+  DetailDialog,
   EmptyState,
   Feedback,
   Field,
+  Icon,
   SelectField,
   StatusLabel,
+  Skeleton,
 } from '../components/ui';
 import { defaultRentalDate, groupCostumeNames, money, orderStatus } from '../components/support';
 import {
@@ -50,7 +53,11 @@ import { useBranchOptions } from '../components/useBranchOptions';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { isValidPhone } from '../utils/phone';
 import { rentalPeriodIssues } from '../utils/rental-period';
-import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/date-format';
+import {
+  formatLocalDateTime,
+  minimumRentalDateTime,
+  minimumRentalReturnDateTime,
+} from '../utils/date-format';
 import { CustomerOrderReviews, ProductReviews } from './ReviewFeatures';
 import { AdvanceDepositPanel } from './AdvanceDepositPanel';
 import { OrderCancelDialog } from './OrderCancelDialog';
@@ -167,6 +174,8 @@ export function CostumeDetailPage({
       due: requestedReturn ?? saved?.due ?? defaultReturn,
     };
   });
+  // The catalog already asked for branch and time; only ask again when they are missing.
+  const [scheduleOpen, setScheduleOpen] = useState(!requestedPickup || !requestedReturn);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
@@ -337,8 +346,10 @@ export function CostumeDetailPage({
           ? availability === 'available'
           : fixtureKnown && item.id !== 'dam-rouge' && scenario !== 'conflict';
         const fit = variant.fit.trim();
+        const description = item.description?.trim();
+        const showSchedule = scheduleOpen || !!dateRangeIssue || !branch;
         const hasExtraDetails = Boolean(
-          item.material || fit || item.accessories.length || variant.replacement,
+          description || item.material || fit || item.accessories.length || variant.replacement,
         );
         return (
           <div className="page">
@@ -378,12 +389,9 @@ export function CostumeDetailPage({
                 )}
               </div>
               <div>
-                <p className="eyebrow">{item.category} · Bộ sưu tập</p>
+                <p className="eyebrow">{item.category}</p>
                 <h1>{item.name}</h1>
-                {item.description?.trim() && (
-                  <p className="costume-detail-description">{item.description}</p>
-                )}
-                <Panel title="Chọn size / màu">
+                <Panel title="Chọn size / màu" className="costume-choice-panel">
                   <div className="variant-pills">
                     {item.variants.map((value) => (
                       <button
@@ -408,34 +416,67 @@ export function CostumeDetailPage({
                     ]}
                   />
                 </Panel>
-                <Panel title="Kiểm tra khoảng thuê">
-                  <div className="stack-form">
-                    <div className="branch-picker-field">
-                      <BranchSelector
-                        value={branch}
-                        options={branchOptions}
-                        disabled={!branchOptionsReady || branchOptions.length === 0}
-                        onChange={setBranchSelection}
-                      />
+                <Panel
+                  title="Lịch thuê"
+                  className="costume-choice-panel"
+                  action={
+                    showSchedule ? undefined : (
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setScheduleOpen(true)}
+                      >
+                        Đổi lịch
+                      </button>
+                    )
+                  }
+                >
+                  {showSchedule ? (
+                    <div className="stack-form">
+                      <div className="branch-picker-field">
+                        <BranchSelector
+                          value={branch}
+                          options={branchOptions}
+                          disabled={!branchOptionsReady || branchOptions.length === 0}
+                          onChange={(next) => {
+                            setScheduleOpen(true);
+                            setBranchSelection(next);
+                          }}
+                        />
+                        <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
+                      </div>
+                      <div className="two-fields">
+                        <DateTimeField
+                          label="Nhận"
+                          value={pickup}
+                          min={minimumRentalDateTime(currentTime)}
+                          error={pickupIssue}
+                          onChange={(next) => {
+                            setScheduleOpen(true);
+                            setPeriod((current) => ({ ...current, pickup: next }));
+                          }}
+                        />
+                        <DateTimeField
+                          label="Trả"
+                          value={due}
+                          min={minimumRentalReturnDateTime(pickup, currentTime)}
+                          error={returnIssue}
+                          onChange={(next) => {
+                            setScheduleOpen(true);
+                            setPeriod((current) => ({ ...current, due: next }));
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="detail-schedule">
+                      <strong>{branch}</strong>
+                      <span>
+                        {formatLocalDateTime(pickup)} → {formatLocalDateTime(due)}
+                      </span>
                       <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
                     </div>
-                    <div className="two-fields">
-                      <DateTimeField
-                        label="Nhận"
-                        value={pickup}
-                        min={minimumRentalDateTime(currentTime)}
-                        error={pickupIssue}
-                        onChange={(next) => setPeriod((current) => ({ ...current, pickup: next }))}
-                      />
-                      <DateTimeField
-                        label="Trả"
-                        value={due}
-                        min={minimumRentalReturnDateTime(pickup, currentTime)}
-                        error={returnIssue}
-                        onChange={(next) => setPeriod((current) => ({ ...current, due: next }))}
-                      />
-                    </div>
-                  </div>
+                  )}
                   {branchOptionsError && (
                     <Feedback tone="danger" title="Chưa tải được danh sách chi nhánh">
                       Hãy thử lại trước khi kiểm tra lịch thuê.{' '}
@@ -486,7 +527,7 @@ export function CostumeDetailPage({
                           : null)}
                   </Feedback>
                 </Panel>
-                <div className="feature-actions">
+                <div className="costume-detail-start">
                   <Button
                     disabled={!!dateRangeIssue}
                     onClick={() =>
@@ -504,8 +545,9 @@ export function CostumeDetailPage({
                   </Button>
                 </div>
                 {hasExtraDetails && (
-                  <details className="costume-detail-extra">
+                  <details className="costume-detail-extra" open>
                     <summary>Chi tiết trang phục</summary>
+                    {description && <p>{description}</p>}
                     {item.material && (
                       <p>
                         <strong>Chất liệu:</strong> {item.material}
@@ -558,6 +600,7 @@ export function MyRentalsPage({
   const [reason, setReason] = useState('');
   const [issue, setIssue] = useState('');
   const [cancelNotice, setCancelNotice] = useState('');
+  const [copyNotice, setCopyNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<CustomerOrder>();
   const [endReason, setEndReason] = useState<{ orderId: string; text?: string; error?: boolean }>();
@@ -663,8 +706,21 @@ export function MyRentalsPage({
               />
             </div>
           );
+        const copyOrderCode = async (code: string) => {
+          try {
+            await navigator.clipboard.writeText(code);
+            setCopyNotice('Đã sao chép');
+          } catch {
+            setCopyNotice('Chưa sao chép được');
+          }
+        };
         return (
           <div className="page">
+            {selected && (
+              <button type="button" className="text-link" onClick={() => go('myRentals')}>
+                ← Tất cả đơn
+              </button>
+            )}
             <PageHeading
               title={
                 selected
@@ -675,12 +731,21 @@ export function MyRentalsPage({
                     )
                   : 'Đơn của tôi'
               }
-              description={selected ? `Mã đơn ${selected.id}` : undefined}
               action={
                 selected ? (
-                  <Button variant="secondary" onClick={() => go('myRentals')}>
-                    ← Tất cả đơn
-                  </Button>
+                  <p className="order-code">
+                    <span>Mã đơn</span> <strong>{selected.id}</strong>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Sao chép mã đơn ${selected.id}`}
+                      title="Sao chép mã đơn"
+                      onClick={() => void copyOrderCode(selected.id)}
+                    >
+                      <Icon name="copy" size={18} />
+                    </button>
+                    <span role="status">{copyNotice}</span>
+                  </p>
                 ) : undefined
               }
             />
@@ -706,25 +771,6 @@ export function MyRentalsPage({
                           <strong>Tiếp theo:</strong> {nextStep}
                         </p>
                       )
-                    )}
-                    {realApiMode && selected.status === 'PENDING_DEPOSIT' ? (
-                      <AdvanceDepositPanel
-                        key={selected.id}
-                        order={selected}
-                        checkoutState={checkoutState}
-                        onOrderChanged={retry}
-                      />
-                    ) : (
-                      <CustomerPaymentPanel
-                        orderId={selected.id}
-                        orderStatus={selected.status}
-                        payments={selected.apiPayments ?? []}
-                        expectedRental={selected.rental}
-                        expectedDeposit={selected.deposit}
-                        pickupMissed={isPickupMissed(selected)}
-                        realApiMode={realApiMode}
-                        onOrdersRefresh={retry}
-                      />
                     )}
                     <Panel title="Thông tin thuê">
                       <div className="feature-status-row">
@@ -763,7 +809,15 @@ export function MyRentalsPage({
                               `${selected.costume} · ${selected.variant}`
                             ),
                           },
-                          { label: 'Chi nhánh nhận và trả', value: selected.branch },
+                          {
+                            label: 'Chi nhánh nhận và trả',
+                            value: (
+                              <>
+                                {selected.branch}
+                                <BranchAddressNote branchName={selected.branch} />
+                              </>
+                            ),
+                          },
                           { label: 'Nhận', value: selected.pickup },
                           { label: 'Hạn trả', value: selected.due },
                         ]}
@@ -810,7 +864,26 @@ export function MyRentalsPage({
                       </OrderHistory>
                     </details>
                   </div>
-                  <div>
+                  <div className="order-side">
+                    {realApiMode && selected.status === 'PENDING_DEPOSIT' ? (
+                      <AdvanceDepositPanel
+                        key={selected.id}
+                        order={selected}
+                        checkoutState={checkoutState}
+                        onOrderChanged={retry}
+                      />
+                    ) : (
+                      <CustomerPaymentPanel
+                        orderId={selected.id}
+                        orderStatus={selected.status}
+                        payments={selected.apiPayments ?? []}
+                        expectedRental={selected.rental}
+                        expectedDeposit={selected.deposit}
+                        pickupMissed={isPickupMissed(selected)}
+                        realApiMode={realApiMode}
+                        onOrdersRefresh={retry}
+                      />
+                    )}
                     <MoneySummary
                       rental={selected.rental}
                       deposit={selected.deposit}
@@ -898,13 +971,13 @@ export function MyRentalsPage({
                         </thead>
                         <tbody>
                           {pageOrders.map((order) => (
-                            <tr key={order.id}>
+                            <tr
+                              key={order.id}
+                              onClick={() => go('myRentalDetail', { order: order.id })}
+                            >
                               <td>
-                                <button
-                                  type="button"
-                                  className="order-table-link"
-                                  onClick={() => go('myRentalDetail', { order: order.id })}
-                                >
+                                {/* The row handles the click; the button keeps it reachable by keyboard. */}
+                                <button type="button" className="order-table-link">
                                   {order.id}
                                 </button>
                               </td>
@@ -1253,9 +1326,7 @@ function CustomerPaymentPanel({
           được duyệt.
         </Feedback>
       ) : loading && !settlement ? (
-        <p className="muted" role="status">
-          Đang tải trạng thái thanh toán…
-        </p>
+        <Skeleton label="Đang tải trạng thái thanh toán…" />
       ) : loadError && !settlement ? (
         <Feedback
           tone="danger"
@@ -1558,14 +1629,30 @@ export function AccountPage({
       setProfileSaving(false);
     }
   };
+  const closeAccountEditor = () => {
+    if (profileSaving) return;
+    setAccountName(savedAccountProfile.name);
+    setAccountPhone(displayPhone(savedAccountProfile.phone));
+    setProfileIssue('');
+    setProfileFieldIssue(undefined);
+    setAccountEditing(false);
+  };
   if (realApiMode) {
     return (
-      <div className="page account-page">
+      <div className="page account-page account-page--profile">
         <PageHeading title="Tài khoản" />
         <div className="account-layout">
           <Panel title={apiIdentity ? 'Hồ sơ' : 'Đăng nhập'}>
             {apiIdentity ? (
               <>
+                <span className="account-avatar" aria-hidden="true">
+                  {(savedAccountProfile.name || apiIdentity.displayName || apiIdentity.email)
+                    .trim()
+                    .split(/\s+/)
+                    .at(-1)
+                    ?.charAt(0)
+                    .toUpperCase()}
+                </span>
                 <KeyFacts
                   rows={[
                     {
@@ -1601,13 +1688,9 @@ export function AccountPage({
                   ]}
                 />
                 {isApiCustomer && (
-                  <div className="account-profile-editor">
-                    {profileLoading && (
-                      <p className="muted" role="status">
-                        Đang tải thông tin liên hệ…
-                      </p>
-                    )}
-                    {profileIssue && (
+                  <>
+                    {profileLoading && <Skeleton label="Đang tải thông tin liên hệ…" />}
+                    {profileIssue && !accountEditing && (
                       <Feedback
                         tone="danger"
                         title="Chưa cập nhật được hồ sơ"
@@ -1629,83 +1712,93 @@ export function AccountPage({
                       </Feedback>
                     )}
                     {profileNotice && <Feedback tone="success" title={profileNotice} />}
-                    {profileAvailable && !accountEditing && (
-                      <Button
-                        variant="secondary"
-                        onClick={() => {
-                          setAccountEditing(true);
-                          setProfileNotice('');
-                        }}
-                      >
-                        Chỉnh sửa liên hệ
+                    <div className="feature-actions">
+                      <Button variant="secondary" onClick={() => go('myRentals')}>
+                        Đơn của tôi
                       </Button>
-                    )}
+                      {profileAvailable && (
+                        <Button
+                          onClick={() => {
+                            setAccountEditing(true);
+                            setProfileNotice('');
+                            setProfileIssue('');
+                          }}
+                        >
+                          Chỉnh sửa liên hệ
+                        </Button>
+                      )}
+                    </div>
                     {profileAvailable && accountEditing && (
-                      <form
-                        ref={accountFormRef}
-                        className="stack-form"
-                        onSubmit={(event) => void saveAccountProfile(event)}
+                      <DetailDialog
+                        title="Chỉnh sửa liên hệ"
+                        className="account-edit-dialog"
+                        onClose={closeAccountEditor}
                       >
-                        <Field
-                          label="Họ và tên"
-                          name="displayName"
-                          autoComplete="name"
-                          maxLength={255}
-                          value={accountName}
-                          onChange={(event) => {
-                            setAccountName(event.target.value);
-                            if (profileFieldIssue?.name === 'displayName')
-                              setProfileFieldIssue(undefined);
-                          }}
-                          error={
-                            profileFieldIssue?.name === 'displayName'
-                              ? profileFieldIssue.message
-                              : undefined
-                          }
-                          disabled={profileSaving}
-                        />
-                        <Field
-                          label="Số điện thoại liên hệ (không bắt buộc)"
-                          name="phone"
-                          type="tel"
-                          autoComplete="tel"
-                          inputMode="tel"
-                          placeholder="09xx xxx xxx"
-                          value={accountPhone}
-                          onChange={(event) => {
-                            setAccountPhone(event.target.value);
-                            if (profileFieldIssue?.name === 'phone')
-                              setProfileFieldIssue(undefined);
-                          }}
-                          error={
-                            profileFieldIssue?.name === 'phone'
-                              ? profileFieldIssue.message
-                              : undefined
-                          }
-                          disabled={profileSaving}
-                        />
-                        <div className="feature-actions">
-                          <Button type="submit" loading={profileSaving} disabled={profileLoading}>
-                            Lưu
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            disabled={profileSaving}
-                            onClick={() => {
-                              setAccountName(savedAccountProfile.name);
-                              setAccountPhone(savedAccountProfile.phone);
-                              setProfileIssue('');
-                              setProfileFieldIssue(undefined);
-                              setAccountEditing(false);
+                        {profileIssue && (
+                          <Feedback tone="danger" title="Chưa cập nhật được hồ sơ">
+                            {profileIssue}
+                          </Feedback>
+                        )}
+                        <form
+                          ref={accountFormRef}
+                          className="stack-form"
+                          onSubmit={(event) => void saveAccountProfile(event)}
+                        >
+                          <Field
+                            label="Họ và tên"
+                            name="displayName"
+                            autoComplete="name"
+                            maxLength={255}
+                            value={accountName}
+                            onChange={(event) => {
+                              setAccountName(event.target.value);
+                              if (profileFieldIssue?.name === 'displayName')
+                                setProfileFieldIssue(undefined);
                             }}
-                          >
-                            Hủy
-                          </Button>
-                        </div>
-                      </form>
+                            error={
+                              profileFieldIssue?.name === 'displayName'
+                                ? profileFieldIssue.message
+                                : undefined
+                            }
+                            disabled={profileSaving}
+                          />
+                          <Field
+                            label="Số điện thoại liên hệ (không bắt buộc)"
+                            name="phone"
+                            type="tel"
+                            autoComplete="tel"
+                            inputMode="tel"
+                            placeholder="09xx xxx xxx"
+                            value={accountPhone}
+                            onChange={(event) => {
+                              setAccountPhone(event.target.value);
+                              if (profileFieldIssue?.name === 'phone')
+                                setProfileFieldIssue(undefined);
+                            }}
+                            error={
+                              profileFieldIssue?.name === 'phone'
+                                ? profileFieldIssue.message
+                                : undefined
+                            }
+                            disabled={profileSaving}
+                          />
+                          <div className="feature-actions">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              disabled={profileSaving}
+                              onClick={closeAccountEditor}
+                            >
+                              Hủy
+                            </Button>
+                            <Button type="submit" loading={profileSaving} disabled={profileLoading}>
+                              Lưu
+                            </Button>
+                          </div>
+                        </form>
+                      </DetailDialog>
                     )}
-                  </div>
+                  </>
                 )}
               </>
             ) : (

@@ -18,11 +18,8 @@ test('keeps the selected variant in the detail URL after reload', async ({ page 
 
 test('keeps default catalog filters out of the costume detail URL', async ({ page }) => {
   await page.goto('/');
-  await page
-    .getByRole('button', { name: /Xem nhanh/ })
-    .first()
-    .click();
-  await page.getByRole('button', { name: 'Xem đầy đủ' }).click();
+  await page.getByRole('link', { name: 'Xem chi tiết' }).first().click();
+  await expect(page).toHaveURL(/\/trang-phuc\//);
 
   const url = new URL(page.url());
   expect(url.pathname).toMatch(/^\/trang-phuc\//);
@@ -178,15 +175,7 @@ test('aligns catalog cards and shows descriptions in preview and detail', async 
     first.forEach((top, index) => expect(top).toBeCloseTo(second[index], 0));
   }
 
-  await card(models[1].name).getByRole('button', { name: 'Xem nhanh' }).click();
-  const firstPreview = page.getByRole('region', { name: `Chi tiết ${models[1].name}` });
-  await expect(firstPreview.getByText(shortDescription, { exact: true })).toBeVisible();
-  await firstPreview.getByRole('button', { name: 'Đóng chi tiết trang phục' }).click();
-
-  await card(models[2].name).getByRole('button', { name: 'Xem nhanh' }).click();
-  const secondPreview = page.getByRole('region', { name: `Chi tiết ${models[2].name}` });
-  await expect(secondPreview.getByText(fullDescription, { exact: true })).toBeVisible();
-  await secondPreview.getByRole('button', { name: 'Xem đầy đủ' }).click();
+  await card(models[2].name).getByRole('link', { name: 'Xem chi tiết' }).click();
   await expect(page.getByRole('heading', { name: models[2].name, level: 1 })).toBeVisible();
   await expect(page.getByText(fullDescription, { exact: true })).toBeVisible();
   await expect(page.getByText(fullDescription, { exact: true })).toHaveCount(1);
@@ -478,7 +467,7 @@ test('costume detail gives the branch selector the full rental form width', asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/trang-phuc/ao-dai-lina');
   const rental = page.locator('.feature-panel').filter({
-    has: page.getByRole('heading', { name: 'Kiểm tra khoảng thuê', exact: true }),
+    has: page.getByRole('heading', { name: 'Lịch thuê', exact: true }),
   });
   const branch = rental.getByRole('combobox', { name: 'Chi nhánh', exact: true });
   const pickup = rental.getByRole('textbox', { name: 'Nhận', exact: true });
@@ -499,10 +488,15 @@ test('costume detail gives the branch selector the full rental form width', asyn
 });
 
 test('restores branch and manually entered rental period after reload', async ({ page }) => {
+  const openSchedule = () => page.getByRole('button', { name: 'Đổi lịch' }).click();
   await page.goto('/trang-phuc/ao-dai-lina?pickup=2028-04-01T09%3A00&returnAt=2028-04-03T09%3A00');
+  // The period chosen in the catalog is summarised instead of being asked again.
+  await expect(page.getByText('01/04/2028 09:00 → 03/04/2028 09:00')).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Nhận', exact: true })).toHaveCount(0);
+  await openSchedule();
   const branch = page
     .locator('.feature-panel')
-    .filter({ has: page.getByRole('heading', { name: 'Kiểm tra khoảng thuê', exact: true }) })
+    .filter({ has: page.getByRole('heading', { name: 'Lịch thuê', exact: true }) })
     .getByRole('combobox', { name: 'Chi nhánh', exact: true });
   const pickup = page.getByRole('textbox', { name: 'Nhận', exact: true });
   const due = page.getByRole('textbox', { name: 'Trả', exact: true });
@@ -517,6 +511,7 @@ test('restores branch and manually entered rental period after reload', async ({
   expect(params.get('returnAt')).toContain('2028-04-07T16:30');
 
   await page.reload();
+  await openSchedule();
   await expect(branch).toHaveValue('Chi nhánh Thủ Đức');
   await expect(pickup).toHaveValue('05/04/2028 10:15');
   await expect(due).toHaveValue('07/04/2028 16:30');
@@ -591,8 +586,8 @@ test('flags reversed and equal dates at the return field before a public availab
   await page.goto(
     '/trang-phuc/' + modelId + '?pickup=2028-04-05T10%3A00&returnAt=2028-04-04T10%3A00',
   );
-  const sizeL = page.getByRole('button', { name: 'L · PINK', exact: true });
-  const sizeM = page.getByRole('button', { name: 'M · PINK', exact: true });
+  const sizeL = page.getByRole('button', { name: /^L · / });
+  const sizeM = page.getByRole('button', { name: /^M · / });
   await expect(sizeL).toHaveAttribute('aria-pressed', 'true');
   await sizeM.click();
   await expect.poll(() => new URL(page.url()).searchParams.get('variantCode')).toBe('LINA-M');
@@ -620,7 +615,7 @@ test('flags reversed and equal dates at the return field before a public availab
 
   const pickup = page.getByRole('textbox', { name: 'Nhận', exact: true });
   await pickup.fill('01/11/2020 10:00');
-  await expect(pickup).toHaveAccessibleDescription('Thời điểm nhận đồ phải ở trong tương lai.');
+  await expect(pickup).toHaveAccessibleDescription('Giờ nhận đã qua. Chọn giờ sau hiện tại.');
   await expect(page.getByRole('button', { name: 'Bắt đầu đặt thuê' })).toBeDisabled();
   expect(requests).toHaveLength(1);
 });

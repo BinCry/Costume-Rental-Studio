@@ -8,6 +8,7 @@ import type {
 } from 'react';
 import type { MoneyLine, Tone } from '../fixtures/types';
 import { formatLocalDateTime } from '../utils/date-format';
+import { CalendarPicker } from './CalendarPicker';
 import { money } from './support';
 
 export function Icon({
@@ -29,7 +30,24 @@ export function Icon({
     | 'bag'
     | 'clock'
     | 'message'
-    | 'menu';
+    | 'menu'
+    | 'copy'
+    | 'logout'
+    | 'grid'
+    | 'clipboard'
+    | 'plus'
+    | 'box'
+    | 'swap'
+    | 'user'
+    | 'users'
+    | 'chart'
+    | 'star'
+    | 'tag'
+    | 'shield'
+    | 'store'
+    | 'document'
+    | 'percent'
+    | 'sidebar';
   size?: number;
 }) {
   const shared = {
@@ -103,6 +121,71 @@ export function Icon({
       </>
     ),
     message: <path d="M7 18H4l1.6-4A7 7 0 1 1 12 20c-1.9 0-3.7-.8-5-2Z" />,
+    copy: (
+      <>
+        <rect x="9" y="9" width="11" height="11" rx="2" />
+        <path d="M5 15H4V5a1 1 0 0 1 1-1h10v1" />
+      </>
+    ),
+    logout: (
+      <>
+        <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5" />
+        <path d="M15 8l4 4-4 4M19 12H9" />
+      </>
+    ),
+    grid: <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />,
+    clipboard: (
+      <>
+        <rect x="5" y="4" width="14" height="17" rx="2" />
+        <path d="M9 2.5h6v3H9zM9 11h6M9 15h4" />
+      </>
+    ),
+    plus: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v8M8 12h8" />
+      </>
+    ),
+    box: <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9" />,
+    swap: <path d="M4 8h15l-4-4M20 16H5l4 4" />,
+    user: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+      </>
+    ),
+    users: (
+      <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8" />
+      </>
+    ),
+    chart: <path d="M4 20h16M7 16v-5M12 16V5M17 16V9" />,
+    star: (
+      <path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8L12 3Z" />
+    ),
+    tag: (
+      <>
+        <path d="M4 4h8l8 8-8 8-8-8V4Z" />
+        <circle cx="8.5" cy="8.5" r="1" />
+      </>
+    ),
+    shield: <path d="M12 3 5 6v5c0 5 3 8.5 7 10 4-1.5 7-5 7-10V6l-7-3ZM9 12l2 2 4-4" />,
+    store: <path d="M4 10v10h16V10M3 10l2-6h14l2 6H3ZM10 20v-5h4v5" />,
+    document: <path d="M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6" />,
+    percent: (
+      <>
+        <path d="M19 5 5 19" />
+        <circle cx="7" cy="7" r="2.5" />
+        <circle cx="17" cy="17" r="2.5" />
+      </>
+    ),
+    sidebar: (
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M9 4v16" />
+      </>
+    ),
     menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   };
   return <svg {...shared}>{paths[name]}</svg>;
@@ -207,7 +290,6 @@ export function DateField({
   className?: string;
 }) {
   const id = useId();
-  const pickerId = useId();
   const [draftState, setDraftState] = useState(() => ({
     sourceValue: value,
     draft: formatDateForDisplay(value),
@@ -271,19 +353,13 @@ export function DateField({
             onValidityChange?.(parsed.valid && !outsideRange && (!required || !!draft));
           }}
         />
-        <span className="date-field-calendar" aria-hidden="true">
-          <Icon name="calendar" size={18} />
-        </span>
-        <input
-          id={pickerId}
-          className="date-field-picker"
-          type="date"
-          aria-label={`Chọn ngày cho ${label}`}
+        <CalendarPicker
+          label={label}
           value={value}
           min={min}
           max={max}
           disabled={disabled}
-          onChange={(event) => acceptDate(event.target.value)}
+          onSelect={acceptDate}
         />
       </div>
       {hint && !error && (
@@ -321,7 +397,6 @@ export function DateTimeField({
   const [draftState, setDraftState] = useState({ source: value, text: formatLocalDateTime(value) });
   const [touched, setTouched] = useState(false);
   const draft = draftState.source === value ? draftState.text : formatLocalDateTime(value);
-  const pickerRef = useRef<HTMLInputElement>(null);
   const message =
     touched && draft.trim() && !parseDateTimeInput(draft)
       ? 'Nhập ngày giờ hợp lệ theo định dạng dd/mm/yyyy HH:mm.'
@@ -350,32 +425,12 @@ export function DateTimeField({
             if (next !== value) onChange(next);
           }}
         />
-        <button
-          type="button"
-          className="date-field-calendar date-time-picker-button"
-          aria-label={'Chọn ngày giờ cho ' + label}
-          onClick={() => {
-            const picker = pickerRef.current;
-            if (!picker) return;
-            try {
-              picker.showPicker();
-            } catch {
-              picker.focus();
-            }
-          }}
-        >
-          <Icon name="calendar" size={18} />
-        </button>
-        <input
-          ref={pickerRef}
-          className="date-field-picker date-time-native-picker"
-          type="datetime-local"
-          min={min}
-          tabIndex={-1}
-          aria-label={'Bộ chọn ngày giờ cho ' + label}
+        <CalendarPicker
+          withTime
+          label={label}
           value={value}
-          onChange={(event) => {
-            const next = event.target.value;
+          min={min}
+          onSelect={(next) => {
             setDraftState({ source: next, text: formatLocalDateTime(next) });
             setTouched(false);
             onChange(next);
@@ -577,6 +632,62 @@ export function SkeletonGrid({ count = 4 }: { count?: number }) {
   );
 }
 
+export const tablePageSize = 10;
+export function Pagination({
+  label,
+  page,
+  total,
+  pageSize = tablePageSize,
+  onChange,
+}: {
+  label: string;
+  page: number;
+  total: number;
+  pageSize?: number;
+  onChange: (page: number) => void;
+}) {
+  const pageCount = Math.ceil(total / pageSize);
+  if (pageCount <= 1) return null;
+  return (
+    <nav className="order-pagination" aria-label={label}>
+      <span>
+        {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, total)} / {total}
+      </span>
+      <div>
+        <Button variant="secondary" disabled={page === 1} onClick={() => onChange(page - 1)}>
+          Trước
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={page === pageCount}
+          onClick={() => onChange(page + 1)}
+        >
+          Tiếp
+        </Button>
+      </div>
+    </nav>
+  );
+}
+
+export function Skeleton({
+  label,
+  lines = 3,
+  size = 'text',
+}: {
+  label: string;
+  lines?: number;
+  size?: 'text' | 'row';
+}) {
+  return (
+    <div className={`skeleton-block skeleton-block--${size}`} role="status">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: lines }, (_, index) => (
+        <span key={index} className="shimmer" aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
 const dialogStack: HTMLDivElement[] = [];
 let overflowBeforeDialog = '';
 
@@ -589,7 +700,9 @@ function DialogFrame({
   className = '',
   detail = false,
   closeDisabled = false,
+  titleExtra,
 }: {
+  titleExtra?: ReactNode;
   title: string;
   closeLabel: string;
   onClose: () => void;
@@ -635,6 +748,8 @@ function DialogFrame({
     const onKey = (event: KeyboardEvent) => {
       const dialog = dialogRef.current;
       if (!dialog || dialogStack.at(-1) !== dialog || event.defaultPrevented) return;
+      // An open dropdown or calendar handles its own Escape and Tab keys.
+      if (event.target instanceof Element && event.target.closest('option, [popover]')) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         if (!closeDisabled) onClose();
@@ -694,7 +809,10 @@ function DialogFrame({
         aria-labelledby={titleId}
       >
         <div className="dialog-top">
-          <h2 id={titleId}>{title}</h2>
+          <div className="dialog-title">
+            <h2 id={titleId}>{title}</h2>
+            {titleExtra}
+          </div>
           <button
             type="button"
             className="icon-button"
@@ -726,7 +844,9 @@ export function DetailDialog({
   onClose,
   closeLabel = 'Đóng cửa sổ chi tiết',
   className = '',
+  titleExtra,
 }: {
+  titleExtra?: ReactNode;
   title: string;
   children: ReactNode;
   onClose: () => void;
@@ -737,6 +857,7 @@ export function DetailDialog({
     <DialogFrame
       detail
       title={title}
+      titleExtra={titleExtra}
       closeLabel={closeLabel}
       onClose={onClose}
       className={className}

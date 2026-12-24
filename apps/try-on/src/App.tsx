@@ -378,7 +378,11 @@ export default function App() {
     const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean };
     if (nav.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: 'My virtual try-on', text: 'Check out this outfit!' });
+        await navigator.share({
+          files: [file],
+          title: 'My virtual try-on',
+          text: 'Check out this outfit!',
+        });
       } catch {
         // User cancelled the share sheet, or it failed silently — stay on the review screen either way.
       }
@@ -402,7 +406,9 @@ export default function App() {
       return;
     }
     const t = setTimeout(() => {
-      setCaptureState((s) => (s.kind === 'countdown' ? { kind: 'countdown', secondsLeft: s.secondsLeft - 1 } : s));
+      setCaptureState((s) =>
+        s.kind === 'countdown' ? { kind: 'countdown', secondsLeft: s.secondsLeft - 1 } : s,
+      );
     }, 1000);
     return () => clearTimeout(t);
   }, [captureState]);
@@ -654,7 +660,11 @@ export default function App() {
             depth.close();
             return;
           }
-          const normal = depthToNormalMap(depth, garmentImages.image, config.relighting.normalStrength);
+          const normal = depthToNormalMap(
+            depth,
+            garmentImages.image,
+            config.relighting.normalStrength,
+          );
 
           let backNormal: OffscreenCanvas | null = null;
           if (garmentImages.backImage) {
@@ -665,7 +675,11 @@ export default function App() {
               backDepth.close();
               return;
             }
-            backNormal = depthToNormalMap(backDepth, garmentImages.backImage, config.relighting.normalStrength);
+            backNormal = depthToNormalMap(
+              backDepth,
+              garmentImages.backImage,
+              config.relighting.normalStrength,
+            );
             backDepth.close(); // only needed to derive its normal map above.
           }
 
@@ -744,10 +758,7 @@ export default function App() {
     },
     [selectGarment],
   );
-  const loadDefaultPhoto = useCallback(
-    () => onTestPhoto(config.testPhotos[0]),
-    [onTestPhoto],
-  );
+  const loadDefaultPhoto = useCallback(() => onTestPhoto(config.testPhotos[0]), [onTestPhoto]);
 
   // Freeze the current try-on into the saved-looks tray (the `save_look`
   // tool, and the panel's own "save current look" button). Reads the
@@ -756,7 +767,8 @@ export default function App() {
   const captureLook = useCallback(
     (label?: string): { ok: true; look: SavedLook } | { ok: false; error: string } => {
       setLookNotice(null);
-      if (mode !== 'photo' || !image) return { ok: false, error: 'Load a photo first (save_look is photo-mode only).' };
+      if (mode !== 'photo' || !image)
+        return { ok: false, error: 'Load a photo first (save_look is photo-mode only).' };
       if (!selectedTop && !selectedBottom) {
         return { ok: false, error: 'No garment applied yet — apply one first.' };
       }
@@ -858,8 +870,12 @@ export default function App() {
         // skirt's dramatic flare (see tryon-core HemFlare).
         hemFlare: selectedTop.category === 'lehenga-choli' ? 'skirt' : 'dress',
         normal: useBack
-          ? (normals?.kind === 'single' ? normals.backNormal : null)
-          : (normals?.kind === 'single' ? normals.normal : null),
+          ? normals?.kind === 'single'
+            ? normals.backNormal
+            : null
+          : normals?.kind === 'single'
+            ? normals.normal
+            : null,
       };
     }
     const pants: Extract<GarmentOverlay, { kind: 'outfit' }>['pants'] =
@@ -873,7 +889,13 @@ export default function App() {
         : null;
 
     if (!top && !pants) return null;
-    return { kind: 'outfit', top, pants, foreshortenFactor: factor, viewAlpha: viewSelection.alpha };
+    return {
+      kind: 'outfit',
+      top,
+      pants,
+      foreshortenFactor: factor,
+      viewAlpha: viewSelection.alpha,
+    };
   }, [
     selectedTop,
     selectedBottom,
@@ -963,7 +985,9 @@ export default function App() {
   // detection misses are silent, so without this a *successful* swipe whose
   // garment loads a beat later is indistinguishable from a miss — users
   // kept re-swiping). Keyed so a rapid second swipe restarts the animation.
-  const [swipeFlash, setSwipeFlash] = useState<{ direction: 'left' | 'right'; key: number } | null>(null);
+  const [swipeFlash, setSwipeFlash] = useState<{ direction: 'left' | 'right'; key: number } | null>(
+    null,
+  );
   const swipeFlashTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(swipeFlashTimeoutRef.current), []);
 
@@ -980,7 +1004,9 @@ export default function App() {
       swipeFlashTimeoutRef.current = setTimeout(() => setSwipeFlash(null), 700);
       // The cycle only ever changes the top slot, so the worn top IS the
       // cursor — no separate "last picked" tracking needed.
-      const currentIndex = selectedTop ? cycleGarments.findIndex((g) => g.id === selectedTop.id) : -1;
+      const currentIndex = selectedTop
+        ? cycleGarments.findIndex((g) => g.id === selectedTop.id)
+        : -1;
       const delta = direction === 'right' ? 1 : -1;
       const nextIndex = (currentIndex + delta + cycleGarments.length) % cycleGarments.length;
       // toggle: false — wrapping the cycle onto the garment already worn
@@ -1016,7 +1042,8 @@ export default function App() {
   // debug checkboxes, advanced-mode row, test-photo buttons, upload button —
   // for demo screenshots and video. See `.presenting` in index.css.
   const presenting = useMemo(
-    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('present'),
+    () =>
+      typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('present'),
     [],
   );
 
@@ -1024,7 +1051,12 @@ export default function App() {
     <div className={'app' + (presenting ? ' presenting' : '')}>
       <header className="studio-nav">
         <a className="studio-brand" href="/" aria-label="Studio Trang Phục, về trang chủ">
-          <img className="studio-mark" src={assetUrl('/brand-mark.png')} alt="" aria-hidden="true" />
+          <img
+            className="studio-mark"
+            src={assetUrl('/brand-mark.png')}
+            alt=""
+            aria-hidden="true"
+          />
           <span className="studio-wordmark">
             STUDIO<span className="studio-brand-period">.</span>
             <small>TRANG PHỤC</small>
@@ -1032,13 +1064,11 @@ export default function App() {
         </a>
         <nav
           id="studio-navigation"
-          className={`studio-links${mobileMenuOpen ? ' open' : ''}`}
+          className={`studio-links${mobileMenuOpen ? 'open' : ''}`}
           aria-label="Điều hướng Studio"
         >
-          <a ref={firstMobileNavLinkRef} href="/" onClick={() => setMobileMenuOpen(false)}>
-            Trang chủ
-          </a>
           <a
+            ref={firstMobileNavLinkRef}
             className="active"
             href="/try-on/"
             aria-current="page"
@@ -1083,14 +1113,36 @@ export default function App() {
           {studioSignedIn ? (
             <>
               <a href="/tai-khoan">Tài khoản</a>
-              <button type="button" onClick={() => void signOutFromStudio()} disabled={signingOut}>
-                {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+              <button
+                type="button"
+                className="studio-logout"
+                onClick={() => void signOutFromStudio()}
+                disabled={signingOut}
+                aria-label={signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
+                title="Đăng xuất"
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5" />
+                  <path d="M15 8l4 4-4 4M19 12H9" />
+                </svg>
               </button>
             </>
           ) : (
             <>
               <a href="/dang-nhap">Đăng nhập</a>
-              <a className="studio-account-primary" href="/dang-ky">Tạo tài khoản</a>
+              <a className="studio-account-primary" href="/dang-ky">
+                Tạo tài khoản
+              </a>
             </>
           )}
         </div>
@@ -1122,8 +1174,8 @@ export default function App() {
             <>
               <h1>Virtual Try-On</h1>
               <p className="tagline">
-                Runs entirely in your browser — no server, no uploads. Your photo and webcam video never
-                leave this device.{' '}
+                Runs entirely in your browser — no server, no uploads. Your photo and webcam video
+                never leave this device.{' '}
                 <a href={assetUrl('/about.html')} target="_blank" rel="noopener noreferrer">
                   How it works →
                 </a>
@@ -1132,7 +1184,9 @@ export default function App() {
           )}
           <p className="status">
             {pipeline.status === 'loading' && 'Loading models…'}
-            {pipeline.status === 'error' && <span className="error">init failed: {pipeline.error}</span>}
+            {pipeline.status === 'error' && (
+              <span className="error">init failed: {pipeline.error}</span>
+            )}
             {pipeline.status === 'ready' && `init ${Math.round(pipeline.initMs ?? 0)} ms`}
           </p>
           {stylist.available && mode !== 'live' && (
@@ -1168,7 +1222,7 @@ export default function App() {
             <div className="controls-group-left">
               <button
                 type="button"
-                className={`live-pill${webcam.status === 'ready' ? ' active' : ''}`}
+                className={`live-pill${webcam.status === 'ready' ? 'active' : ''}`}
                 onClick={() => {
                   if (webcam.status === 'ready') webcam.stop();
                   else void webcam.start();
@@ -1176,12 +1230,20 @@ export default function App() {
                 title={webcam.status === 'ready' ? 'Nhấn để tắt camera' : 'Nhấn để mở camera'}
               >
                 <span aria-hidden />
-                <span className="live-pill-full">{webcam.status === 'ready' ? 'Camera trực tiếp' : 'Mở camera'}</span>
-                <span className="live-pill-short">{webcam.status === 'ready' ? 'Camera' : 'Mở cam'}</span>
+                <span className="live-pill-full">
+                  {webcam.status === 'ready' ? 'Camera trực tiếp' : 'Mở camera'}
+                </span>
+                <span className="live-pill-short">
+                  {webcam.status === 'ready' ? 'Camera' : 'Mở cam'}
+                </span>
               </button>
               <div className="filter-chips">
                 <label className="filter-chip">
-                  <input type="checkbox" checked={showMask} onChange={(e) => setShowMask(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={showMask}
+                    onChange={(e) => setShowMask(e.target.checked)}
+                  />
                   <span>Mặt nạ</span>
                 </label>
                 <label className="filter-chip">
@@ -1193,7 +1255,10 @@ export default function App() {
                   <span className="chip-label-full">Lưới xương</span>
                   <span className="chip-label-short">Xương</span>
                 </label>
-                <label className="filter-chip" title="Cân bằng ánh sáng và màu sắc trang phục theo cảnh">
+                <label
+                  className="filter-chip"
+                  title="Cân bằng ánh sáng và màu sắc trang phục theo cảnh"
+                >
                   <input
                     type="checkbox"
                     checked={showHarmonize}
@@ -1219,12 +1284,16 @@ export default function App() {
             </div>
           </div>
 
-
           {mode === 'photo' && (
             <div className="controls controls-photo">
               <label>
-              Your Photo
-                <input type="file" accept="image/*" onChange={onFile} disabled={pipeline.status !== 'ready'} />
+                Your Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={onFile}
+                  disabled={pipeline.status !== 'ready'}
+                />
               </label>
               <span className="hint">test photos:</span>
               {config.testPhotos.map((name) => (
@@ -1252,7 +1321,16 @@ export default function App() {
                       onClick={() => webcam.stop()}
                       title="Tắt camera"
                     >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="14"
+                        height="14"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
                         <line x1="1" y1="1" x2="23" y2="23" />
                         <path d="M21 21H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3m3-3h6l2 3h4a2 2 0 0 1 2 2v9.34m-7.72-2.06a4 4 0 1 1-5.56-5.56" />
                       </svg>
@@ -1264,7 +1342,16 @@ export default function App() {
                       onClick={enterFullscreen}
                       title="Toàn màn hình"
                     >
-                      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <svg
+                        viewBox="0 0 24 24"
+                        width="14"
+                        height="14"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
                         <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
                       </svg>
                       <span>Toàn màn hình</span>
@@ -1286,44 +1373,44 @@ export default function App() {
                       {runError ||
                         (live.error && 'Không thể xử lý hình ảnh từ camera.') ||
                         (garmentError && 'Không thể tải trang phục đã chọn.') ||
-                        (webcam.status === 'error' && 'Không thể truy cập camera. Hãy kiểm tra quyền.') ||
+                        (webcam.status === 'error' &&
+                          'Không thể truy cập camera. Hãy kiểm tra quyền.') ||
                         (processing && 'Đang xử lý hình ảnh…') ||
                         (tryOnStatus === 'pose-not-anchorable' && 'Hãy lùi xa camera một chút') ||
                         (viewSelection?.hint === 'turn-to-front' &&
                           'Hãy xoay người về phía camera') ||
-                        (viewSelection?.hint === 'turn-to-back' &&
-                          'Hãy xoay người để xem mặt sau')}
+                        (viewSelection?.hint === 'turn-to-back' && 'Hãy xoay người để xem mặt sau')}
                     </span>
                   </div>
                 )}
                 {displayImage ? (
                   <>
-                  {/* Keyed so each agent apply remounts and replays the sweep. */}
-                  {agentApply && (
-                    <div className="agent-apply-flash" key={agentApply.key}>
-                      🎨 Stylist put you in <strong>{agentApply.name}</strong>
-                    </div>
-                  )}
-                  <Suspense
-                    fallback={
-                      <div className="debug-canvas-loading" role="status">
-                        Đang chuẩn bị khung thử đồ…
+                    {/* Keyed so each agent apply remounts and replays the sweep. */}
+                    {agentApply && (
+                      <div className="agent-apply-flash" key={agentApply.key}>
+                        🎨 Stylist put you in <strong>{agentApply.name}</strong>
                       </div>
-                    }
-                  >
-                    <DebugCanvas
-                      ref={photoCanvasRef}
-                      image={displayImage}
-                      result={displayResult}
-                      showMask={showMask}
-                      showSkeleton={showSkeleton}
-                      garment={garmentOverlay}
-                      depthBitmap={mode === 'photo' && showDepth ? photoDepth : null}
-                      personDepthBitmap={mode === 'photo' ? photoDepth : liveDepth.depth}
-                      harmonize={showHarmonize}
-                      onTryOnStatus={setTryOnStatus}
-                    />
-                  </Suspense>
+                    )}
+                    <Suspense
+                      fallback={
+                        <div className="debug-canvas-loading" role="status">
+                          Đang chuẩn bị khung thử đồ…
+                        </div>
+                      }
+                    >
+                      <DebugCanvas
+                        ref={photoCanvasRef}
+                        image={displayImage}
+                        result={displayResult}
+                        showMask={showMask}
+                        showSkeleton={showSkeleton}
+                        garment={garmentOverlay}
+                        depthBitmap={mode === 'photo' && showDepth ? photoDepth : null}
+                        personDepthBitmap={mode === 'photo' ? photoDepth : liveDepth.depth}
+                        harmonize={showHarmonize}
+                        onTryOnStatus={setTryOnStatus}
+                      />
+                    </Suspense>
                   </>
                 ) : (
                   <div className="camera-placeholder" role="status">
@@ -1349,7 +1436,11 @@ export default function App() {
 
           {mode === 'photo' && !isFullscreen && (selectedTop || selectedBottom) && (
             <Suspense fallback={null}>
-              <ReactionBar pending={reaction.pending} last={reaction.last} onReact={reaction.submit} />
+              <ReactionBar
+                pending={reaction.pending}
+                last={reaction.last}
+                onReact={reaction.submit}
+              />
             </Suspense>
           )}
 
@@ -1397,8 +1488,16 @@ export default function App() {
               </div>
             </div>
 
-            {catalog.status === 'loading' && <span className="hint">Đang tải bộ sưu tập…</span>}
-            {catalog.status === 'error' && <span className="error">Lỗi bộ sưu tập: {catalog.error}</span>}
+            {catalog.status === 'loading' && (
+              <div className="catalog-skeleton" role="status" aria-label="Đang tải bộ sưu tập">
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+            {catalog.status === 'error' && (
+              <span className="error">Lỗi bộ sưu tập: {catalog.error}</span>
+            )}
             {catalog.status === 'ready' && (
               <div className="garment-picker-wrap">
                 <GarmentPicker
@@ -1423,7 +1522,7 @@ export default function App() {
           `.active` is what actually makes it visible — see index.css. This
           also keeps working if the Fullscreen API itself is unavailable or
           denied, since the fixed positioning alone covers the viewport. */}
-      <div ref={fullscreenRef} className={`fullscreen-view${isFullscreen ? ' active' : ''}`}>
+      <div ref={fullscreenRef} className={`fullscreen-view${isFullscreen ? 'active' : ''}`}>
         {isFullscreen && (
           <>
             <div className="fullscreen-canvas-wrap">
@@ -1454,7 +1553,9 @@ export default function App() {
             </div>
 
             {viewSelection?.hint === 'turn-to-front' && (
-              <p className="hint fullscreen-hint">Hãy xoay người về phía camera để xem trang phục.</p>
+              <p className="hint fullscreen-hint">
+                Hãy xoay người về phía camera để xem trang phục.
+              </p>
             )}
             {viewSelection?.hint === 'turn-to-back' && (
               <p className="hint fullscreen-hint">Hãy xoay thêm để xem mặt sau của trang phục.</p>
@@ -1467,7 +1568,11 @@ export default function App() {
             )}
 
             {swipeFlash && captureState.kind === 'idle' && (
-              <div key={swipeFlash.key} className={`swipe-flash swipe-flash-${swipeFlash.direction}`} aria-hidden>
+              <div
+                key={swipeFlash.key}
+                className={`swipe-flash swipe-flash-${swipeFlash.direction}`}
+                aria-hidden
+              >
                 {swipeFlash.direction === 'right' ? '›' : '‹'}
               </div>
             )}
@@ -1503,9 +1608,7 @@ export default function App() {
               <button onClick={startCountdown} disabled={captureState.kind !== 'idle'}>
                 📷 take photo
               </button>
-              <button onClick={exitFullscreenMode}>
-                ✕ close
-              </button>
+              <button onClick={exitFullscreenMode}>✕ close</button>
             </div>
 
             <div className="fullscreen-garments">
@@ -1528,7 +1631,11 @@ export default function App() {
 
             {captureState.kind === 'review' && (
               <div className="capture-overlay capture-review">
-                <img src={captureState.photoUrl} alt="captured try-on photo" className="capture-review-image" />
+                <img
+                  src={captureState.photoUrl}
+                  alt="captured try-on photo"
+                  className="capture-review-image"
+                />
                 {shareUnsupported && (
                   <p className="hint">
                     sharing isn't supported in this browser — use download, then share it yourself.

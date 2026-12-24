@@ -12,6 +12,7 @@ import {
   SelectField,
   StatusLabel,
   TextAreaField,
+  Skeleton,
 } from '../components/ui';
 import {
   money,
@@ -630,7 +631,7 @@ function ReturnSettlementWorkflow({
         </p>
       )}
       {detailsLoading && (
-        <Feedback title={closedBeforePickup ? 'Đang tải giao dịch' : 'Đang tải biên bản trả đồ'} />
+        <Skeleton label={closedBeforePickup ? 'Đang tải giao dịch' : 'Đang tải biên bản trả đồ'} />
       )}
       {detailsError && (
         <Feedback tone="danger" title="Không tải được biên bản">
@@ -905,7 +906,7 @@ function ReturnSettlementWorkflow({
               aria-live="polite"
             >
               <h3>Trạng thái {refundLabelText}</h3>
-              {refundsLoading && <Feedback title={`Đang tải giao dịch ${refundLabelText}`} />}
+              {refundsLoading && <Skeleton label={`Đang tải giao dịch ${refundLabelText}`} />}
               {refundsError && (
                 <Feedback tone="danger" title={`Không tải được giao dịch ${refundLabelText}`}>
                   {refundsError}
@@ -942,7 +943,7 @@ function ReturnSettlementWorkflow({
                 <div className="return-settlement-form">
                   {canPrepare &&
                     depositRefundAvailable + rentalRefundAvailable > 0 &&
-                    !currentDepositSources && <p role="status">Đang tải khoản đã thu.</p>}
+                    !currentDepositSources && <Skeleton label="Đang tải khoản đã thu." />}
                   {currentDepositSources?.error && (
                     <Feedback tone="danger" title="Không tải được giao dịch thu cọc">
                       {currentDepositSources.error}
@@ -1229,7 +1230,7 @@ export function OrderDetailShell({
   const [matchedCodes, setMatchedCodes] = useState<string[]>(initialProgress?.matchedCodes ?? []);
   const [scanIssue, setScanIssue] = useState('');
   const [scanBusy, setScanBusy] = useState(false);
-  const [reviewStep, setReviewStep] = useState<number | null>(null);
+  const [taskStep, setTaskStep] = useState(0);
   const [checks, setChecks] = useState<Record<string, boolean>>(initialProgress?.checks ?? {});
   const [returnConditions, setReturnConditions] = useState<
     Record<string, 'PASSED' | 'PENDING_ASSESSMENT' | 'NEW' | 'GOOD' | 'FAIR' | 'POOR' | 'DAMAGED'>
@@ -1650,6 +1651,7 @@ export function OrderDetailShell({
   }, [activeOrderId, pickupPending, pickupBusy]);
   const onOrderChange = (id: string) => {
     const saved = readTaskProgress(mode, id);
+    setTaskStep(0);
     setProgressRestored(Boolean(saved));
     setOrderId(id);
     setBarcode('');
@@ -1688,7 +1690,8 @@ export function OrderDetailShell({
       const normalizedBarcode = barcode.trim().toUpperCase();
       const hit = realApiMode
         ? (() => {
-            const hitOrder = (data ?? []).find((entry) =>
+            // Một bộ có thể đã được đặt cho nhiều đơn nối tiếp nhau, nên xét đơn đang mở trước.
+            const hitOrder = [...(order ? [order] : []), ...(data ?? [])].find((entry) =>
               entry.items.some((item) => item.unitCode === normalizedBarcode),
             );
             if (!hitOrder)
@@ -1795,25 +1798,21 @@ export function OrderDetailShell({
       : realApiMode
         ? selectedReturnItems.length > 0
         : scannedItems.length > 0;
-  const currentTaskStep = backendReturnReady
+  // The furthest step that is ready. Moving forward is always the employee's own click.
+  const reachableTaskStep = backendReturnReady
     ? 2
     : !scannedEnough
       ? 0
       : !allChecked || !allEvidenceSelected || needsAssessmentNote || !repairScheduleComplete
         ? 1
         : 2;
-  const displayedTaskStep =
-    !backendReturnReady && reviewStep !== null && reviewStep < currentTaskStep
-      ? reviewStep
-      : currentTaskStep;
-  const previousTaskStep = useRef(currentTaskStep);
-  useEffect(() => {
-    if (previousTaskStep.current === currentTaskStep) return;
-    previousTaskStep.current = currentTaskStep;
+  const displayedTaskStep = backendReturnReady ? 2 : Math.min(taskStep, reachableTaskStep);
+  const openTaskStep = (step: number) => {
+    setTaskStep(step);
     window.requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('.task-jump-nav button[aria-current="step"]')?.focus();
     });
-  }, [currentTaskStep]);
+  };
   const previewSignature = JSON.stringify([
     scenario,
     mode,
@@ -2141,11 +2140,15 @@ export function OrderDetailShell({
     <div className="page staff-page task-page">
       <div className="staff-page-heading">
         <div>
+          <button
+            type="button"
+            className="text-link task-back"
+            onClick={() => go('orders', { order: order?.id ?? orderId })}
+          >
+            ← Về đơn thuê
+          </button>
           <h1>{mode === 'handover' ? 'Giao trang phục' : 'Nhận trả trang phục'}</h1>
         </div>
-        <Button variant="secondary" onClick={() => go('orders', { order: order?.id ?? orderId })}>
-          <Icon name="arrow" size={17} /> Về đơn thuê
-        </Button>
       </div>
       {tooEarlyForPickup && (
         <Feedback title="Chưa đến giờ giao đồ">
@@ -2157,65 +2160,76 @@ export function OrderDetailShell({
           Quay lại chi tiết đơn để xử lý lịch đã qua.
         </Feedback>
       )}
-      <div className="task-toolbar">
-        {!realApiMode && (
+      <div className="task-top">
+        <div className="task-toolbar">
+          {!realApiMode && (
+            <SelectField
+              label="Chi nhánh thao tác"
+              value={branch}
+              onChange={(event) => {
+                setBranch(event.target.value);
+                onOrderChange('');
+              }}
+            >
+              {branches.map((entry) => (
+                <option key={entry}>{entry}</option>
+              ))}
+            </SelectField>
+          )}
           <SelectField
-            label="Chi nhánh thao tác"
-            value={branch}
-            onChange={(event) => {
-              setBranch(event.target.value);
-              onOrderChange('');
-            }}
+            label="Đơn đang xử lý"
+            value={order?.id ?? ''}
+            selectedText={order?.id}
+            disabled={loading || eligible.length === 0}
+            onChange={(event) => onOrderChange(event.target.value)}
           >
-            {branches.map((entry) => (
-              <option key={entry}>{entry}</option>
+            <option value="">
+              {loading
+                ? 'Đang tải danh sách đơn…'
+                : eligible.length === 0
+                  ? 'Chưa có đơn phù hợp'
+                  : 'Chọn đơn'}
+            </option>
+            {eligible.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.id} · {entry.customer}
+              </option>
             ))}
           </SelectField>
+        </div>
+        {order && (
+          <nav className="task-jump-nav" aria-label="Các bước xử lý đơn">
+            {(backendReturnReady
+              ? [{ label: 'Quyết toán', step: 2 }]
+              : [
+                  { label: `Quét mã · ${matchedCodes.length}/${operationItems.length}`, step: 0 },
+                  { label: 'Kiểm tra tình trạng', step: 1 },
+                  { label: mode === 'handover' ? 'Thu tiền & giao' : 'Quyết toán', step: 2 },
+                ]
+            ).map(({ label, step: targetStep }) => (
+              <button
+                type="button"
+                key={targetStep}
+                className={displayedTaskStep === targetStep ? 'active' : ''}
+                aria-current={displayedTaskStep === targetStep ? 'step' : undefined}
+                disabled={targetStep > reachableTaskStep}
+                onClick={() => openTaskStep(targetStep)}
+              >
+                {!backendReturnReady && (
+                  <span className="task-step-number" aria-hidden="true">
+                    {targetStep < displayedTaskStep ? (
+                      <Icon name="check" size={14} />
+                    ) : (
+                      targetStep + 1
+                    )}
+                  </span>
+                )}
+                {label}
+              </button>
+            ))}
+          </nav>
         )}
-        <SelectField
-          label="Đơn đang xử lý"
-          value={order?.id ?? ''}
-          selectedText={order?.id}
-          disabled={loading || eligible.length === 0}
-          onChange={(event) => onOrderChange(event.target.value)}
-        >
-          <option value="">
-            {loading
-              ? 'Đang tải danh sách đơn…'
-              : eligible.length === 0
-                ? 'Chưa có đơn phù hợp'
-                : 'Chọn đơn'}
-          </option>
-          {eligible.map((entry) => (
-            <option key={entry.id} value={entry.id}>
-              {entry.id} · {entry.customer}
-            </option>
-          ))}
-        </SelectField>
       </div>
-      {order && (
-        <nav className="task-jump-nav" aria-label="Các bước xử lý đơn">
-          {(backendReturnReady
-            ? [{ label: 'Quyết toán', step: 2 }]
-            : [
-                { label: `Quét mã · ${matchedCodes.length}/${operationItems.length}`, step: 0 },
-                { label: 'Kiểm tra tình trạng', step: 1 },
-                { label: mode === 'handover' ? 'Thu tiền & giao' : 'Quyết toán', step: 2 },
-              ]
-          ).map(({ label, step: targetStep }) => (
-            <button
-              type="button"
-              key={targetStep}
-              className={displayedTaskStep === targetStep ? 'active' : ''}
-              aria-current={displayedTaskStep === targetStep ? 'step' : undefined}
-              disabled={targetStep > currentTaskStep}
-              onClick={() => setReviewStep(targetStep === currentTaskStep ? null : targetStep)}
-            >
-              {backendReturnReady ? label : `${targetStep + 1}. ${label}`}
-            </button>
-          ))}
-        </nav>
-      )}
       {scenario === 'permission' && (
         <Feedback tone="danger" title="Bạn không còn quyền xử lý đơn tại chi nhánh này">
           Không gửi thao tác cũ. Chuyển chi nhánh có quyền hoặc về tổng quan.
@@ -2453,6 +2467,12 @@ export function OrderDetailShell({
                     {returnableItems.length} bộ. Tiền cọc được quyết toán ở bước 3, sau khi kiểm đồ.
                   </p>
                 )}
+                <div className="task-step-actions">
+                  {!scannedEnough && <p className="field-hint">Đối chiếu đủ mã bộ để tiếp tục.</p>}
+                  <Button disabled={reachableTaskStep < 1} onClick={() => openTaskStep(1)}>
+                    Tiếp tục kiểm tra
+                  </Button>
+                </div>
               </section>
             )}
             {!backendReturnReady && (
@@ -2488,59 +2508,6 @@ export function OrderDetailShell({
                         <span>Đã kiểm tra tình trạng xuất của bộ</span>
                       </label>
                     )}
-                    <label className="check-row">
-                      <input
-                        type="checkbox"
-                        aria-label={`Đối chiếu phụ kiện ${item.unitCode ?? item.costume}`}
-                        checked={!!checks[`${item.id}-accessories`]}
-                        disabled={
-                          !matchedCodes.includes(item.unitCode ?? '') && !missingItems[item.id]
-                        }
-                        onChange={(event) =>
-                          setChecks((current) => ({
-                            ...current,
-                            [`${item.id}-accessories`]: event.target.checked,
-                          }))
-                        }
-                      />
-                      <span>
-                        {mode === 'handover'
-                          ? 'Đã kiểm đủ phụ kiện giao cho khách'
-                          : 'Đã kiểm phụ kiện trả về (ghi thiếu/hỏng bên dưới nếu có)'}
-                      </span>
-                    </label>
-                    {((mode === 'handover' && matchedCodes.includes(item.unitCode ?? '')) ||
-                      (mode === 'return' &&
-                        (matchedCodes.includes(item.unitCode ?? '') ||
-                          !!missingItems[item.id]))) && (
-                      <label className="field file-field">
-                        <span>
-                          Ảnh bằng chứng {realApiMode ? '(bắt buộc)' : '(tuỳ chọn)'}
-                          {mode === 'return' && missingItems[item.id]
-                            ? ' · liên quan đến thất lạc'
-                            : ''}
-                        </span>
-                        <input
-                          type="file"
-                          className="file-input--quiet"
-                          accept="image/jpeg,image/png,image/webp"
-                          multiple
-                          onChange={(event) =>
-                            setEvidenceFiles((current) => ({
-                              ...current,
-                              [item.id]: Array.from(event.target.files ?? []).slice(0, 10),
-                            }))
-                          }
-                        />
-                        <small>
-                          {(evidenceFiles[item.id]?.length ?? 0) > 0
-                            ? `Đã chọn ${evidenceFiles[item.id]?.length ?? 0} ảnh`
-                            : mode === 'return' && missingItems[item.id]
-                              ? 'Chọn ảnh/chứng từ liên quan đến việc xác minh thất lạc'
-                              : 'Chọn ảnh tình trạng thực tế của bộ'}
-                        </small>
-                      </label>
-                    )}
                     {mode === 'return' && realApiMode && (
                       <div className="return-missing-report">
                         <label className="check-row">
@@ -2558,7 +2525,12 @@ export function OrderDetailShell({
                               }
                             }}
                           />
-                          <span>Ghi nhận bộ này thất lạc, không có mặt để nhận trả</span>
+                          <span>
+                            Ghi nhận bộ này thất lạc, không có mặt để nhận trả
+                            {matchedCodes.includes(item.unitCode ?? '') && (
+                              <small>Đã quét nên không thể báo thất lạc.</small>
+                            )}
+                          </span>
                         </label>
                         {missingItems[item.id] && (
                           <>
@@ -2595,6 +2567,41 @@ export function OrderDetailShell({
                           </>
                         )}
                       </div>
+                    )}
+                    {((mode === 'handover' && matchedCodes.includes(item.unitCode ?? '')) ||
+                      (mode === 'return' &&
+                        (matchedCodes.includes(item.unitCode ?? '') ||
+                          !!missingItems[item.id]))) && (
+                      <label className="field file-field">
+                        <span className="file-field-label">
+                          Ảnh bằng chứng {realApiMode ? '(bắt buộc)' : '(tuỳ chọn)'}
+                          {mode === 'return' && missingItems[item.id]
+                            ? ' · liên quan đến thất lạc'
+                            : ''}
+                        </span>
+                        <span className="file-pick">
+                          <span className="button button-secondary">Chọn ảnh</span>
+                          <input
+                            type="file"
+                            className="sr-only"
+                            accept="image/jpeg,image/png,image/webp"
+                            multiple
+                            onChange={(event) =>
+                              setEvidenceFiles((current) => ({
+                                ...current,
+                                [item.id]: Array.from(event.target.files ?? []).slice(0, 10),
+                              }))
+                            }
+                          />
+                          <small>
+                            {(evidenceFiles[item.id]?.length ?? 0) > 0
+                              ? `Đã chọn ${evidenceFiles[item.id]?.length ?? 0} ảnh`
+                              : mode === 'return' && missingItems[item.id]
+                                ? 'Chọn ảnh/chứng từ liên quan đến việc xác minh thất lạc'
+                                : 'Ảnh tình trạng thực tế của bộ, lưu cùng đơn khi xác nhận'}
+                          </small>
+                        </span>
+                      </label>
                     )}
                     {mode === 'return' &&
                       (matchedCodes.includes(item.unitCode ?? '') || !!missingItems[item.id]) &&
@@ -2665,7 +2672,10 @@ export function OrderDetailShell({
                               />
                             )}
                           {realApiMode && (item.accessories ?? []).length > 0 && (
-                            <div className="stack-form" aria-label="Đối chiếu phụ kiện trả">
+                            <div
+                              className="stack-form return-accessories"
+                              aria-label="Đối chiếu phụ kiện trả"
+                            >
                               <strong>Đếm phụ kiện thực nhận</strong>
                               {(item.accessories ?? []).map((accessory, index) => {
                                 const key = `${item.id}:${accessory.id}`;
@@ -2676,7 +2686,7 @@ export function OrderDetailShell({
                                 return (
                                   <div className="two-fields" key={key || index}>
                                     <Field
-                                      label={`${accessory.name ?? `Phụ kiện ${index + 1}`} · trả ${accessory.quantityOut}`}
+                                      label={`${accessory.name ?? `Phụ kiện ${index + 1}`}: số nhận lại (đã giao ${accessory.quantityOut})`}
                                       type="number"
                                       min={0}
                                       max={accessory.quantityOut}
@@ -2725,6 +2735,27 @@ export function OrderDetailShell({
                           )}
                         </>
                       )}
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Đối chiếu phụ kiện ${item.unitCode ?? item.costume}`}
+                        checked={!!checks[`${item.id}-accessories`]}
+                        disabled={
+                          !matchedCodes.includes(item.unitCode ?? '') && !missingItems[item.id]
+                        }
+                        onChange={(event) =>
+                          setChecks((current) => ({
+                            ...current,
+                            [`${item.id}-accessories`]: event.target.checked,
+                          }))
+                        }
+                      />
+                      <span>
+                        {mode === 'handover'
+                          ? 'Đã kiểm đủ phụ kiện giao cho khách'
+                          : 'Đã kiểm phụ kiện trả về, đã ghi phần thiếu hoặc hỏng'}
+                      </span>
+                    </label>
                   </div>
                 ))}
                 <TextAreaField
@@ -2745,11 +2776,22 @@ export function OrderDetailShell({
                     sau khi nhận trả.
                   </Feedback>
                 )}
-                <p className="section-help">
-                  {realApiMode
-                    ? 'Ảnh sẽ được tải lên kho lưu trữ của hệ thống và gắn với từng bộ khi xác nhận thao tác.'
-                    : 'Ảnh bằng chứng chỉ là lựa chọn xem trước; khi có API, ảnh sẽ được gắn với từng bộ.'}
-                </p>
+                <div className="task-step-actions">
+                  {reachableTaskStep < 2 && (
+                    <p className="field-hint" role="status">
+                      {!allChecked
+                        ? 'Kiểm đủ các mục của từng bộ để tiếp tục.'
+                        : !allEvidenceSelected
+                          ? 'Chọn ít nhất một ảnh bằng chứng cho mỗi bộ.'
+                          : needsAssessmentNote
+                            ? 'Mô tả vấn đề cần đánh giá để tiếp tục.'
+                            : 'Nhập thời điểm dự kiến sửa xong để tiếp tục.'}
+                    </p>
+                  )}
+                  <Button disabled={reachableTaskStep < 2} onClick={() => openTaskStep(2)}>
+                    {mode === 'handover' ? 'Tiếp tục thu tiền' : 'Tiếp tục quyết toán'}
+                  </Button>
+                </div>
               </section>
             )}
             <section className="task-card" id="task-money" hidden={displayedTaskStep !== 2}>
@@ -2764,9 +2806,7 @@ export function OrderDetailShell({
               {mode === 'handover' ? (
                 <>
                   {realApiMode && settlementLoading && (
-                    <p className="field-hint" role="status">
-                      Đang tải số dư thanh toán…
-                    </p>
+                    <Skeleton label="Đang tải số dư thanh toán…" />
                   )}
                   {realApiMode && settlementError && (
                     <Feedback

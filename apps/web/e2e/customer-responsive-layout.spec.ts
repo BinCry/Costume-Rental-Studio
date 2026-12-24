@@ -48,6 +48,7 @@ test('customer pages do not clip content or overflow at common viewport widths',
         const clippedText = [...document.querySelectorAll<HTMLElement>('body *')]
           .filter((element) => {
             if (!element.textContent?.trim() || element.children.length > 0) return false;
+            if (element.classList.contains('sr-only')) return false;
             const style = getComputedStyle(element);
             if (style.display === 'none' || style.visibility === 'hidden') return false;
             if (style.textOverflow === 'ellipsis') return false;
@@ -100,9 +101,11 @@ test('customer navigation menu supports keyboard dismissal and closes on outside
   await expect(navigation).toBeHidden();
 });
 
-test('auth screens offer a home link on desktop and through the mobile menu', async ({ page }) => {
+test('auth screens go home through the logo and keep the mobile menu', async ({ page }) => {
   const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  const home = navigation.getByRole('link', { name: 'Trang chủ', exact: true });
+  const home = page
+    .getByRole('banner')
+    .getByRole('link', { name: 'Studio Trang Phục, về trang chủ' });
   const menu = page.locator('button.mobile-menu');
 
   for (const route of ['/dang-nhap', '/dang-ky', '/quen-mat-khau', '/dang-nhap?portal=STAFF']) {
@@ -112,7 +115,6 @@ test('auth screens offer a home link on desktop and through the mobile menu', as
     await expect(home).toHaveAttribute('href', '/');
     await home.click();
     await expect(page).toHaveURL((url) => url.pathname === '/');
-    await expect(home).toHaveAttribute('aria-current', 'page');
 
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(route);
@@ -124,13 +126,12 @@ test('auth screens offer a home link on desktop and through the mobile menu', as
     await expect(navigation).toBeHidden();
     await menu.press('Enter');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(home).toBeFocused();
+    await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeFocused();
     await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(navigation).toBeHidden();
     await expect(menu).toBeFocused();
 
-    await menu.click();
     await home.click();
     await expect(page).toHaveURL((url) => url.pathname === '/');
     await expect(navigation).toBeHidden();
@@ -147,7 +148,8 @@ test('guest navigation keeps private destinations out and shows one desktop auth
 
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đơn của tôi', exact: true })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);
@@ -197,20 +199,22 @@ test.describe('customer login navigation', () => {
     await page.goto('/dang-nhap');
     await submitPasswordLogin(page);
     await expect(page).toHaveURL('/');
-    await expect(page.getByRole('link', { name: 'Trang chủ', exact: true })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    await expect(page.getByRole('link', { name: 'Tài khoản', exact: true })).toBeVisible();
   });
 
   test('login from a costume detail page returns to the same detail', async ({ page }) => {
     const detailPath = '/trang-phuc/ao-dai-lina';
     await page.goto(detailPath);
     await page.getByRole('link', { name: 'Đăng nhập', exact: true }).click();
-    await expect(page).toHaveURL(`/dang-nhap?next=${encodeURIComponent(detailPath)}`);
+    // The page may already have added the default size and dates to its own address.
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === '/dang-nhap' &&
+        new URL(url.searchParams.get('next') ?? '', url).pathname === detailPath,
+    );
 
     await submitPasswordLogin(page);
-    await expect(page).toHaveURL(detailPath);
+    await expect(page).toHaveURL((url) => url.pathname === detailPath);
   });
 
   for (const { label, next } of [

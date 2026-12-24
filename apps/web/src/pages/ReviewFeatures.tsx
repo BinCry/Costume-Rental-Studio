@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Button, DetailDialog, EmptyState, Feedback, StatusLabel } from '../components/ui';
+import {
+  Button,
+  DetailDialog,
+  EmptyState,
+  Feedback,
+  StatusLabel,
+  Skeleton,
+} from '../components/ui';
 import { PageHeading } from '../components/studio';
 import { ImageWithFallback } from '../components/ImageWithFallback';
 import {
@@ -184,11 +191,7 @@ export function CustomerOrderReviews({
         </div>
         <p>Mỗi mẫu trong đơn có một đánh giá riêng.</p>
       </header>
-      {loading ? (
-        <p className="review-loading" role="status">
-          Đang tải trạng thái đánh giá…
-        </p>
-      ) : null}
+      {loading ? <Skeleton label="Đang tải trạng thái đánh giá…" /> : null}
       {loadError ? (
         <Feedback
           tone="danger"
@@ -416,81 +419,55 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
   if (!enabled) return null;
   return (
     <section className="product-reviews" aria-labelledby="product-reviews-title">
-      <header className="product-reviews-header">
-        <div className="product-reviews-heading">
-          <h2 id="product-reviews-title">Đánh giá từ khách thuê</h2>
-          {summary?.count ? (
-            <div className="review-summary">
-              <StarRow
-                value={Math.round(summary.average)}
-                label={`${summary.average.toFixed(1)} trên 5 sao`}
-              />
-              <strong>{summary.average.toFixed(1)}</strong>
-              <span>{summary.count} đánh giá</span>
-            </div>
-          ) : null}
-        </div>
-        {summary?.count ? (
-          <div className="review-filters" role="group" aria-label="Lọc đánh giá">
-            <select
-              aria-label="Số sao"
-              value={rating || ''}
+      <h2 id="product-reviews-title">Đánh giá từ khách thuê</h2>
+      {summary?.count ? (
+        <div className="review-overview">
+          <div className="review-summary">
+            <strong>{summary.average.toFixed(1)}</strong>
+            <StarRow
+              value={Math.round(summary.average)}
+              label={`${summary.average.toFixed(1)} trên 5 sao`}
+            />
+            <span>{summary.count} đánh giá</span>
+          </div>
+          <div className="review-distribution" role="group" aria-label="Lọc theo số sao">
+            {[5, 4, 3, 2, 1].map((stars) => {
+              const count = summary.distribution.find((entry) => entry.stars === stars)?.count ?? 0;
+              return (
+                <button
+                  type="button"
+                  key={stars}
+                  disabled={count === 0}
+                  onClick={() => {
+                    setRating(rating === stars ? 0 : stars);
+                    setPage(1);
+                  }}
+                  aria-label={`${stars} sao, ${count} đánh giá`}
+                  aria-pressed={rating === stars}
+                >
+                  <span>{stars} ★</span>
+                  <span className="review-meter">
+                    <i style={{ width: `${(count / summary.count) * 100}%` }} />
+                  </span>
+                  <small>{count}</small>
+                </button>
+              );
+            })}
+          </div>
+          <label className="review-photo-filter">
+            <input
+              type="checkbox"
+              checked={hasPhotos}
               onChange={(event) => {
-                setRating(Number(event.target.value));
+                setHasPhotos(event.target.checked);
                 setPage(1);
               }}
-            >
-              <option value="">Tất cả sao</option>
-              {[5, 4, 3, 2, 1].map((value) => (
-                <option key={value} value={value}>
-                  {value} sao
-                </option>
-              ))}
-            </select>
-            <label className="review-photo-filter">
-              <input
-                type="checkbox"
-                checked={hasPhotos}
-                onChange={(event) => {
-                  setHasPhotos(event.target.checked);
-                  setPage(1);
-                }}
-              />
-              Có ảnh
-            </label>
-          </div>
-        ) : null}
-      </header>
-      {summary?.count ? (
-        <div className="review-distribution" aria-label="Phân bố đánh giá">
-          {[5, 4, 3, 2, 1].map((stars) => {
-            const count = summary.distribution.find((entry) => entry.stars === stars)?.count ?? 0;
-            return (
-              <button
-                type="button"
-                key={stars}
-                onClick={() => {
-                  setRating(rating === stars ? 0 : stars);
-                  setPage(1);
-                }}
-                aria-label={`${stars} sao, ${count} đánh giá`}
-                aria-pressed={rating === stars}
-              >
-                <span>{stars} ★</span>
-                <span className="review-meter">
-                  <i style={{ width: `${(count / summary.count) * 100}%` }} />
-                </span>
-                <small>{count}</small>
-              </button>
-            );
-          })}
+            />
+            Có ảnh
+          </label>
         </div>
       ) : null}
-      {loading ? (
-        <p className="product-review-message" role="status">
-          Đang tải đánh giá…
-        </p>
-      ) : null}
+      {loading ? <Skeleton label="Đang tải đánh giá…" /> : null}
       {error ? (
         <Feedback
           tone="warning"
@@ -513,16 +490,16 @@ export function ProductReviews({ modelId, enabled }: { modelId: string; enabled:
                 <time dateTime={review.createdAt}>{formatVietnamDateTime(review.createdAt)}</time>
               </div>
               <p className="product-review-author">
-                {review.authorName} <span className="review-verified-badge">Đã thuê</span>
+                {review.authorName}
+                <span className="product-review-variant">
+                  {review.variant.sizeCode} / {colorLabel(review.variant.colorCode)}
+                </span>
               </p>
               {review.content ? (
                 <p className="product-review-content">{review.content}</p>
               ) : (
                 <p className="muted">Khách chỉ chấm sao, không để lại nội dung.</p>
               )}
-              <p className="product-review-variant">
-                Đã thuê {review.variant.sizeCode} / {colorLabel(review.variant.colorCode)}
-              </p>
               {review.media.length ? (
                 <div className="review-photo-grid">
                   {review.media.map((photo, index) => (
@@ -821,9 +798,7 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
           </Feedback>
         ) : null}
         {loading ? (
-          <p className="product-review-message" role="status">
-            Đang tải đánh giá…
-          </p>
+          <Skeleton label="Đang tải đánh giá…" />
         ) : data?.items.length ? (
           <>
             <div

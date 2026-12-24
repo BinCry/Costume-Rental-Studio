@@ -99,8 +99,6 @@ function HeroCarousel() {
   // Lặp ba bộ ảnh để lượt cuối trượt về bộ đầu mà không giật khung hình.
   const [position, setPosition] = useState(2);
   const [transitionEnabled, setTransitionEnabled] = useState(true);
-  const [paused, setPaused] = useState(false);
-  const [manuallyPlaying, setManuallyPlaying] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [compact, setCompact] = useState(
@@ -160,12 +158,12 @@ function HeroCarousel() {
   }, [resetLoop]);
 
   useEffect(() => {
-    if (paused || reducedMotion || ((hovered || focused) && !manuallyPlaying)) return;
+    if (reducedMotion || hovered || focused) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) setPosition((current) => current + 1);
     }, 4800);
     return () => window.clearInterval(timer);
-  }, [paused, hovered, focused, reducedMotion, manuallyPlaying]);
+  }, [hovered, focused, reducedMotion]);
 
   useEffect(() => {
     if (position !== 5) return;
@@ -197,16 +195,10 @@ function HeroCarousel() {
       aria-roledescription="carousel"
       aria-label={`Ba phong cách trang phục minh họa, nổi bật: ${activeLook.label}`}
       onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
-        if (!focused) setManuallyPlaying(false);
-      }}
+      onMouseLeave={() => setHovered(false)}
       onFocusCapture={() => setFocused(true)}
       onBlurCapture={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setFocused(false);
-          if (!hovered) setManuallyPlaying(false);
-        }
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
       <div
@@ -254,23 +246,6 @@ function HeroCarousel() {
             </button>
           ))}
         </div>
-        {!reducedMotion && (
-          <button
-            className="hero-carousel-pause"
-            type="button"
-            onClick={() => {
-              setManuallyPlaying(paused);
-              setPaused(!paused);
-            }}
-            aria-label={
-              paused ? 'Tiếp tục trình chiếu trang phục' : 'Tạm dừng trình chiếu trang phục'
-            }
-            aria-pressed={paused}
-            title={paused ? 'Tiếp tục' : 'Tạm dừng'}
-          >
-            {paused ? '▶' : 'Ⅱ'}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -285,7 +260,6 @@ function CostumeCard({
   availabilityState,
   availableVariants,
   onRetry,
-  onView,
   detailHref,
   onOpenDetail,
 }: {
@@ -297,7 +271,6 @@ function CostumeCard({
   availabilityState?: CatalogAvailability;
   availableVariants?: string[];
   onRetry?: () => void;
-  onView: (trigger: HTMLButtonElement) => void;
   detailHref: string;
   onOpenDetail: () => void;
 }) {
@@ -341,35 +314,34 @@ function CostumeCard({
           </span>
         ) : null}
       </a>
+      <span className="costume-category">{item.category}</span>
       <div className="costume-body">
         <div className="costume-top">
-          <div>
-            <p className="eyebrow">{item.category}</p>
-            <h3>
-              <a className="costume-title-link" href={detailHref} onClick={openDetail}>
-                {item.name}
-              </a>
-            </h3>
-          </div>
+          <h3>
+            <a className="costume-title-link" href={detailHref} onClick={openDetail}>
+              {item.name}
+            </a>
+          </h3>
         </div>
-        {review?.count || rentalCount ? (
-          <div className="catalog-metrics">
-            {review && review.count > 0 && (
-              <p
-                className="catalog-rating"
-                aria-label={`${review.average.toFixed(1)} trên 5 sao, ${review.count} đánh giá`}
-              >
-                <span aria-hidden="true">★</span> <strong>{review.average.toFixed(1)}</strong>
-                <span>({review.count} đánh giá)</span>
-              </p>
-            )}
-            {rentalCount > 0 && (
-              <span className="catalog-rental-count">
-                {rentalCount.toLocaleString('vi-VN')} lượt thuê
-              </span>
-            )}
-          </div>
-        ) : null}
+        {/* Always present, so cards with and without reviews keep the same rows. */}
+        <div className="catalog-metrics">
+          {review && review.count > 0 ? (
+            <p
+              className="catalog-rating"
+              aria-label={`${review.average.toFixed(1)} trên 5 sao, ${review.count} đánh giá`}
+            >
+              <span aria-hidden="true">★</span> <strong>{review.average.toFixed(1)}</strong>
+              <span>({review.count} đánh giá)</span>
+            </p>
+          ) : (
+            <span>Chưa có đánh giá</span>
+          )}
+          {rentalCount > 0 && (
+            <span className="catalog-rental-count">
+              {rentalCount.toLocaleString('vi-VN')} lượt thuê
+            </span>
+          )}
+        </div>
         <p className="costume-variant">
           {item.sizes.join(', ')} <span>·</span> {item.colors.map(colorLabel).join(', ')}
         </p>
@@ -408,13 +380,9 @@ function CostumeCard({
         {periodSelected && !availability && !fixtureAvailabilityKnown && (
           <StatusLabel text="Chưa có dữ liệu khả dụng cho kỳ này" tone="neutral" />
         )}
-        <Button
-          variant="secondary"
-          className="card-button"
-          onClick={(event) => onView(event.currentTarget)}
-        >
-          Xem nhanh <Icon name="arrow" size={17} />
-        </Button>
+        <a className="button button-secondary card-button" href={detailHref} onClick={openDetail}>
+          Xem chi tiết
+        </a>
       </div>
     </article>
   );
@@ -464,12 +432,9 @@ export function CatalogPage({
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const normalizedSearch = search.trim().toLocaleLowerCase('vi');
   const [filterOpen, setFilterOpen] = useState(false);
-  const [selectedItem, setSelectedItem] = useState<CatalogItem | null>(null);
   const [apiAvailability, setApiAvailability] = useState<AvailabilitySnapshot>();
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const catalogHeadingRef = useRef<HTMLHeadingElement>(null);
-  const previewRef = useRef<HTMLElement>(null);
-  const previewTriggerRef = useRef<HTMLButtonElement>(null);
   const { loading, data, error, retry } = useFixtureResource(scenario, loadCatalog);
   useEffect(() => {
     const updateTime = () => setCurrentTime(Date.now());
@@ -651,7 +616,6 @@ export function CatalogPage({
     category !== 'Tất cả' || size !== 'Tất cả' || color !== 'Tất cả' || Boolean(search.trim());
   const changeOptions = (changes: Partial<Omit<CatalogOptions, 'page'>>) => {
     setEditedOptions({ context: initialContext, values: { ...options, ...changes, page: 1 } });
-    setSelectedItem(null);
   };
   const reset = () =>
     changeOptions({ category: 'Tất cả', size: 'Tất cả', color: 'Tất cả', search: '' });
@@ -661,7 +625,6 @@ export function CatalogPage({
     event.preventDefault();
     window.history.pushState(null, '', event.currentTarget.href);
     setEditedOptions({ context: initialContext, values: { ...options, page } });
-    setSelectedItem(null);
     catalogHeadingRef.current?.focus({ preventScroll: true });
     catalogHeadingRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   };
@@ -686,21 +649,6 @@ export function CatalogPage({
         {label}
       </a>
     );
-  };
-  const openPreview = (item: CatalogItem, trigger: HTMLButtonElement) => {
-    previewTriggerRef.current = trigger;
-    setSelectedItem(item);
-    window.requestAnimationFrame(() => {
-      previewRef.current?.focus({ preventScroll: true });
-      previewRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
-    });
-  };
-  const closePreview = () => {
-    setSelectedItem(null);
-    window.requestAnimationFrame(() => {
-      previewTriggerRef.current?.focus({ preventScroll: true });
-      previewTriggerRef.current?.scrollIntoView({ block: 'center', behavior: 'instant' });
-    });
   };
   const beginAvailabilitySearch = () => {
     changeOptions({ availabilityOnly: true });
@@ -801,6 +749,9 @@ export function CatalogPage({
           <div>
             <h2 id="catalog-heading" ref={catalogHeadingRef} tabIndex={-1}>
               Bộ sưu tập trang phục
+              {resultsReady && (!availabilityOnly || availabilitySearchReady) && (
+                <span className="catalog-heading-count"> ({filtered.length})</span>
+              )}
             </h2>
           </div>
           <div className="catalog-heading-actions">
@@ -812,7 +763,7 @@ export function CatalogPage({
             >
               {availabilityOnly ? 'Xem tất cả mẫu' : 'Chỉ mẫu còn hàng'}
             </Button>
-            <div className="catalog-count" role="status" aria-live="polite">
+            <div className="sr-only" role="status" aria-live="polite">
               {catalogCountLabel}
             </div>
           </div>
@@ -858,7 +809,7 @@ export function CatalogPage({
             </Button>
             <div
               id="catalog-filters"
-              className={`catalog-filters${filterOpen ? 'open' : ''}`}
+              className={filterOpen ? 'catalog-filters open' : 'catalog-filters'}
               role="group"
               aria-label="Bộ lọc trang phục"
             >
@@ -909,15 +860,8 @@ export function CatalogPage({
             </SelectField>
           </div>
           <div className="catalog-results">
-            <div className="result-toolbar">
-              <span className="catalog-mobile-count" role="status" aria-live="polite">
-                {catalogCountLabel}
-              </span>
+            {(periodSelected || availabilityOnly || hasActiveFilters) && (
               <div className="active-chips">
-                <span className="chip">
-                  <Icon name="pin" size={15} />
-                  {branch}
-                </span>
                 {periodSelected && (
                   <button
                     type="button"
@@ -983,66 +927,7 @@ export function CatalogPage({
                   </button>
                 )}
               </div>
-            </div>
-            {selectedItem &&
-              !loading &&
-              !error &&
-              pageItems.some((entry) => entry.id === selectedItem.id) && (
-                <section
-                  ref={previewRef}
-                  className="catalog-preview"
-                  aria-label={`Chi tiết ${selectedItem.name}`}
-                  tabIndex={-1}
-                >
-                  <div className={`catalog-preview-image costume-${selectedItem.imagePosition}`}>
-                    {selectedItem.imageUrl ? (
-                      <ImageWithFallback
-                        src={selectedItem.imageUrl}
-                        alt={selectedItem.imageAlt ?? selectedItem.name}
-                      />
-                    ) : (
-                      <ImageWithFallback alt={selectedItem.imageAlt ?? selectedItem.name} />
-                    )}
-                  </div>
-                  <div className="catalog-preview-copy">
-                    <div className="preview-top">
-                      <p className="eyebrow">XEM NHANH TRANG PHỤC</p>
-                      <button
-                        className="icon-button"
-                        aria-label="Đóng chi tiết trang phục"
-                        onClick={closePreview}
-                      >
-                        <Icon name="close" />
-                      </button>
-                    </div>
-                    <h3>{selectedItem.name}</h3>
-                    {selectedItem.description.trim() && (
-                      <p className="preview-description">{selectedItem.description}</p>
-                    )}
-                    <p>
-                      <strong>Size:</strong> {selectedItem.sizes.join(', ')} · <strong>Màu:</strong>{' '}
-                      {selectedItem.colors.map(colorLabel).join(', ')}
-                    </p>
-                    <p>
-                      <strong>Giá tham khảo:</strong> từ {money(selectedItem.priceFrom)}/ngày ·{' '}
-                      <strong>Cọc:</strong> từ {money(selectedItem.depositFrom)}
-                    </p>
-                    <div className="feature-actions">
-                      <Button
-                        variant="secondary"
-                        onClick={() => go('detail', { id: selectedItem.id, ...context })}
-                      >
-                        Xem đầy đủ
-                      </Button>
-                      <Button
-                        onClick={() => go('booking', { costume: selectedItem.id, ...context })}
-                      >
-                        Bắt đầu yêu cầu thuê <Icon name="arrow" size={17} />
-                      </Button>
-                    </div>
-                  </div>
-                </section>
-              )}
+            )}
             {scenario === 'conflict' && periodSelected && (
               <Feedback
                 tone="warning"
@@ -1160,7 +1045,6 @@ export function CatalogPage({
                         }
                         availableVariants={currentAvailableVariants[item.id]}
                         onRetry={() => setAvailabilityRetry((value) => value + 1)}
-                        onView={(trigger) => openPreview(item, trigger)}
                         detailHref={pathFor('detail', { id: item.id, ...context })}
                         onOpenDetail={() => go('detail', { id: item.id, ...context })}
                       />

@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   getChatContext,
@@ -18,7 +10,7 @@ import {
 import { pathFor, type Navigate } from '../app/routes';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { BranchDirectoryContext } from '../components/useBranchOptions';
-import { Button, Icon } from '../components/ui';
+import { Button, Icon, Skeleton } from '../components/ui';
 import {
   chatDraftKey,
   chatLoginKey,
@@ -202,48 +194,6 @@ export function CustomerChat({
     };
   }, [open]);
 
-  useLayoutEffect(() => {
-    if (!bookingPage || open) return;
-    const button = launcherRef.current;
-    const actions = document.querySelector<HTMLElement>('[data-chat-clearance]');
-    if (!button || !actions) return;
-
-    let lift = 0;
-    let frame = 0;
-    const position = () => {
-      frame = 0;
-      const bubble = button.getBoundingClientRect();
-      const row = actions.getBoundingClientRect();
-      const gap = 8;
-      const overlaps =
-        row.right > bubble.left &&
-        row.left < bubble.right &&
-        row.bottom > bubble.top + lift - gap &&
-        row.top < bubble.bottom + lift + gap;
-      const nextLift = overlaps ? Math.max(0, Math.ceil(bubble.bottom + lift - row.top + gap)) : 0;
-      if (nextLift !== lift) {
-        lift = nextLift;
-        button.style.setProperty('--chat-lift', `${lift}px`);
-      }
-    };
-    const schedule = () => {
-      if (!frame) frame = window.requestAnimationFrame(position);
-    };
-    const observer = new ResizeObserver(schedule);
-    observer.observe(actions.parentElement ?? actions);
-    observer.observe(actions);
-    window.addEventListener('scroll', schedule, { capture: true, passive: true });
-    window.addEventListener('resize', schedule);
-    position();
-    return () => {
-      window.removeEventListener('scroll', schedule, true);
-      window.removeEventListener('resize', schedule);
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-      button.style.removeProperty('--chat-lift');
-    };
-  }, [bookingPage, open]);
-
   function close() {
     setOpen(false);
     setContext(undefined);
@@ -363,7 +313,7 @@ export function CustomerChat({
           role="dialog"
           aria-labelledby={headingId}
           onKeyDown={(event) => {
-            if (event.key === 'Escape') {
+            if (event.key === 'Escape' && !(event.target instanceof HTMLOptionElement)) {
               event.stopPropagation();
               close();
             }
@@ -507,11 +457,13 @@ export function CustomerChat({
                   }}
                 />
               ) : (
-                <p className="chat-empty">
-                  {target || !directory?.ready
-                    ? 'Đang tải cuộc trò chuyện…'
-                    : 'Chọn chi nhánh để bắt đầu.'}
-                </p>
+                <div className="chat-empty">
+                  {target || !directory?.ready ? (
+                    <Skeleton label="Đang tải cuộc trò chuyện" />
+                  ) : (
+                    'Chọn chi nhánh để bắt đầu.'
+                  )}
+                </div>
               )}
             </>
           )}

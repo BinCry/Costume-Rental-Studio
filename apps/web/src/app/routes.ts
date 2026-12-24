@@ -36,6 +36,7 @@ export type Screen =
   | 'adminChatInbox'
   | 'adminReviews'
   | 'staffReports'
+  | 'staffAccount'
   | 'notFound';
 export type ActorGroup = 'ADMIN' | 'STAFF' | 'CUSTOMER' | 'UNASSIGNED';
 export type PortalArea = 'ADMIN' | 'STAFF' | 'CUSTOMER' | 'AUTH' | 'PUBLIC';
@@ -82,6 +83,7 @@ export const paths: Record<Screen, string> = {
   adminChatInbox: '/quan-tri/tin-nhan',
   adminReviews: '/quan-tri/danh-gia',
   staffReports: '/van-hanh/bao-cao',
+  staffAccount: '/van-hanh/tai-khoan',
   notFound: '/khong-tim-thay-trang',
 };
 

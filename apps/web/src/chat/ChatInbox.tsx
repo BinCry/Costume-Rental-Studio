@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { listChatConversations, type ChatConversation } from '../api/client';
 import { pathFor, type Navigate } from '../app/routes';
 import { PageHeading, Panel } from '../components/studio';
-import { Button, DetailDialog } from '../components/ui';
+import { Button, DetailDialog, Skeleton } from '../components/ui';
 import { formatVietnamDateTime } from '../utils/date-format';
 import { chatDraftKey } from './chatDraft';
 import { ChatThread } from './ChatThread';
@@ -88,13 +88,15 @@ export function ChatInbox({
             {issue}
           </p>
         ) : !result?.items.length ? (
-          <p className="chat-empty">
-            {!result
-              ? 'Đang tải tin nhắn…'
-              : waiting
-                ? 'Không có tin nhắn chờ trả lời.'
-                : 'Chưa có cuộc trò chuyện.'}
-          </p>
+          <div className="chat-empty">
+            {!result ? (
+              <Skeleton label="Đang tải tin nhắn" size="row" />
+            ) : waiting ? (
+              'Không có tin nhắn chờ trả lời.'
+            ) : (
+              'Chưa có cuộc trò chuyện.'
+            )}
+          </div>
         ) : (
           <div className="chat-table-scroll" tabIndex={0} aria-label="Danh sách cuộc trò chuyện">
             <table className="chat-inbox-table">

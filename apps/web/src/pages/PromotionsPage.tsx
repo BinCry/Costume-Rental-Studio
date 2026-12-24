@@ -19,6 +19,7 @@ import {
   Field,
   SelectField,
   StatusLabel,
+  Skeleton,
 } from '../components/ui';
 import { money } from '../components/support';
 import { PageHeading, Panel } from '../components/studio';
@@ -538,9 +539,7 @@ export function PromotionsPage({ canManage = true }: { canManage?: boolean }) {
               Danh sách thật chỉ tải từ API có xác thực.
             </EmptyState>
           ) : loading ? (
-            <div className="feature-skeleton shimmer" role="status">
-              Đang tải mã ưu đãi…
-            </div>
+            <Skeleton label="Đang tải mã ưu đãi…" size="row" />
           ) : visibleItems.length === 0 ? (
             <EmptyState title={search ? 'Không tìm thấy mã phù hợp' : 'Chưa tạo mã ưu đãi'}>
               {search

@@ -8,6 +8,9 @@ import {
   Field,
   SelectField,
   TextAreaField,
+  Skeleton,
+  Pagination,
+  tablePageSize,
 } from '../components/ui';
 import {
   InlineIssue,
@@ -50,6 +53,7 @@ export function CrmPage({
   );
   const { loading, error, data, retry } = useFixtureResource(scenario, loadCustomers, branch);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState('KH-004');
   const [customerDetailOpen, setCustomerDetailOpen] = useState(false);
   const [interactionOpen, setInteractionOpen] = useState(false);
@@ -175,6 +179,11 @@ export function CrmPage({
     >
       {(customers) => {
         const visible = visibleBranchCustomers(customers, branch, search, realApiMode);
+        const currentPage = Math.min(page, Math.max(1, Math.ceil(visible.length / tablePageSize)));
+        const pageCustomers = visible.slice(
+          (currentPage - 1) * tablePageSize,
+          currentPage * tablePageSize,
+        );
         const person = visible.find((c) => c.code === activeCustomerCode) ?? visible[0];
         const personInteractions = person
           ? (apiInteractions[JSON.stringify([person.code, branch])] ??
@@ -216,7 +225,10 @@ export function CrmPage({
                   label="Tìm tên, mã, số điện thoại"
                   hideLabel
                   value={search}
-                  onChange={setSearch}
+                  onChange={(value) => {
+                    setSearch(value);
+                    setPage(1);
+                  }}
                 />
                 {visible.length > 0 && (
                   <div
@@ -232,21 +244,27 @@ export function CrmPage({
                           <th scope="col">Điện thoại</th>
                           <th scope="col">Email</th>
                           <th scope="col">Chi nhánh ưu tiên</th>
-                          <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {visible.map((customer) => {
+                        {pageCustomers.map((customer) => {
                           return (
                             <tr
                               key={customer.code}
-                              className={
+                              className={`row-clickable ${
                                 customerDetailOpen && selected === customer.code ? 'selected' : ''
-                              }
+                              }`}
+                              onClick={() => openCustomer(customer.code)}
                             >
                               <td data-label="Khách hàng">
                                 <span className="crm-customer-identity">
-                                  <strong>{customer.name}</strong>
+                                  <button
+                                    type="button"
+                                    className="row-open"
+                                    aria-label={`Xem hồ sơ ${customer.name}`}
+                                  >
+                                    {customer.name}
+                                  </button>
                                   <small title={customer.code}>
                                     {displayCustomerCode(customer.code)}
                                   </small>
@@ -257,16 +275,6 @@ export function CrmPage({
                               <td data-label="Chi nhánh ưu tiên">
                                 {customer.preferredBranch || '—'}
                               </td>
-                              <td data-label="Chi tiết">
-                                <Button
-                                  type="button"
-                                  variant="quiet"
-                                  aria-label={`Xem hồ sơ ${customer.name}`}
-                                  onClick={() => openCustomer(customer.code)}
-                                >
-                                  Chi tiết
-                                </Button>
-                              </td>
                             </tr>
                           );
                         })}
@@ -274,6 +282,12 @@ export function CrmPage({
                     </table>
                   </div>
                 )}
+                <Pagination
+                  label="Trang danh sách khách"
+                  page={currentPage}
+                  total={visible.length}
+                  onChange={setPage}
+                />
                 {!visible.length && (
                   <p className="muted crm-customer-empty" role="status">
                     {search
@@ -327,9 +341,7 @@ export function CrmPage({
                         {realApiMode &&
                         apiRentalHistory[person.code] === undefined &&
                         !apiRentalHistoryErrors[person.code] ? (
-                          <p className="muted" role="status">
-                            Đang tải lịch sử thuê…
-                          </p>
+                          <Skeleton label="Đang tải lịch sử thuê…" />
                         ) : realApiMode && apiRentalHistoryErrors[person.code] ? (
                           <Feedback
                             tone="danger"
@@ -368,9 +380,7 @@ export function CrmPage({
                         {realApiMode &&
                         apiInteractions[JSON.stringify([person.code, branch])] === undefined &&
                         !apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
-                          <p className="muted" role="status">
-                            Đang tải lịch sử liên hệ…
-                          </p>
+                          <Skeleton label="Đang tải lịch sử liên hệ…" />
                         ) : realApiMode &&
                           apiInteractionErrors[JSON.stringify([person.code, branch])] ? (
                           <Feedback
@@ -408,6 +418,7 @@ export function CrmPage({
               <DetailDialog
                 title={`Ghi chú liên hệ · ${person.name}`}
                 closeLabel="Đóng ghi chú liên hệ"
+                className="crm-interaction-detail"
                 onClose={closeInteraction}
               >
                 <div className="crm-interaction-dialog">

@@ -210,11 +210,11 @@ for (const advance of [false, true]) {
       await expect(secondSize.locator(`option[value="${variant.variantCode}"]`)).toHaveCount(0);
       await secondSize.selectOption(largeVariant.variantCode);
       await costume.getByLabel('Số bộ', { exact: true }).first().fill('2');
-      await expect(page.getByRole('heading', { name: 'Bộ đã chọn · 3' })).toBeVisible();
+      await expect(page.locator('.booking-mobile-summary > summary')).toContainText('3 bộ đã chọn');
       await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toBeFocused();
-      await expect(page.getByText('Áo dài mẫu · M / RED · 2 bộ', { exact: true })).toBeVisible();
-      await expect(page.getByText('Áo dài mẫu · L / RED · 1 bộ', { exact: true })).toBeVisible();
+      await expect(page.getByText('Áo dài mẫu · M / Đỏ · 2 bộ', { exact: true })).toBeVisible();
+      await expect(page.getByText('Áo dài mẫu · L / Đỏ · 1 bộ', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Liên hệ & gửi', exact: true }).click();
       const estimate = page.locator('.confirm-summary');
       await expect(estimate.getByText('Tiền thuê', { exact: true })).toBeVisible();

@@ -19,6 +19,7 @@ import {
   Icon,
   StatusLabel,
   TextAreaField,
+  Skeleton,
 } from '../components/ui';
 import { AssistantMarkdown } from '../components/AssistantMarkdown';
 import { useFixtureResource } from '../components/useFixtureResource';
@@ -1395,13 +1396,7 @@ export function OpsAgentPage({
         tabsToRender={availableTabs}
       >
         {useAgentApi && visibleTab === 'cases' && (
-          <Suspense
-            fallback={
-              <div className="ops-alert-loading" role="status">
-                Đang tải màn cảnh báo…
-              </div>
-            }
-          >
+          <Suspense fallback={<Skeleton label="Đang tải màn cảnh báo…" size="row" />}>
             <OpsAgentCasesPanel branchId={branchId} />
           </Suspense>
         )}
