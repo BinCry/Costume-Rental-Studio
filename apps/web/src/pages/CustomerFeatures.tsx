@@ -14,7 +14,13 @@ import {
   StatusLabel,
   Skeleton,
 } from '../components/ui';
-import { defaultRentalDate, groupCostumeNames, money, orderStatus } from '../components/support';
+import {
+  compareSizes,
+  defaultRentalDate,
+  groupCostumeNames,
+  money,
+  orderStatus,
+} from '../components/support';
 import {
   BranchSelector,
   DateTimeField,
@@ -93,20 +99,22 @@ const loadCostumeDetails =
         imageUrl: modelImages[0]?.url,
         imageAlt: modelImages[0]?.alt,
         images: modelImages,
-        variants: variants.map((variant) => ({
-          apiId: variant.id,
-          code: variant.variantCode,
-          modelId: variant.modelId,
-          size: variant.sizeCode,
-          color: variant.colorCode,
-          edition: variant.editionLabel ?? undefined,
-          fit: variant.fitNotes ?? '',
-          images: (variant.media ?? []).flatMap((media) =>
-            media.mediaUrl ? [{ url: media.mediaUrl, alt: media.altText ?? undefined }] : [],
-          ),
-          price: Number(variant.dailyRentalPriceVnd),
-          deposit: Number(variant.depositAmountVnd),
-        })),
+        variants: [...variants]
+          .sort((left, right) => compareSizes(left.sizeCode, right.sizeCode))
+          .map((variant) => ({
+            apiId: variant.id,
+            code: variant.variantCode,
+            modelId: variant.modelId,
+            size: variant.sizeCode,
+            color: variant.colorCode,
+            edition: variant.editionLabel ?? undefined,
+            fit: variant.fitNotes ?? '',
+            images: (variant.media ?? []).flatMap((media) =>
+              media.mediaUrl ? [{ url: media.mediaUrl, alt: media.altText ?? undefined }] : [],
+            ),
+            price: Number(variant.dailyRentalPriceVnd),
+            deposit: Number(variant.depositAmountVnd),
+          })),
       },
     ];
   };

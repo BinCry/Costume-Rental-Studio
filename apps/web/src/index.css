@@ -405,7 +405,11 @@ small {
   gap: clamp(20px, 4vw, 56px);
 }
 .site-footer-main--no-social {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+}
+.site-footer-main--no-social .site-footer-contact ul {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px clamp(20px, 4vw, 56px);
 }
 .site-footer-brand,
 .site-footer-contact,
@@ -545,8 +549,10 @@ small {
   width: 100%;
   min-width: 0;
   display: flex;
-  justify-content: space-between;
-  gap: 12px 24px;
+  /* The right corner belongs to the floating chat button. */
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 24px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
   font-size: 12px;
@@ -5816,6 +5822,13 @@ small {
     max-width: 420px;
     font-size: 27px;
   }
+  /* The page header right above already shows the studio name. */
+  .auth-kicker {
+    display: none;
+  }
+  .auth-visual-shade {
+    background: linear-gradient(180deg, rgb(22 13 18 / 0%) 25%, rgb(22 13 18 / 82%) 100%);
+  }
   .auth-visual-copy p {
     margin-bottom: 0;
   }
@@ -10813,12 +10826,18 @@ small {
   padding-bottom: 24px;
 }
 
+@media (min-width: 761px) and (hover: hover) {
+  .site-footer-contact a {
+    min-height: 28px;
+  }
+}
 @media (max-width: 760px) {
   .site-footer-public {
     padding: 28px 16px 18px;
   }
 
-  .site-footer-main {
+  .site-footer-main,
+  .site-footer-main--no-social {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
@@ -11439,6 +11458,17 @@ small {
 .status {
   white-space: nowrap;
   flex: 0 0 auto;
+}
+/* Costume cards are narrow, so long availability notes wrap instead of being cut off. */
+.costume-body .status {
+  flex-shrink: 1;
+  white-space: normal;
+}
+.costume-body .inline-status {
+  margin-top: 12px;
+}
+.costume-body .status-warning {
+  border-radius: var(--radius-md);
 }
 .orders-page .order-table th:last-child,
 .orders-page .order-table td:last-child {
