@@ -102,7 +102,19 @@ test('hands over a rental only after the single remaining-balance QR is confirme
     }
     if (pathname === '/api/v1/branches' || pathname === '/api/v1/public/branches')
       return fulfill({ items: [branch] });
-    if (pathname === '/api/v1/rentals/orders') return fulfill({ items: [order()] });
+    // Cùng một bộ còn được đặt cho đơn khác; đơn đó đứng trước trong danh sách.
+    if (pathname === '/api/v1/rentals/orders')
+      return fulfill({
+        items: [
+          {
+            ...order(),
+            id: '00000000-0000-4000-8000-000000000043',
+            orderCode: 'ORD-QR-OTHER',
+            status: 'CONFIRMED',
+          },
+          order(),
+        ],
+      });
     if (pathname === orderPath) return fulfill(order());
     if (pathname === `${paymentPath}/summary`) return fulfill(summary());
     if (pathname === `${paymentPath}/pickup-checkout`) {

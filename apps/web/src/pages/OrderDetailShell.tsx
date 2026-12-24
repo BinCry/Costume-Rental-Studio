@@ -1690,7 +1690,8 @@ export function OrderDetailShell({
       const normalizedBarcode = barcode.trim().toUpperCase();
       const hit = realApiMode
         ? (() => {
-            const hitOrder = (data ?? []).find((entry) =>
+            // Một bộ có thể đã được đặt cho nhiều đơn nối tiếp nhau, nên xét đơn đang mở trước.
+            const hitOrder = [...(order ? [order] : []), ...(data ?? [])].find((entry) =>
               entry.items.some((item) => item.unitCode === normalizedBarcode),
             );
             if (!hitOrder)
