@@ -13,21 +13,25 @@ interface SiteFooterProps {
 
 type SocialNetwork = 'Facebook' | 'Instagram' | 'TikTok' | 'Zalo';
 
-const socialNetworks: { name: SocialNetwork; configuredUrl?: string }[] = [
+const socialNetworks: { name: SocialNetwork; defaultUrl: string; configuredUrl?: string }[] = [
   {
     name: 'Facebook',
+    defaultUrl: 'https://www.facebook.com/yody.vn',
     configuredUrl: import.meta.env.VITE_SOCIAL_FACEBOOK_URL as string | undefined,
   },
   {
     name: 'Instagram',
+    defaultUrl: 'https://www.instagram.com/yody.official/',
     configuredUrl: import.meta.env.VITE_SOCIAL_INSTAGRAM_URL as string | undefined,
   },
   {
     name: 'TikTok',
+    defaultUrl: 'https://www.tiktok.com/@yodyofficial.studio',
     configuredUrl: import.meta.env.VITE_SOCIAL_TIKTOK_URL as string | undefined,
   },
   {
     name: 'Zalo',
+    defaultUrl: 'https://zalo.me/330373955557900892',
     configuredUrl: import.meta.env.VITE_SOCIAL_ZALO_URL as string | undefined,
   },
 ];
@@ -98,10 +102,10 @@ function SocialIcon({ network }: { network: SocialNetwork }) {
 }
 
 export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps) {
-  const socialLinks = socialNetworks.flatMap(({ name, configuredUrl }) => {
-    const url = safeSocialUrl(name, configuredUrl);
-    return url ? [{ name, url }] : [];
-  });
+  const socialLinks = socialNetworks.map(({ name, defaultUrl, configuredUrl }) => ({
+    name,
+    url: safeSocialUrl(name, configuredUrl) ?? defaultUrl,
+  }));
   if (compact) {
     return (
       <footer className="site-footer site-footer-compact">
