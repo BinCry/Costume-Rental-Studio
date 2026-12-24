@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Icon, Skeleton } from '../components/ui';
+import { Button, Feedback, Icon, Skeleton } from '../components/ui';
+import { cartUnits } from '../cart/cartModel';
+import { cartStore, useCart } from '../cart/useCart';
 import { BrandLogoMark } from '../components/BrandLogoMark';
 import { SiteFooter } from '../components/SiteFooter';
 import { BranchDirectoryContext, useBranchDirectory } from '../components/useBranchOptions';
@@ -815,6 +817,17 @@ function StudioAppContent({
     );
   };
   const authScreen = ['login', 'register', 'forgotPassword'].includes(route.screen);
+  const cart = useCart(
+    apiIdentity
+      ? actorGroup === 'CUSTOMER'
+        ? `customer:${apiIdentity.id}`
+        : 'staff'
+      : apiSessionReady
+        ? 'guest'
+        : 'pending',
+  );
+  const showCart = !staff && !authScreen && cart.owner !== 'staff';
+  const cartUnitCount = cartUnits(cart.state.lines);
   const nav =
     staffSessionUnverified || (apiIdentity && !canActorAccessScreen(actorGroup, route.screen))
       ? []
@@ -1091,6 +1104,25 @@ function StudioAppContent({
                   Tạo tài khoản
                 </a>
               </div>
+            )}
+            {showCart && (
+              <a
+                className="icon-button header-cart"
+                href={pathFor('booking')}
+                aria-label={`Giỏ thuê, ${cartUnitCount} bộ`}
+                title="Giỏ thuê"
+                onClick={(event) => {
+                  event.preventDefault();
+                  go('booking');
+                }}
+              >
+                <Icon name="bag" />
+                {cartUnitCount > 0 && (
+                  <span className="header-cart-count" aria-hidden="true">
+                    {cartUnitCount}
+                  </span>
+                )}
+              </a>
             )}
             {!staff && (
               <button
@@ -1422,6 +1454,26 @@ function StudioAppContent({
           </div>
         )}
 
+        {showCart && cart.notice && (
+          <Feedback
+            className="cart-notice"
+            tone="warning"
+            title="Giỏ thuê"
+            action={
+              cart.unmerged ? (
+                <Button variant="secondary" onClick={() => void cartStore.retry()}>
+                  Thử lại
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={cartStore.dismissNotice}>
+                  Đã hiểu
+                </Button>
+              )
+            }
+          >
+            {cart.notice}
+          </Feedback>
+        )}
         {productionConfigurationMissing ? (
           <div className="page">
             <div className="feedback feedback-danger" role="alert">
@@ -1578,14 +1630,22 @@ function StudioAppContent({
             {route.screen === 'detail' && (
               <CostumeDetailPage
                 key={p.get('id')}
+                cart={cart}
                 id={p.get('id') ?? ''}
                 scenario={scenario}
                 go={go}
                 initialContext={p}
               />
             )}
-            {route.screen === 'booking' && (
+            {route.screen === 'booking' && cart.status === 'loading' && (
+              <div className="page booking-page">
+                <Skeleton label="Đang tải giỏ thuê" size="row" />
+              </div>
+            )}
+            {route.screen === 'booking' && cart.status !== 'loading' && (
               <BookingPage
+                key={cart.loadId}
+                cart={cart}
                 scenario={scenario}
                 go={go}
                 costumeId={p.get('costume') ?? undefined}

@@ -49,6 +49,7 @@ async function renderBooking(costumeId, customerAuthenticated = false) {
       costumeId,
       initialContext: new URLSearchParams(),
       customerAuthenticated,
+      cart: { owner: 'guest', status: 'ready', state: { version: 0, lines: [] }, loadId: 1 },
     }),
   );
 }

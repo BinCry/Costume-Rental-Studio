@@ -43,6 +43,9 @@ import { bookingDraftStorageKey, readResumedBooking, type ResumedBooking } from 
 import { displayPhone } from '../utils/phone';
 import { colorLabel } from '../components/statusLabels';
 import { cancellationPolicyText } from './rentalPolicyText';
+import type { CartLine, CartState } from '../cart/cartModel';
+import type { CartSnapshot } from '../cart/cartStore';
+import { cartStore } from '../cart/useCart';
 
 const steps = ['Chọn bộ, lịch & báo giá', 'Liên hệ & gửi'];
 type BookingLine = NonNullable<BookingDraft['items']>[number];
@@ -68,6 +71,30 @@ function storeBookingDraft(draft: BookingDraft) {
     JSON.stringify({ savedAt: Date.now(), draft }),
   );
 }
+/** Costumes and schedule come from the cart; contact details stay with the draft. */
+function withCart(draft: BookingDraft, cart: CartState): BookingDraft {
+  return {
+    ...draft,
+    ...cart.schedule,
+    items: cart.lines.map(({ costumeId, variant, quantity }) => ({ costumeId, variant, quantity })),
+  };
+}
+/** An old or fallback link still carries a costume that is not in the cart. */
+function linkedCostume() {
+  return new URLSearchParams(window.location.search).get('costume');
+}
+function startingDraft(draft: BookingDraft, cart: CartSnapshot): BookingDraft {
+  const usable = cart.status === 'ready' || cart.unmerged;
+  if (!usable || !cart.state.lines.length) return draft;
+  const merged = withCart(draft, cart.state);
+  const linked = linkedCostume();
+  const line = linked ? draft.items?.find((entry) => entry.costumeId === linked) : undefined;
+  const present = merged.items!.some(
+    (entry) => entry.costumeId === linked && (!line?.variant || entry.variant === line.variant),
+  );
+  return line && !present ? { ...merged, items: [...merged.items!, line] } : merged;
+}
+const cartSaveDelay = 500;
 const loadCatalog = (scenario: DemoScenario) => fixtureAdapter.listCatalog(scenario);
 function lateReturnPolicyText(quote: QuoteSnapshot | undefined, apiMode: boolean) {
   const dueRule =
@@ -148,6 +175,7 @@ export function BookingPage({
   onCustomerCreated,
   customerAuthenticated = false,
   renderChat,
+  cart,
 }: {
   scenario: DemoScenario;
   go: Navigate;
@@ -156,7 +184,10 @@ export function BookingPage({
   onCustomerCreated?: (code: string) => void;
   customerAuthenticated?: boolean;
   renderChat?: (branch: string, saveBooking?: () => void) => ReactNode;
+  cart: CartSnapshot;
 }) {
+  const cartUsable = cart.status === 'ready' || cart.unmerged;
+  const sourceCostumeId = costumeId ?? initialContext.get('from') ?? undefined;
   const apiMode = apiEnabled && (hasAccessToken() || !import.meta.env.DEV);
   const {
     options: branchOptions,
@@ -175,9 +206,11 @@ export function BookingPage({
     ),
   );
   const [draftState, setDraft] = useState<BookingDraft>(() =>
-    initialDraft(costumeId, initialContext, resumed),
+    startingDraft(initialDraft(costumeId, initialContext, resumed), cart),
   );
-  const [pickerClosed, setPickerClosed] = useState(() => !!costumeId || !!resumed);
+  const [pickerClosed, setPickerClosed] = useState(
+    () => !!sourceCostumeId || !!resumed || cart.state.lines.length > 0,
+  );
   const [costumeQuery, setCostumeQuery] = useState('');
   const [pickerPage, setPickerPage] = useState(1);
   const [quote, setQuote] = useState<QuoteSnapshot>();
@@ -290,6 +323,12 @@ export function BookingPage({
           },
         ]
       : []);
+  const cartLineFor = (line: BookingLine) =>
+    cart.state.lines.find(
+      (entry) => entry.costumeId === line.costumeId && entry.variant === line.variant,
+    );
+  const isRetired = (line: BookingLine) =>
+    apiMode && !!data?.length && !data.some((entry) => entry.id === line.costumeId);
   const lines = rawLines.map((line) => {
     const options = choicesFor(line.costumeId);
     return {
@@ -310,9 +349,13 @@ export function BookingPage({
   }
   const totalQuantity = lines.reduce((sum, line) => sum + line.quantity, 0);
   const summaryLines = lines.map((line) => ({
-    name: catalog.find((entry) => entry.id === line.costumeId)?.name ?? 'Mẫu chưa tải',
+    name:
+      catalog.find((entry) => entry.id === line.costumeId)?.name ??
+      cartLineFor(line)?.name ??
+      'Mẫu chưa tải',
     variant:
       choicesFor(line.costumeId).find((option) => option.value === line.variant)?.label ??
+      cartLineFor(line)?.label ??
       (line.variant || 'Chưa chọn size/màu'),
     quantity: line.quantity,
   }));
@@ -338,7 +381,7 @@ export function BookingPage({
       returnAt: draft.returnAt,
     });
   const leaveBooking = () => {
-    if (!costumeId) {
+    if (!sourceCostumeId) {
       backToCatalog();
       return;
     }
@@ -348,7 +391,7 @@ export function BookingPage({
           ['category', 'size', 'color', 'search', 'sort'].includes(key),
         ),
       ),
-      id: costumeId,
+      id: sourceCostumeId,
       branch: draft.branch,
       pickup: draft.pickup,
       returnAt: draft.returnAt,
@@ -374,9 +417,106 @@ export function BookingPage({
     setQuoteIssueCode('');
     if (!submittingRef.current) setBusy(false);
   };
+  /** Undefined while a line is incomplete, so a half-typed quantity never reaches the cart. */
+  const cartLinesFor = (nextLines: BookingLine[]): CartLine[] | undefined => {
+    const result: CartLine[] = [];
+    for (const line of nextLines) {
+      const stored = cartLineFor(line);
+      const costume = catalog.find((entry) => entry.id === line.costumeId);
+      const variant = costume?.apiVariants?.find((entry) => entry.code === line.variant);
+      const variantId =
+        variant?.id ??
+        stored?.variantId ??
+        (!apiMode && line.variant ? `${line.costumeId}|${line.variant}` : undefined);
+      if (!variantId || !Number.isInteger(line.quantity) || line.quantity < 1) return undefined;
+      result.push({
+        ...line,
+        variantId,
+        name: costume?.name ?? stored?.name ?? '',
+        label: variant
+          ? `${variant.size} / ${colorLabel(variant.color)}`
+          : (stored?.label ?? line.variant),
+        active: stored?.active ?? true,
+      });
+    }
+    return result;
+  };
+  const pendingCart = useRef<Pick<CartState, 'lines' | 'schedule'>>(undefined);
+  const cartTimer = useRef<number>(undefined);
+  const saveCartNow = async () => {
+    window.clearTimeout(cartTimer.current);
+    const next = pendingCart.current;
+    pendingCart.current = undefined;
+    if (!next) return true;
+    const result = await cartStore.save(next);
+    if (result === 'saved' && linkedCostume()) {
+      // The costume is in the cart now; reloading this link must not add it again.
+      const url = new URL(window.location.href);
+      url.searchParams.set('from', url.searchParams.get('costume')!);
+      url.searchParams.delete('costume');
+      url.searchParams.delete('variant');
+      window.history.replaceState(window.history.state, '', url);
+    }
+    if (result !== 'changed') return true;
+    window.clearTimeout(cartTimer.current);
+    pendingCart.current = undefined;
+    setDraft((current) => withCart(current, cartStore.getSnapshot().state));
+    invalidateQuote();
+    setStep(0);
+    return false;
+  };
+  const saveCartSoon = (next: BookingDraft) => {
+    window.clearTimeout(cartTimer.current);
+    pendingCart.current = undefined;
+    const nextLines = cartLinesFor(next.items ?? []);
+    const { pickupIssue, returnIssue } = rentalPeriodIssues(next.pickup, next.returnAt);
+    if (!cartUsable || !nextLines) return;
+    const stored = cartStore.getSnapshot().state;
+    if (!nextLines.length && !stored.lines.length) return;
+    const scheduleReady =
+      !pickupIssue && !returnIssue && next.branch && next.pickup && next.returnAt;
+    pendingCart.current = {
+      lines: nextLines,
+      // Costume edits are kept even while the dates still need fixing.
+      schedule: scheduleReady
+        ? { branch: next.branch, pickup: next.pickup, returnAt: next.returnAt }
+        : stored.schedule,
+    };
+    cartTimer.current = window.setTimeout(() => void saveCartNow(), cartSaveDelay);
+    try {
+      // Keep the login draft in step, or resuming it would bring removed costumes back.
+      if (window.sessionStorage.getItem(bookingDraftStorageKey)) storeBookingDraft(next);
+    } catch {
+      // The cart itself does not need session storage.
+    }
+  };
+  useEffect(() => {
+    const flush = () => {
+      window.clearTimeout(cartTimer.current);
+      const next = pendingCart.current;
+      pendingCart.current = undefined;
+      if (next) void cartStore.save(next);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, []);
+  const linkSavedRef = useRef(false);
+  useEffect(() => {
+    if (linkSavedRef.current || loading || !branchOptionsReady || !linkedCostume()) return;
+    linkSavedRef.current = true;
+    saveCartSoon(draft);
+    // Chỉ lưu mẫu từ liên kết một lần, khi danh mục đã tải xong.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, branchOptionsReady]);
   const update = <K extends keyof BookingDraft>(key: K, value: BookingDraft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
-    if (['branch', 'pickup', 'returnAt'].includes(key)) invalidateQuote();
+    if (['branch', 'pickup', 'returnAt'].includes(key)) {
+      invalidateQuote();
+      saveCartSoon({ ...draft, [key]: value });
+    }
     setIssue('');
   };
   const updateLines = (nextLines: BookingLine[]) => {
@@ -388,6 +528,7 @@ export function BookingPage({
       quantity: nextLines.reduce((sum, line) => sum + line.quantity, 0),
     }));
     invalidateQuote();
+    saveCartSoon({ ...draft, items: nextLines });
     setIssue('');
   };
   const addSize = (costumeId: string, variant: string) => {
@@ -408,6 +549,7 @@ export function BookingPage({
     if (dateIssue) return dateIssue;
     if (step === 0 || step === 1) {
       if (!lines.length) return 'Hãy thêm ít nhất một mẫu trang phục.';
+      if (lines.some(isRetired)) return 'Bỏ mẫu đã ngừng cho thuê khỏi giỏ trước khi tiếp tục.';
       if (lines.some((line) => !line.variant)) return 'Chọn size và màu cho từng bộ.';
       if (
         totalQuantity < 1 ||
@@ -532,7 +674,8 @@ export function BookingPage({
       !resumed ||
       resumed.expired ||
       !customerAuthenticated ||
-      initialContext.get('resume') !== '1'
+      initialContext.get('resume') !== '1' ||
+      lines.some(isRetired)
     )
       return;
     autoResumeRef.current = true;
@@ -561,6 +704,10 @@ export function BookingPage({
     setBusy(true);
     setIssue('');
     try {
+      if (!(await saveCartNow())) {
+        setIssue('Giỏ vừa được sửa trên thiết bị khác. Hãy xem lại đồ và báo giá trước khi gửi.');
+        return;
+      }
       const refreshedQuote = await fixtureAdapter.getQuote(draft, scenario, {
         promotionCode: appliedPromotionCode || undefined,
       });
@@ -598,6 +745,7 @@ export function BookingPage({
       } catch {
         // Ignore unavailable session storage after the request has completed.
       }
+      void cartStore.afterOrder((cartLinesFor(lines) ?? []).map((line) => line.variantId));
       if (apiMode) onCustomerCreated?.('');
       else onCustomerCreated?.(studioAdapter.recordBooking(id, draft, quote));
       if (reserveOnline) {
@@ -667,6 +815,7 @@ export function BookingPage({
         } catch {
           /* Completed. */
         }
+        void cartStore.afterOrder([]);
         onCustomerCreated?.('');
         if (result.onlineDeposit) go('myRentalDetail', { order: result.code });
         else {
@@ -846,7 +995,7 @@ export function BookingPage({
         <div>
           {step === 0 && (
             <button type="button" className="text-link" onClick={leaveBooking}>
-              {costumeId ? '← Về trang phục vừa xem' : '← Về bộ sưu tập'}
+              {sourceCostumeId ? '← Về trang phục vừa xem' : '← Về bộ sưu tập'}
             </button>
           )}
           <h1>Gửi yêu cầu thuê</h1>
@@ -1146,7 +1295,38 @@ export function BookingPage({
                         <div className="booking-lines">
                           {[...selectedCostumes].map(([costumeId, selections]) => {
                             const costume = catalog.find((entry) => entry.id === costumeId);
-                            const name = costume?.name ?? 'Mẫu chưa tải';
+                            const name =
+                              costume?.name ??
+                              cartLineFor(selections[0].line)?.name ??
+                              'Mẫu chưa tải';
+                            if (selections.some(({ line }) => isRetired(line)))
+                              return (
+                                <div
+                                  className="booking-line"
+                                  key={costumeId}
+                                  role="group"
+                                  aria-label={name}
+                                >
+                                  <div className="booking-line-title">
+                                    <strong>{name}</strong>
+                                    <button
+                                      type="button"
+                                      className="text-button"
+                                      aria-label={`Bỏ ${name} khỏi giỏ`}
+                                      onClick={() =>
+                                        updateLines(
+                                          lines.filter((line) => line.costumeId !== costumeId),
+                                        )
+                                      }
+                                    >
+                                      Bỏ khỏi giỏ
+                                    </button>
+                                  </div>
+                                  <p className="field-error" role="status">
+                                    Mẫu này đã ngừng cho thuê. Hãy bỏ khỏi giỏ để tiếp tục.
+                                  </p>
+                                </div>
+                              );
                             const choices = choicesFor(costumeId);
                             const unusedChoices = choices.filter((choice) =>
                               selections.every(({ line }) => line.variant !== choice.value),
@@ -1292,6 +1472,13 @@ export function BookingPage({
                       ) : (
                         <p className="inline-note">
                           Chưa chọn mẫu. Thêm trang phục để xem báo giá.
+                        </p>
+                      )}
+                      {lines.length > 0 && (
+                        <p className="inline-note">
+                          Giỏ chưa giữ đồ. Studio kiểm tra lại số bộ khi bạn gửi yêu cầu.
+                          {!cartUsable &&
+                            ' Hiện chưa kết nối được giỏ, nên lựa chọn chỉ có trên trang này.'}
                         </p>
                       )}
                     </>

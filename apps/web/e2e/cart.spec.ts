@@ -1,0 +1,535 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const branches = [
+  { id: 'branch-1', name: 'Studio Quận 1', branchCode: 'Q1', address: '1 Lê Lợi' },
+  { id: 'branch-2', name: 'Studio Quận 3', branchCode: 'Q3', address: '3 Võ Văn Tần' },
+];
+const modelIdOf = (number: number) => `00000000-0000-4000-8000-00000000000${number}`;
+const makeVariant = (number: number, name: string) => ({
+  id: `variant-${number}`,
+  modelId: modelIdOf(number),
+  variantCode: `CODE-${number}`,
+  sizeCode: 'M',
+  colorCode: 'RED',
+  status: 'ACTIVE',
+  dailyRentalPriceVnd: '100000',
+  depositAmountVnd: '200000',
+  model: { id: modelIdOf(number), name, category: { id: 'category-1', name: 'Áo dài' } },
+});
+const lina = makeVariant(1, 'Áo dài Lina');
+const mai = makeVariant(2, 'Áo dài Mai');
+const old = makeVariant(3, 'Áo dài Cũ');
+const linaRetired = { ...lina, id: 'variant-4', variantCode: 'CODE-4', sizeCode: 'S' };
+const dateIn = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10) + 'T10:00';
+const period = { pickup: dateIn(5), returnAt: dateIn(7) };
+const later = { pickup: dateIn(10), returnAt: dateIn(12) };
+const iso = (value: string) => new Date(value).toISOString();
+
+interface StoredCart {
+  version: number;
+  schedule: { pickupBranchId: string; plannedStartAt: string; plannedDueAt: string } | null;
+  items: { variantId: string; quantity: number }[];
+}
+interface Options {
+  carts?: Record<string, StoredCart>;
+  role?: 'CUSTOMER' | 'SALES_STAFF';
+  signedIn?: boolean;
+}
+
+const storedCart = (items: StoredCart['items'], dates = period): StoredCart => ({
+  version: 1,
+  schedule: {
+    pickupBranchId: 'branch-1',
+    plannedStartAt: iso(dates.pickup),
+    plannedDueAt: iso(dates.returnAt),
+  },
+  items,
+});
+
+/** A small in-memory studio so the tests see the same cart rules as the real API. */
+async function mockStudio(page: Page, options: Options = {}) {
+  const role = options.role ?? 'CUSTOMER';
+  const studio = {
+    userId: 'customer-1',
+    carts: options.carts ?? {},
+    cartFails: 0,
+    orderFails: false,
+    merges: [] as unknown[],
+    calls: [] as string[],
+    ordered: [] as string[],
+  };
+  const all = [lina, mai, old, linaRetired];
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace('/api/v1', '');
+    const method = request.method();
+    const body = (method === 'GET' ? {} : (request.postDataJSON() ?? {})) as Record<string, never>;
+    const json = (data: unknown, status = 200) =>
+      route.fulfill({ status, json: { success: true, data } });
+    const fail = (status: number, code: string) =>
+      route.fulfill({ status, json: { success: false, error: { code, message: code } } });
+
+    if (path.startsWith('/cart')) {
+      studio.calls.push(`${method} ${path}`);
+      if (studio.cartFails) return fail(studio.cartFails, 'NOT_FOUND');
+      const cart = (studio.carts[studio.userId] ??= { version: 0, schedule: null, items: [] });
+      const input = body as unknown as Partial<StoredCart> & {
+        expectedVersion: number;
+        variantId: string;
+        quantity: number;
+        mode: string;
+      };
+      if (method === 'PUT') {
+        if (input.expectedVersion !== cart.version) return fail(409, 'CART_CHANGED');
+        cart.items = input.items!;
+        cart.schedule = input.schedule!;
+      } else if (path === '/cart/items') {
+        const existing = cart.items.find((item) => item.variantId === input.variantId);
+        if (!existing) cart.items.push({ variantId: input.variantId, quantity: input.quantity });
+        else if (input.mode === 'ADD') existing.quantity += input.quantity;
+        cart.schedule = input.schedule ?? cart.schedule;
+      } else if (path === '/cart/merge') {
+        studio.merges.push(body);
+        for (const item of input.items!) {
+          const existing = cart.items.find((entry) => entry.variantId === item.variantId);
+          if (existing) existing.quantity = Math.max(existing.quantity, item.quantity);
+          else cart.items.push(item);
+        }
+        cart.schedule = input.schedule ?? cart.schedule;
+      }
+      if (method !== 'GET') cart.version += 1;
+      const view = {
+        version: cart.version,
+        pickupBranchId: cart.schedule?.pickupBranchId ?? null,
+        pickupBranchName:
+          branches.find((branch) => branch.id === cart.schedule?.pickupBranchId)?.name ?? null,
+        plannedStartAt: cart.schedule?.plannedStartAt ?? null,
+        plannedDueAt: cart.schedule?.plannedDueAt ?? null,
+        items: cart.items.map(({ variantId, quantity }) => {
+          const variant = all.find((entry) => entry.id === variantId)!;
+          return {
+            variantId,
+            quantity,
+            variantCode: variant.variantCode,
+            modelId: variant.modelId,
+            modelName: variant.model.name,
+            sizeCode: variant.sizeCode,
+            colorCode: variant.colorCode,
+            active: variant !== old && variant !== linaRetired,
+          };
+        }),
+      };
+      return json(path === '/cart/merge' ? { cart: view, skipped: [] } : view);
+    }
+    const customer = {
+      id: studio.userId,
+      customerCode: studio.userId,
+      displayName: 'Khách thử',
+      email: 'customer@example.test',
+      phone: '0900000000',
+      employee: role === 'CUSTOMER' ? null : { employmentStatus: 'ACTIVE' },
+      roles: [
+        {
+          roleCode: role,
+          name: role,
+          actorGroup: role === 'CUSTOMER' ? 'CUSTOMER' : 'STAFF',
+          branchId: role === 'CUSTOMER' ? null : 'branch-1',
+          permissions: [],
+        },
+      ],
+    };
+    if (path === '/auth/me' || path === '/customers/me') return json(customer);
+    if (path === '/auth/logout') return json({});
+    if (path === '/public/branches') return json({ items: branches });
+    if (path === '/public/catalog/variants') {
+      const modelId = new URL(request.url()).searchParams.get('modelId');
+      return json({ items: [lina, mai].filter((item) => !modelId || item.modelId === modelId) });
+    }
+    if (path === '/public/catalog/availability')
+      return json({
+        variantId: 'x',
+        pickupBranchId: 'branch-1',
+        available: true,
+        availableUnits: 5,
+      });
+    if (path === '/public/catalog/availability/batch')
+      return json(
+        (body as unknown as { variantIds: string[] }).variantIds.map((variantId) => ({
+          variantId,
+          pickupBranchId: 'branch-1',
+          available: true,
+          availableUnits: 5,
+        })),
+      );
+    if (path === '/rentals/quotes' || path === '/public/rental-estimate') {
+      const ids = (body as unknown as { items: { variantId: string }[] }).items.map(
+        (item) => item.variantId,
+      );
+      return json({
+        quoteExpiresAt: iso(dateIn(1)),
+        policy: { id: 'policy-1', versionCode: 'E2E', billingDayMode: 'ROLLING_24_HOURS' },
+        period: { billableDays: 2 },
+        items: [...new Set(ids)].map((variantId) => ({
+          variantId,
+          dailyRentalPriceVnd: '100000',
+          depositAmountVnd: '200000',
+          rentalAmountVnd: '200000',
+          availableUnits: 5,
+        })),
+        subtotalVnd: String(ids.length * 200000),
+        discountVnd: '0',
+        rentalAmountVnd: String(ids.length * 200000),
+        depositVnd: String(ids.length * 200000),
+        totalDueVnd: String(ids.length * 400000),
+        available: true,
+      });
+    }
+    if (path === '/rentals/orders' && method === 'POST') {
+      if (studio.orderFails) return fail(422, 'CUSTOMER_NOT_FOUND');
+      studio.ordered = (body as unknown as { items: { variantId: string }[] }).items.map(
+        (item) => item.variantId,
+      );
+      const cart = studio.carts[studio.userId];
+      if (cart) {
+        cart.items = cart.items.filter((item) => !studio.ordered.includes(item.variantId));
+        cart.version += 1;
+      }
+      return json(
+        {
+          id: '00000000-0000-4000-8000-000000000001',
+          orderCode: 'E2E-CART-1',
+          status: 'PENDING_CONFIRMATION',
+          version: 1,
+          items: studio.ordered.map((variantId, index) => ({ id: `item-${index}`, variantId })),
+        },
+        201,
+      );
+    }
+    return route.fulfill({ status: 404 });
+  });
+  if (options.signedIn !== false)
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('signed-out'))
+        sessionStorage.setItem('costume-rental.access-token', 'cart-test-token');
+    });
+  return studio;
+}
+
+const openDetail = (page: Page, variant: typeof lina, dates = period, branch = branches[0].name) =>
+  page.goto(
+    `/trang-phuc/${variant.modelId}?${new URLSearchParams({ branch, ...dates, variantCode: variant.variantCode })}`,
+  );
+const cartLink = (page: Page, units: number) =>
+  page.getByRole('link', { name: `Giỏ thuê, ${units} bộ`, exact: true });
+const addToCart = (page: Page) =>
+  page.getByRole('button', { name: 'Thêm vào giỏ', exact: true }).click();
+const rentNow = (page: Page) =>
+  page.getByRole('button', { name: 'Thuê ngay', exact: true }).click();
+const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
+
+test('two costumes added from their pages are sent as one order', async ({ page }) => {
+  const studio = await mockStudio(page);
+  await openDetail(page, lina);
+  await addToCart(page);
+  await expect(page.getByText('Đã thêm vào giỏ. Giỏ có 1 bộ.')).toBeVisible();
+  await openDetail(page, mai);
+  await addToCart(page);
+  await expect(cartLink(page, 2)).toBeVisible();
+  await page.reload();
+  await cartLink(page, 2).click();
+  await expect(group(page, lina.model.name)).toBeVisible();
+  await expect(group(page, mai.model.name)).toBeVisible();
+  await expect(page.getByText('Giỏ chưa giữ đồ.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
+  await page.getByRole('button', { name: 'Liên hệ & gửi', exact: true }).click();
+
+  studio.orderFails = true;
+  await page.getByRole('button', { name: 'Gửi yêu cầu thuê', exact: true }).click();
+  await expect(page.locator('.booking-panel .feedback').first()).toBeVisible();
+  await expect(cartLink(page, 2)).toBeVisible();
+
+  studio.orderFails = false;
+  await page.getByRole('button', { name: 'Gửi yêu cầu thuê', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Yêu cầu đã được tạo' })).toBeVisible();
+  expect(studio.ordered.sort()).toEqual([lina.id, mai.id]);
+  await expect(page.getByText('2 bộ', { exact: true })).toBeVisible();
+  await expect(cartLink(page, 0)).toBeVisible();
+});
+
+test('renting now twice does not add a second unit', async ({ page }) => {
+  await mockStudio(page);
+  await openDetail(page, lina);
+  for (let round = 0; round < 2; round += 1) {
+    await rentNow(page);
+    await expect(page).toHaveURL(new RegExp(`/dat-thue\\?.*from=${lina.modelId}`));
+    await expect(group(page, lina.model.name).getByLabel('Số bộ', { exact: true })).toHaveValue(
+      '1',
+    );
+    await page.getByRole('button', { name: '← Về trang phục vừa xem' }).click();
+    await expect(page.getByRole('heading', { name: lina.model.name })).toBeVisible();
+  }
+  await expect(cartLink(page, 1)).toBeVisible();
+});
+
+test('a different schedule asks before changing the whole cart', async ({ page }) => {
+  const studio = await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: lina.id, quantity: 1 }]) },
+  });
+  const cart = () => studio.carts['customer-1'];
+  await openDetail(page, mai, later);
+  const dialog = page.getByRole('dialog', { name: 'Giỏ đang dùng lịch khác' });
+  await addToCart(page);
+  await dialog.getByRole('button', { name: 'Đóng, không thêm vào giỏ' }).click();
+  await expect(dialog).toBeHidden();
+  expect(cart().items).toHaveLength(1);
+
+  await addToCart(page);
+  await dialog.getByRole('button', { name: 'Giữ lịch của giỏ' }).click();
+  await expect(cartLink(page, 2)).toBeVisible();
+  expect(cart().schedule?.plannedStartAt).toBe(iso(period.pickup));
+
+  await addToCart(page);
+  await dialog.getByRole('button', { name: 'Đổi cả giỏ sang lịch này' }).click();
+  await expect(cartLink(page, 3)).toBeVisible();
+  expect(cart().schedule?.plannedStartAt).toBe(iso(later.pickup));
+});
+
+test('a guest cart moves into the account once and never reaches the next customer', async ({
+  page,
+}) => {
+  const studio = await mockStudio(page);
+  studio.cartFails = 503;
+  await page.addInitScript(
+    ([line, schedule]) => {
+      if (localStorage.getItem('seeded')) return;
+      localStorage.setItem('seeded', '1');
+      localStorage.setItem(
+        'costume-rental.guest-cart.v1',
+        JSON.stringify({ lines: [line], schedule }),
+      );
+    },
+    [
+      {
+        variantId: lina.id,
+        costumeId: lina.modelId,
+        variant: lina.variantCode,
+        quantity: 2,
+        name: lina.model.name,
+        label: 'M / Đỏ',
+      },
+      { branch: branches[0].name, ...period },
+    ] as const,
+  );
+  await page.goto('/');
+  await expect(page.getByText('Chưa đưa được giỏ vào tài khoản.', { exact: false })).toBeVisible();
+  await expect(cartLink(page, 2)).toBeVisible();
+  studio.cartFails = 0;
+  await page.locator('.cart-notice').getByRole('button', { name: 'Thử lại' }).click();
+  await expect(page.locator('.cart-notice')).toHaveCount(0);
+  await expect(cartLink(page, 2)).toBeVisible();
+  await page.reload();
+  await expect(cartLink(page, 2)).toBeVisible();
+  expect(studio.merges).toHaveLength(1);
+
+  await page.evaluate(() => sessionStorage.setItem('signed-out', '1'));
+  await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
+  await expect(cartLink(page, 0)).toBeVisible();
+  studio.userId = 'customer-2';
+  await page.evaluate(() => sessionStorage.removeItem('signed-out'));
+  await page.reload();
+  await expect(page.getByText('Khách thử', { exact: true })).toBeVisible();
+  await expect(cartLink(page, 0)).toBeVisible();
+  expect(studio.merges).toHaveLength(1);
+});
+
+test('staff have no cart', async ({ page }) => {
+  const studio = await mockStudio(page, { role: 'SALES_STAFF' });
+  await page.goto('/van-hanh/tai-khoan');
+  await expect(page.getByRole('button', { name: /Đăng xuất/ }).first()).toBeVisible();
+  await expect(page.getByRole('link', { name: /Giỏ thuê/ })).toHaveCount(0);
+  expect(studio.calls).toEqual([]);
+});
+
+test('customers can still book while the cart API is missing', async ({ page }) => {
+  const studio = await mockStudio(page);
+  studio.cartFails = 404;
+  await openDetail(page, lina);
+  await addToCart(page);
+  await expect(page.getByText('Chưa lưu được vào giỏ.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Đã thêm vào giỏ', { exact: false })).toHaveCount(0);
+  await rentNow(page);
+  await expect(page.getByText('chưa kết nối được giỏ', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
+  await page.getByRole('button', { name: 'Liên hệ & gửi', exact: true }).click();
+  await page.getByRole('button', { name: 'Gửi yêu cầu thuê', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Yêu cầu đã được tạo' })).toBeVisible();
+  expect(studio.ordered).toEqual([lina.id]);
+});
+
+test('edits on the booking page are kept, but unfinished quantities are not', async ({ page }) => {
+  const studio = await mockStudio(page, {
+    carts: {
+      'customer-1': storedCart([
+        { variantId: lina.id, quantity: 1 },
+        { variantId: mai.id, quantity: 1 },
+      ]),
+    },
+  });
+  const quantities = () => studio.carts['customer-1'].items.map((item) => item.quantity);
+  await page.goto('/dat-thue');
+  const quantity = group(page, lina.model.name).getByLabel('Số bộ', { exact: true });
+  await quantity.fill('3');
+  await expect.poll(quantities).toEqual([3, 1]);
+  await quantity.fill('');
+  await page.waitForTimeout(800);
+  expect(quantities()).toEqual([3, 1]);
+  await page.reload();
+  await expect(quantity).toHaveValue('3');
+  await group(page, mai.model.name).getByRole('button', { name: /^Xóa / }).click();
+  await expect(cartLink(page, 3)).toBeVisible();
+  await page.reload();
+  await expect(quantity).toHaveValue('3');
+  await expect(group(page, mai.model.name)).toHaveCount(0);
+});
+
+test('leaving right after an edit still saves it', async ({ page }) => {
+  await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: lina.id, quantity: 1 }]) },
+  });
+  await page.goto('/dat-thue');
+  await group(page, lina.model.name).getByLabel('Số bộ', { exact: true }).fill('4');
+  await page.getByRole('button', { name: '← Về bộ sưu tập' }).click();
+  await expect(cartLink(page, 4)).toBeVisible();
+});
+
+test('a visitor sees the same cart in two tabs', async ({ page, context }) => {
+  await mockStudio(page, { signedIn: false });
+  await page.goto('/dat-thue');
+  await expect(cartLink(page, 0)).toBeVisible();
+  const other = await context.newPage();
+  await mockStudio(other, { signedIn: false });
+  await other.goto('/trang-phuc/ao-dai-lina');
+  await addToCart(other);
+  await expect(cartLink(other, 1)).toBeVisible();
+  await expect(cartLink(page, 1)).toBeVisible();
+});
+
+test('a change from another device replaces the page and its quote', async ({ page }) => {
+  const studio = await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: lina.id, quantity: 1 }]) },
+  });
+  await page.goto('/dat-thue');
+  await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toBeVisible();
+  studio.carts['customer-1'] = {
+    ...storedCart([{ variantId: mai.id, quantity: 2 }]),
+    version: 7,
+  };
+  await group(page, lina.model.name).getByLabel('Số bộ', { exact: true }).fill('5');
+  await expect(
+    page.getByText('Giỏ vừa được sửa trên thiết bị khác.', { exact: false }),
+  ).toBeVisible();
+  await expect(group(page, mai.model.name).getByLabel('Số bộ', { exact: true })).toHaveValue('2');
+  await expect(group(page, lina.model.name)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toHaveCount(0);
+  expect(studio.carts['customer-1'].items).toEqual([{ variantId: mai.id, quantity: 2 }]);
+});
+
+test('a retired costume and a past date are explained without losing the cart', async ({
+  page,
+}) => {
+  const studio = await mockStudio(page, {
+    carts: {
+      'customer-1': storedCart(
+        [
+          { variantId: old.id, quantity: 1 },
+          { variantId: lina.id, quantity: 1 },
+        ],
+        { pickup: dateIn(-3), returnAt: dateIn(-1) },
+      ),
+    },
+  });
+  await page.goto('/dat-thue');
+  await expect(group(page, old.model.name)).toContainText('Mẫu này đã ngừng cho thuê');
+  await expect(group(page, lina.model.name)).toBeVisible();
+  await expect(page.getByText('Giờ nhận đã qua.', { exact: false }).first()).toBeVisible();
+  await page.getByRole('button', { name: `Bỏ ${old.model.name} khỏi giỏ` }).click();
+  await expect(group(page, old.model.name)).toHaveCount(0);
+  await expect(group(page, lina.model.name)).toBeVisible();
+  await expect.poll(() => studio.carts['customer-1'].items.length).toBe(1);
+  await page.reload();
+  await expect(page.getByText('Giờ nhận đã qua.', { exact: false }).first()).toBeVisible();
+  await expect(group(page, old.model.name)).toHaveCount(0);
+});
+
+test('a retired size must be replaced before asking for a quote', async ({ page }) => {
+  const studio = await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: linaRetired.id, quantity: 1 }]) },
+  });
+  await page.goto('/dat-thue');
+  const size = group(page, lina.model.name).getByLabel('Size / màu · dòng 1');
+  await expect(size).toHaveValue('');
+  await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toHaveCount(0);
+  await size.selectOption(lina.variantCode);
+  await expect.poll(() => studio.carts['customer-1'].items[0].variantId).toBe(lina.id);
+});
+
+test('an old booking link adds its costume only once', async ({ page }) => {
+  await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: mai.id, quantity: 1 }]) },
+  });
+  await page.goto(`/dat-thue?costume=${lina.modelId}&variant=${lina.variantCode}`);
+  await expect(cartLink(page, 2)).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`from=${lina.modelId}`));
+  await group(page, lina.model.name).getByRole('button', { name: /^Xóa / }).click();
+  await expect(cartLink(page, 1)).toBeVisible();
+  await page.reload();
+  await expect(group(page, mai.model.name)).toBeVisible();
+  await expect(group(page, lina.model.name)).toHaveCount(0);
+});
+
+test('a visitor keeps the cart on this device', async ({ page }) => {
+  const studio = await mockStudio(page, { signedIn: false });
+  await page.goto('/trang-phuc/ao-dai-lina');
+  await addToCart(page);
+  await expect(cartLink(page, 1)).toBeVisible();
+  await page.reload();
+  await cartLink(page, 1).click();
+  await expect(page.locator('.booking-line')).toHaveCount(1);
+  expect(studio.calls).toEqual([]);
+});
+
+test('the cart stays reachable on a phone without opening the menu', async ({ page }) => {
+  await mockStudio(page, {
+    carts: { 'customer-1': storedCart([{ variantId: lina.id, quantity: 12 }]) },
+  });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openDetail(page, mai, later);
+    await expect(cartLink(page, 12)).toBeInViewport();
+    await addToCart(page);
+    const dialog = page.getByRole('dialog', { name: 'Giỏ đang dùng lịch khác' });
+    await expect(dialog).toBeVisible();
+    const [box, text] = await Promise.all([
+      dialog.boundingBox(),
+      dialog.getByText('Cả giỏ dùng chung').boundingBox(),
+    ]);
+    expect(text!.x - box!.x).toBeGreaterThanOrEqual(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await page.keyboard.press('Escape');
+  }
+});
+
+test('the chat button does not cover the rental buttons on a laptop', async ({ page }) => {
+  await mockStudio(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await openDetail(page, lina);
+  await expect(page.getByRole('button', { name: 'Thuê ngay', exact: true })).toBeVisible();
+  const rent = await page.getByRole('button', { name: 'Thuê ngay', exact: true }).boundingBox();
+  const chat = await page.getByRole('button', { name: 'Nhắn với Studio' }).boundingBox();
+  expect(rent!.x + rent!.width).toBeLessThanOrEqual(chat!.x);
+});

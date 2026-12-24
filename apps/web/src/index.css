@@ -1876,11 +1876,71 @@ small {
 }
 .costume-detail-start {
   display: flex;
-  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-block-start: var(--space-4);
 }
 .costume-detail-start > .button {
-  min-width: min(100%, 280px);
+  flex: 1 1 150px;
+}
+.cart-result {
+  min-height: 24px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.cart-result--failed {
+  color: var(--danger-fg);
+}
+.detail-dialog.cart-schedule-dialog .dialog-body {
+  padding: 16px clamp(14px, 3vw, 24px) 20px;
+}
+.detail-dialog.cart-schedule-dialog .dialog-body > p {
+  margin: 0;
+}
+@media (min-width: 768px) {
+  /* Keeps both buttons clear of the fixed chat button. */
+  .costume-detail-start > .button {
+    max-width: 200px;
+  }
+}
+.cart-schedule-choices {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+}
+.cart-schedule-choices dt {
+  font-weight: 600;
+}
+.cart-schedule-choices dd {
+  margin: 2px 0 0;
+}
+.cart-schedule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.header-cart {
+  position: relative;
+  flex: none;
+}
+.header-cart-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--brand-primary);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.cart-notice {
+  width: min(100% - 32px, 1200px);
+  margin: 12px auto 0;
 }
 .costume-detail-extra p {
   margin: 0 0 10px;
