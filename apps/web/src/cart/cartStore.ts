@@ -7,13 +7,12 @@ import {
   writeGuestCart,
   type CartAddMode,
   type CartLine,
-  type CartSchedule,
   type CartState,
 } from './cartModel';
 
 export interface CartApi {
   get(): Promise<CartState>;
-  add(line: CartLine, mode: CartAddMode, schedule?: CartSchedule): Promise<CartState>;
+  add(line: CartLine, mode: CartAddMode): Promise<CartState>;
   replace(cart: CartState): Promise<CartState>;
   merge(cart: CartState): Promise<{
     cart: CartState;
@@ -144,17 +143,17 @@ export function createCartStore(api: CartApi) {
     },
     dismissNotice: () => update({ notice: undefined }),
     /** Rejects when the item was not stored, so callers never report a false success. */
-    add: (line: CartLine, mode: CartAddMode, schedule?: CartSchedule) =>
+    add: (line: CartLine, mode: CartAddMode) =>
       enqueue(async (current) => {
         if (!current()) throw new Error('Phiên đăng nhập vừa thay đổi. Hãy thử lại.');
         if (onDevice()) {
-          const state = addLine(snapshot.state, line, mode, schedule);
+          const state = addLine(snapshot.state, line, mode);
           writeGuestCart(state);
           update({ state });
           return;
         }
         try {
-          const state = await api.add(line, mode, schedule);
+          const state = await api.add(line, mode);
           if (current()) update({ status: 'ready', state });
         } catch (error) {
           const { status } = errorDetail(error);

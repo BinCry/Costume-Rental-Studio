@@ -44,12 +44,7 @@ export function sameSchedule(left: CartSchedule, right: CartSchedule) {
 }
 
 /** ADD raises the quantity; ENSURE only adds a line that is not in the cart yet. */
-export function addLine(
-  state: CartState,
-  line: CartLine,
-  mode: CartAddMode,
-  schedule?: CartSchedule,
-): CartState {
+export function addLine(state: CartState, line: CartLine, mode: CartAddMode): CartState {
   const existing = state.lines.find((entry) => entry.variantId === line.variantId);
   const lines = !existing
     ? [...state.lines, line]
@@ -59,7 +54,7 @@ export function addLine(
           entry === existing ? { ...entry, quantity: entry.quantity + line.quantity } : entry,
         );
   if (cartUnits(lines) > cartUnitLimit) throw new CartLimitError();
-  return { ...state, lines, schedule: schedule ?? state.schedule };
+  return { ...state, lines };
 }
 
 export function sameCart(left: Pick<CartState, 'lines' | 'schedule'>, right: typeof left) {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { Button, DateTimeField, SelectField } from '../components/ui';
 import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/date-format';
@@ -16,7 +16,7 @@ export function ScheduleEditor({
   branches: string[];
   addresses: Record<string, string>;
   onSave: (schedule: CartSchedule) => void;
-  onCancel?: () => void;
+  onCancel: () => void;
 }) {
   const [schedule, setSchedule] = useState(initial);
   const [now] = useState(() => Date.now());
@@ -24,8 +24,15 @@ export function ScheduleEditor({
   const { pickupIssue, returnIssue } = rentalPeriodIssues(schedule.pickup, schedule.returnAt);
   const ready =
     branch && schedule.pickup && schedule.returnAt && !pickupIssue && !returnIssue ? true : false;
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    // It can be opened from the bar at the bottom of a long cart.
+    form.current?.scrollIntoView({ block: 'center' });
+    form.current?.querySelector('select')?.focus({ preventScroll: true });
+  }, []);
   return (
     <form
+      ref={form}
       className="cart-schedule-form"
       aria-label="Lịch thuê của giỏ"
       onSubmit={(event) => {
@@ -62,11 +69,9 @@ export function ScheduleEditor({
         onChange={(returnAt) => setSchedule((current) => ({ ...current, returnAt }))}
       />
       <div className="cart-schedule-form-actions">
-        {onCancel && (
-          <Button type="button" variant="secondary" onClick={onCancel}>
-            Hủy
-          </Button>
-        )}
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Hủy
+        </Button>
         <Button type="submit" disabled={!ready}>
           Lưu lịch
         </Button>

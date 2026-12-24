@@ -159,12 +159,12 @@ export function CartPage({
   const { schedule } = cart;
   const issues = rentalPeriodIssues(schedule?.pickup ?? '', schedule?.returnAt ?? '');
   const scheduleIssue = !schedule
-    ? 'Chọn chi nhánh và lịch thuê để xem giá.'
-    : (issues.pickupIssue ??
-      issues.returnIssue ??
-      (branchesReady && branches.length > 0 && !branches.includes(schedule.branch)
+    ? 'Chọn chi nhánh và ngày khi bạn muốn thuê.'
+    : issues.pickupIssue || issues.returnIssue
+      ? 'Lịch cũ không còn dùng được. Chọn lịch mới khi bạn muốn thuê.'
+      : branchesReady && branches.length > 0 && !branches.includes(schedule.branch)
         ? 'Chi nhánh này không còn nhận đặt thuê. Chọn chi nhánh khác.'
-        : undefined));
+        : undefined;
 
   const known = lines.map((line) => {
     const costume = catalog?.find((entry) => entry.id === line.costumeId);
@@ -294,7 +294,6 @@ export function CartPage({
       </div>
     );
 
-  const showEditor = editingSchedule || !!scheduleIssue;
   return (
     <div className="page cart-page">
       <h1>
@@ -305,7 +304,7 @@ export function CartPage({
         <div className="cart-schedule-top">
           <div>
             <h2 id="cart-schedule-heading">Lịch thuê</h2>
-            {schedule && (
+            {schedule && !scheduleIssue && (
               <p>
                 <strong>{schedule.branch}</strong>
                 <span>
@@ -314,25 +313,23 @@ export function CartPage({
               </p>
             )}
           </div>
-          {!showEditor && (
+          {!editingSchedule && (
             <button type="button" className="text-button" onClick={() => setEditingSchedule(true)}>
-              Đổi lịch
+              {scheduleIssue ? 'Chọn lịch' : 'Đổi lịch'}
             </button>
           )}
         </div>
-        {scheduleIssue && (
-          <p className="field-error" role="status">
-            {scheduleIssue}
-          </p>
-        )}
-        {showEditor && (
+        {scheduleIssue && <p className="muted">{scheduleIssue}</p>}
+        {editingSchedule && (
           <ScheduleEditor
             initial={
-              schedule ?? {
-                branch: branches[0] ?? '',
-                pickup: defaultRentalDate(1),
-                returnAt: defaultRentalDate(3),
-              }
+              schedule && !issues.pickupIssue && !issues.returnIssue
+                ? schedule
+                : {
+                    branch: schedule?.branch ?? branches[0] ?? '',
+                    pickup: defaultRentalDate(1),
+                    returnAt: defaultRentalDate(3),
+                  }
             }
             branches={branches}
             addresses={addresses}
@@ -340,7 +337,7 @@ export function CartPage({
               setEditingSchedule(false);
               edit({ lines, schedule: next });
             }}
-            onCancel={scheduleIssue ? undefined : () => setEditingSchedule(false)}
+            onCancel={() => setEditingSchedule(false)}
           />
         )}
       </section>
@@ -376,7 +373,7 @@ export function CartPage({
               go('detail', {
                 id: line.costumeId,
                 ...(option && apiMode ? { variantCode: line.variant } : {}),
-                ...schedule,
+                ...(scheduleIssue ? {} : schedule),
               });
             const usedElsewhere = new Set(
               lines.filter((_, other) => other !== index).map((entry) => entry.variantId),
@@ -520,13 +517,23 @@ export function CartPage({
             </button>
           ) : (
             <span className="muted">
-              {estimate.loading || loading ? 'Đang tính tiền…' : 'Chưa chọn món nào'}
+              {!chosen.length && !loading
+                ? 'Chưa chọn món nào'
+                : scheduleIssue
+                  ? 'Chọn lịch để xem tiền thuê'
+                  : 'Đang tính tiền…'}
             </span>
           )}
         </div>
-        <Button disabled={!checkoutDraft} loading={leaving} onClick={() => void checkout()}>
-          Đặt thuê ({chosenUnits})
-        </Button>
+        {scheduleIssue ? (
+          <Button disabled={editingSchedule} onClick={() => setEditingSchedule(true)}>
+            Chọn lịch thuê
+          </Button>
+        ) : (
+          <Button disabled={!checkoutDraft} loading={leaving} onClick={() => void checkout()}>
+            Đặt thuê ({chosenUnits})
+          </Button>
+        )}
         {checkoutIssue && (
           <p className="field-error cart-bar-issue" role="alert">
             {checkoutIssue}

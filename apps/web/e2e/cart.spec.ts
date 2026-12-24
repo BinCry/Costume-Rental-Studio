@@ -257,6 +257,13 @@ test('two costumes added from their pages are sent as one order', async ({ page 
   await cartLink(page, 2).click();
   await expect(page).toHaveURL(/\/gio-thue$/);
   await expect(row(page, lina.model.name)).toContainText('100.000');
+  // Kept for later: no schedule is needed until the customer wants to rent.
+  expect(studio.carts['customer-1'].schedule).toBeNull();
+  await expect(page.locator('.cart-total')).toContainText('Chọn lịch để xem tiền thuê');
+  await expect(checkout(page, 2)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Chọn lịch thuê' }).click();
+  await expect(page.getByLabel('Chi nhánh nhận và trả')).toBeFocused();
+  await page.getByRole('button', { name: 'Lưu lịch' }).click();
   await expect(row(page, mai.model.name)).toContainText('Còn 5 bộ theo lịch này');
   await expect(page.locator('.cart-total')).toContainText('400.000');
   await checkout(page, 2).click();
@@ -373,27 +380,42 @@ test('renting now checks out one costume and leaves the cart alone', async ({ pa
   expect(studio.calls.filter((call) => !call.startsWith('GET'))).toEqual([]);
 });
 
-test('a different schedule asks before changing the whole cart', async ({ page }) => {
+test('keeping a costume for later never asks about or changes the schedule', async ({ page }) => {
   const studio = await mockStudio(page, {
     carts: { 'customer-1': storedCart([{ variantId: lina.id, quantity: 1 }]) },
   });
-  const cart = () => studio.carts['customer-1'];
+  const schedule = () => studio.carts['customer-1'].schedule?.plannedStartAt;
   await openDetail(page, mai, later);
-  const dialog = page.getByRole('dialog', { name: 'Giỏ đang dùng lịch khác' });
   await addToCart(page);
-  await dialog.getByRole('button', { name: 'Đóng, không thêm vào giỏ' }).click();
-  await expect(dialog).toBeHidden();
-  expect(cart().items).toHaveLength(1);
-
-  await addToCart(page);
-  await dialog.getByRole('button', { name: 'Giữ lịch của giỏ' }).click();
   await expect(cartLink(page, 2)).toBeVisible();
-  expect(cart().schedule?.plannedStartAt).toBe(iso(period.pickup));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(schedule()).toBe(iso(period.pickup));
 
+  await openDetail(page, mai, { pickup: later.returnAt, returnAt: later.pickup });
+  await expect(page.getByRole('button', { name: 'Thuê ngay', exact: true })).toBeDisabled();
   await addToCart(page);
-  await dialog.getByRole('button', { name: 'Đổi cả giỏ sang lịch này' }).click();
   await expect(cartLink(page, 3)).toBeVisible();
-  expect(cart().schedule?.plannedStartAt).toBe(iso(later.pickup));
+  expect(schedule()).toBe(iso(period.pickup));
+});
+
+test('a cart opened after its dates have passed only needs a new schedule', async ({ page }) => {
+  const studio = await mockStudio(page, {
+    carts: {
+      'customer-1': storedCart([{ variantId: lina.id, quantity: 1 }], {
+        pickup: dateIn(-5),
+        returnAt: dateIn(-3),
+      }),
+    },
+  });
+  await page.goto('/gio-thue');
+  await expect(row(page, lina.model.name)).toContainText('100.000');
+  await expect(page.getByText('Lịch cũ không còn dùng được.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Chọn lịch', exact: true }).click();
+  await page.getByRole('button', { name: 'Lưu lịch' }).click();
+  await expect(checkout(page, 1)).toBeEnabled();
+  await expect
+    .poll(() => Date.parse(studio.carts['customer-1'].schedule!.plannedStartAt))
+    .toBeGreaterThan(Date.now());
 });
 
 test('a guest cart moves into the account once and never reaches the next customer', async ({
@@ -565,14 +587,14 @@ test('a retired costume and a past date are explained without losing the cart', 
   });
   await page.goto('/gio-thue');
   await expect(row(page, old.model.name)).toContainText('Mẫu này đã ngừng cho thuê');
-  await expect(page.getByText('Giờ nhận đã qua.', { exact: false }).first()).toBeVisible();
-  await expect(checkout(page, 1)).toBeDisabled();
+  await expect(page.getByText('Lịch cũ không còn dùng được.', { exact: false })).toBeVisible();
+  await expect(checkout(page, 1)).toHaveCount(0);
   await row(page, old.model.name).getByRole('button', { name: /^Xóa / }).click();
   await expect(row(page, old.model.name)).toHaveCount(0);
   await expect(row(page, lina.model.name)).toBeVisible();
   await expect.poll(() => studio.carts['customer-1'].items.length).toBe(1);
   await page.reload();
-  await expect(page.getByText('Giờ nhận đã qua.', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('Lịch cũ không còn dùng được.', { exact: false })).toBeVisible();
   await expect(row(page, old.model.name)).toHaveCount(0);
 });
 
@@ -606,6 +628,8 @@ test('a visitor keeps the chosen costumes when checkout is reloaded', async ({ p
   await page.goto('/trang-phuc/ao-dai-lina');
   await addToCart(page);
   await cartLink(page, 1).click();
+  await page.getByRole('button', { name: 'Chọn lịch thuê' }).click();
+  await page.getByRole('button', { name: 'Lưu lịch' }).click();
   await checkout(page, 1).click();
   await expect(page.getByRole('heading', { name: 'Trang phục · 1 bộ' })).toBeVisible();
   await page.reload();
@@ -632,18 +656,9 @@ test('the cart stays reachable on a phone without opening the menu', async ({ pa
     await page.setViewportSize({ width, height: 800 });
     await openDetail(page, mai, later);
     await expect(cartLink(page, 12)).toBeInViewport();
-    await addToCart(page);
-    const dialog = page.getByRole('dialog', { name: 'Giỏ đang dùng lịch khác' });
-    await expect(dialog).toBeVisible();
-    const [box, text] = await Promise.all([
-      dialog.boundingBox(),
-      dialog.getByText('Cả giỏ dùng chung').boundingBox(),
-    ]);
-    expect(text!.x - box!.x).toBeGreaterThanOrEqual(12);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
-    await page.keyboard.press('Escape');
   }
 });
 

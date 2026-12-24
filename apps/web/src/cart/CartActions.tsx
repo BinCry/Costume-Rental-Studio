@@ -1,13 +1,6 @@
 import { useState } from 'react';
-import { Button, DetailDialog } from '../components/ui';
-import { formatLocalDateTime } from '../utils/date-format';
-import {
-  CartLimitError,
-  cartUnits,
-  sameSchedule,
-  type CartLine,
-  type CartSchedule,
-} from './cartModel';
+import { Button } from '../components/ui';
+import { CartLimitError, cartUnits, type CartLine } from './cartModel';
 import type { CartSnapshot } from './cartStore';
 import { cartStore } from './useCart';
 
@@ -17,43 +10,29 @@ function wasRefused(error: unknown) {
   return status === 409 || status === 422;
 }
 
-function ScheduleText({ schedule }: { schedule: CartSchedule }) {
-  return (
-    <>
-      {schedule.branch}
-      <br />
-      {formatLocalDateTime(schedule.pickup)} → {formatLocalDateTime(schedule.returnAt)}
-    </>
-  );
-}
-
 export function CartActions({
   cart,
   line,
-  schedule,
-  disabled,
+  rentNowDisabled,
   onRentNow,
   onOpenCart,
 }: {
   cart: CartSnapshot;
   line: CartLine;
-  schedule?: CartSchedule;
-  disabled: boolean;
+  /** Only renting needs a valid schedule; the cart keeps costumes for later. */
+  rentNowDisabled: boolean;
   /** Checks out this costume alone, without touching the cart. */
   onRentNow: () => void;
   onOpenCart: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [choosing, setChoosing] = useState(false);
   const [result, setResult] = useState<{ variantId: string; message: string; added: boolean }>();
-  const cartSchedule = cart.state.schedule;
 
-  const store = async (nextSchedule?: CartSchedule) => {
-    setChoosing(false);
+  const addToCart = async () => {
     setBusy(true);
     setResult(undefined);
     try {
-      await cartStore.add(line, 'ADD', nextSchedule);
+      await cartStore.add(line, 'ADD');
       setResult({
         variantId: line.variantId,
         added: true,
@@ -71,29 +50,19 @@ export function CartActions({
       setBusy(false);
     }
   };
-  const addToCart = () => {
-    const mustChoose =
-      schedule &&
-      cartSchedule &&
-      cart.state.lines.length > 0 &&
-      Date.parse(cartSchedule.pickup) > Date.now() &&
-      !sameSchedule(schedule, cartSchedule);
-    if (mustChoose) setChoosing(true);
-    else void store(schedule);
-  };
 
   return (
     <>
       <div className="costume-detail-start">
         <Button
           variant="secondary"
-          disabled={disabled || cart.status === 'loading' || busy}
+          disabled={cart.status === 'loading' || busy}
           loading={busy}
-          onClick={addToCart}
+          onClick={() => void addToCart()}
         >
           Thêm vào giỏ
         </Button>
-        <Button disabled={disabled} onClick={onRentNow}>
+        <Button disabled={rentNowDisabled} onClick={onRentNow}>
           Thuê ngay
         </Button>
       </div>
@@ -112,36 +81,6 @@ export function CartActions({
           </>
         )}
       </p>
-      {choosing && cartSchedule && schedule && (
-        <DetailDialog
-          title="Giỏ đang dùng lịch khác"
-          closeLabel="Đóng, không thêm vào giỏ"
-          className="cart-schedule-dialog"
-          onClose={() => setChoosing(false)}
-        >
-          <p>Cả giỏ dùng chung một chi nhánh và một kỳ thuê.</p>
-          <dl className="cart-schedule-choices">
-            <div>
-              <dt>Lịch của giỏ</dt>
-              <dd>
-                <ScheduleText schedule={cartSchedule} />
-              </dd>
-            </div>
-            <div>
-              <dt>Lịch đang chọn</dt>
-              <dd>
-                <ScheduleText schedule={schedule} />
-              </dd>
-            </div>
-          </dl>
-          <div className="cart-schedule-actions">
-            <Button variant="secondary" onClick={() => void store()}>
-              Giữ lịch của giỏ
-            </Button>
-            <Button onClick={() => void store(schedule)}>Đổi cả giỏ sang lịch này</Button>
-          </div>
-        </DetailDialog>
-      )}
     </>
   );
 }

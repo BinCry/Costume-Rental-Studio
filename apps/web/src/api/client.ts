@@ -1955,14 +1955,13 @@ export const cartApi: CartApi = {
   async get() {
     return mapCart(await request<ApiCart>('/api/v1/cart'));
   },
-  async add(line, mode, schedule) {
+  async add(line, mode) {
     return mapCart(
       await request<ApiCart>('/api/v1/cart/items', {
         method: 'POST',
         body: JSON.stringify({
           ...cartItemBody(line),
           mode,
-          ...(schedule && { schedule: await cartScheduleBody(schedule) }),
         }),
       }),
     );

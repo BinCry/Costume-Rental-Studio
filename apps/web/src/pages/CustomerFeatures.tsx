@@ -550,8 +550,7 @@ export function CostumeDetailPage({
                     label: `${variant.size} / ${colorLabel(variant.color)}`,
                     active: true,
                   }}
-                  schedule={branch && pickup && due ? { branch, pickup, returnAt: due } : undefined}
-                  disabled={!!dateRangeIssue}
+                  rentNowDisabled={!!dateRangeIssue}
                   onOpenCart={() => go('cart')}
                   onRentNow={() =>
                     go('booking', {

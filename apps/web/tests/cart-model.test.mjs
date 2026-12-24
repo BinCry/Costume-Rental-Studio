@@ -34,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('cart model', () => {
   it('adds quantities but only ensures a line once', () => {
-    const one = addLine(emptyCart, line('a'), 'ADD', schedule);
+    const one = addLine({ ...emptyCart, schedule }, line('a'), 'ADD');
     expect(one).toMatchObject({ schedule, lines: [{ variantId: 'a', quantity: 1 }] });
     expect(addLine(one, line('a', 2), 'ADD').lines[0].quantity).toBe(3);
     expect(addLine(one, line('a'), 'ENSURE').lines[0].quantity).toBe(1);
