@@ -461,6 +461,7 @@ model Branch {
   crmCases           CrmCase[]
   capacityWindows    BranchCapacityWindow[]
   chatConversations  ChatConversation[]
+  carts              Cart[]
 
   @@map("branches")
 }
@@ -591,6 +592,7 @@ model CostumeVariant {
   units                 CostumeUnit[]
   orderItems            RentalOrderItem[]
   reviews               RentalReview[]
+  cartItems             CartItem[]
 
   @@index([modelId, status])
   @@map("costume_variants")
@@ -1157,8 +1159,37 @@ model Customer {
   interactions      CustomerInteraction[]
   crmCases          CrmCase[]
   reviews           RentalReview[]
+  cart              Cart?
 
   @@map("customers")
+}
+
+model Cart {
+  customerUserId String     @id @map("customer_user_id") @db.Uuid
+  pickupBranchId String?    @map("pickup_branch_id") @db.Uuid
+  plannedStartAt DateTime?  @map("planned_start_at") @db.Timestamptz(6)
+  plannedDueAt   DateTime?  @map("planned_due_at") @db.Timestamptz(6)
+  version        Int        @default(0)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customer       Customer   @relation(fields: [customerUserId], references: [userId], onDelete: Cascade)
+  pickupBranch   Branch?    @relation(fields: [pickupBranchId], references: [id], onDelete: SetNull)
+  items          CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  customerUserId String         @map("customer_user_id") @db.Uuid
+  variantId      String         @map("variant_id") @db.Uuid
+  quantity       Int
+  position       Int
+  cart           Cart           @relation(fields: [customerUserId], references: [customerUserId], onDelete: Cascade)
+  variant        CostumeVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@id([customerUserId, variantId])
+  @@index([variantId])
+  @@map("cart_items")
 }
 
 model CustomerInteraction {

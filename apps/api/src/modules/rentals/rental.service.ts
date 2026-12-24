@@ -12,6 +12,7 @@ import {
   requireActor,
   type AuthenticatedActor,
 } from '../auth/authorization.js';
+import { removeOrderedCartItems } from '../cart/cart.service.js';
 import { lockActiveBranch } from '../branches/branch.service.js';
 import type { PublicRentalEstimateInput } from '../public/public.schema.js';
 import { advanceDepositPlan } from './advance-deposit.js';
@@ -831,6 +832,12 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       await allocateOnlineOrder(tx, created, reservation.holdUntil ? 'HELD' : 'CONFIRMED');
     }
     await addEvent(tx, created.id, 'ORDER_CREATED', actor.id, undefined, status);
+    if (actor.id === input.customerUserId && input.channel === 'ONLINE')
+      await removeOrderedCartItems(
+        tx,
+        input.customerUserId,
+        input.items.map((item) => item.variantId),
+      );
     return reservation
       ? tx.rentalOrder.findUniqueOrThrow({ where: { id: created.id }, include: includeOrder() })
       : created;

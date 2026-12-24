@@ -58,6 +58,11 @@ export const openApiDocument = {
         'Customer-support cases and append-only interaction/history timelines. Staff are restricted to their assigned branches unless granted CRM ALL permissions.',
     },
     {
+      name: 'Cart',
+      description:
+        'Rental cart of the signed-in customer. One branch and period for the whole cart; items are not reserved.',
+    },
+    {
       name: 'Reviews',
       description:
         'Verified rental reviews. Customers can review each distinct variant after a recorded return; catalog managers can hide or restore published reviews.',
@@ -117,6 +122,25 @@ export const openApiDocument = {
       },
     },
     schemas: {
+      CartItemInput: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['variantId', 'quantity'],
+        properties: {
+          variantId: { type: 'string', format: 'uuid' },
+          quantity: { type: 'integer', minimum: 1, maximum: 50 },
+        },
+      },
+      CartSchedule: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['pickupBranchId', 'plannedStartAt', 'plannedDueAt'],
+        properties: {
+          pickupBranchId: { type: 'string', format: 'uuid' },
+          plannedStartAt: { type: 'string', format: 'date-time' },
+          plannedDueAt: { type: 'string', format: 'date-time' },
+        },
+      },
       CatalogStatus: { type: 'string', enum: ['ACTIVE', 'INACTIVE'] },
       BranchStatus: { type: 'string', enum: ['ACTIVE', 'INACTIVE'] },
       Branch: {
@@ -2699,6 +2723,115 @@ export const openApiDocument = {
         summary: 'Delete media',
         parameters: [{ $ref: '#/components/parameters/id' }],
         responses: { '204': { description: 'Media deleted' } },
+      },
+    },
+    '/cart': {
+      get: {
+        tags: ['Cart'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Get the rental cart of the signed-in customer',
+        responses: {
+          '200': { description: 'Cart loaded' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+        },
+      },
+      put: {
+        tags: ['Cart'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Replace the cart when its version still matches',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['expectedVersion', 'schedule', 'items'],
+                properties: {
+                  expectedVersion: { type: 'integer', minimum: 0 },
+                  schedule: {
+                    nullable: true,
+                    allOf: [{ $ref: '#/components/schemas/CartSchedule' }],
+                  },
+                  items: {
+                    type: 'array',
+                    maxItems: 50,
+                    items: { $ref: '#/components/schemas/CartItemInput' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Cart saved' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '409': { description: 'The cart changed, or a branch or variant is unavailable' },
+          '422': { description: 'The cart holds more than 50 units' },
+        },
+      },
+    },
+    '/cart/items': {
+      post: {
+        tags: ['Cart'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Add one variant to the cart',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['variantId', 'quantity'],
+                properties: {
+                  variantId: { type: 'string', format: 'uuid' },
+                  quantity: { type: 'integer', minimum: 1, maximum: 50 },
+                  mode: { type: 'string', enum: ['ADD', 'ENSURE'], default: 'ADD' },
+                  schedule: { $ref: '#/components/schemas/CartSchedule' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Cart saved' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '409': { description: 'The branch or variant is unavailable' },
+          '422': { description: 'The cart holds more than 50 units' },
+        },
+      },
+    },
+    '/cart/merge': {
+      post: {
+        tags: ['Cart'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Merge a guest cart; repeating the request gives the same cart',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['items'],
+                properties: {
+                  schedule: { $ref: '#/components/schemas/CartSchedule' },
+                  items: {
+                    type: 'array',
+                    maxItems: 50,
+                    items: { $ref: '#/components/schemas/CartItemInput' },
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Cart saved' },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '400': { description: 'Invalid guest cart' },
+        },
       },
     },
     '/reviews/catalog/{modelId}': {
