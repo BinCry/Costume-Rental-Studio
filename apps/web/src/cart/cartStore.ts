@@ -200,8 +200,7 @@ export function createCartStore(api: CartApi) {
             }
           }
           update({
-            notice:
-              'Chưa lưu được thay đổi vào giỏ. Lựa chọn trên trang này vẫn dùng được để đặt thuê.',
+            notice: 'Chưa lưu được thay đổi vừa rồi nên giỏ hiện lại như trước. Hãy thử sửa lại.',
           });
           return 'failed';
         }

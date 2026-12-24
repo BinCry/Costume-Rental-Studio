@@ -552,10 +552,12 @@ export function CostumeDetailPage({
                   }}
                   schedule={branch && pickup && due ? { branch, pickup, returnAt: due } : undefined}
                   disabled={!!dateRangeIssue}
-                  onOpenBooking={(stored) =>
+                  onOpenCart={() => go('cart')}
+                  onRentNow={() =>
                     go('booking', {
                       ...catalogContext,
-                      ...(stored ? { from: item.id } : { costume: item.id, variant: variant.code }),
+                      costume: item.id,
+                      variant: variant.apiId ? variant.code : `${variant.size} / ${variant.color}`,
                       branch,
                       pickup,
                       returnAt: due,

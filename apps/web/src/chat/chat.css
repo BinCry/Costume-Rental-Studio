@@ -618,19 +618,17 @@ body:has([role='dialog'][aria-modal='true']) .chat-launcher {
   }
 }
 
-/* Only narrow layouts put the sticky booking actions under the chat button. */
-@media (max-width: 1199px) {
-  .chat-launcher--booking {
-    inset-block-end: calc(var(--chat-bottom-gap) + 60px);
-  }
+/* Checkout prices and buttons sit on the right, so chat moves to the left as an icon. */
+.chat-launcher--booking {
+  inset-inline: calc(12px + env(safe-area-inset-left, 0px)) auto;
+  justify-content: center;
+  width: 48px;
+  padding: 0;
 }
-
-/* On phones the add buttons, prices and next step sit on the right, so chat moves to the left. */
+.chat-launcher--booking .chat-launcher-label {
+  display: none;
+}
 @media (max-width: 720px) {
-  .chat-launcher--booking {
-    inset-inline: calc(12px + env(safe-area-inset-left, 0px)) auto;
-    inset-block-end: var(--chat-bottom-gap);
-  }
   body:has(.chat-launcher--booking:not([hidden])) .site-footer-public {
     padding-bottom: 76px;
   }

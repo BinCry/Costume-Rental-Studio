@@ -832,7 +832,7 @@ export async function createOrder(actor: AuthenticatedActor, input: CreateOrderI
       await allocateOnlineOrder(tx, created, reservation.holdUntil ? 'HELD' : 'CONFIRMED');
     }
     await addEvent(tx, created.id, 'ORDER_CREATED', actor.id, undefined, status);
-    if (actor.id === input.customerUserId && input.channel === 'ONLINE')
+    if (input.fromCart && actor.id === input.customerUserId && input.channel === 'ONLINE')
       await removeOrderedCartItems(
         tx,
         input.customerUserId,

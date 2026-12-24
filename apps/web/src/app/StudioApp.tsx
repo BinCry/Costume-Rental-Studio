@@ -1,7 +1,8 @@
 import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, Feedback, Icon, Skeleton } from '../components/ui';
-import { cartUnits } from '../cart/cartModel';
+import { CartPage } from '../cart/CartPage';
+import { HeaderCart } from '../cart/CartPreview';
 import { cartStore, useCart } from '../cart/useCart';
 import { BrandLogoMark } from '../components/BrandLogoMark';
 import { SiteFooter } from '../components/SiteFooter';
@@ -69,11 +70,7 @@ const scenarios: { value: DemoScenario; label: string }[] = [
 ];
 type DemoRole = 'CUSTOMER' | 'SALES_STAFF' | 'INVENTORY_STAFF' | 'ADMIN';
 type ApiIdentity = Awaited<ReturnType<typeof currentUser>>;
-const guestCustomerNav: { screen: Screen; label: string }[] = [
-  { screen: 'booking', label: 'Đặt thuê' },
-];
 const customerNav: { screen: Screen; label: string }[] = [
-  ...guestCustomerNav,
   { screen: 'myRentals', label: 'Đơn của tôi' },
   { screen: 'account', label: 'Tài khoản' },
 ];
@@ -171,6 +168,7 @@ const isStaff = (screen: Screen) =>
   ![
     'catalog',
     'detail',
+    'cart',
     'booking',
     'myRentals',
     'myRentalDetail',
@@ -827,7 +825,6 @@ function StudioAppContent({
         : 'pending',
   );
   const showCart = !staff && !authScreen && cart.owner !== 'staff';
-  const cartUnitCount = cartUnits(cart.state.lines);
   const nav =
     staffSessionUnverified || (apiIdentity && !canActorAccessScreen(actorGroup, route.screen))
       ? []
@@ -839,7 +836,7 @@ function StudioAppContent({
           ? actorGroup === 'CUSTOMER'
             ? customerNav
             : [{ screen: 'account' as Screen, label: 'Tài khoản' }]
-          : guestCustomerNav;
+          : [];
   const navGroups = actorGroup === 'ADMIN' ? adminNavGroups : staffNavGroups;
   const shellActorGroup = apiIdentity || staff ? actorGroup : 'CUSTOMER';
   const actorLabel = staffNavigationPending
@@ -1106,23 +1103,12 @@ function StudioAppContent({
               </div>
             )}
             {showCart && (
-              <a
-                className="icon-button header-cart"
-                href={pathFor('booking')}
-                aria-label={`Giỏ thuê, ${cartUnitCount} bộ`}
-                title="Giỏ thuê"
-                onClick={(event) => {
-                  event.preventDefault();
-                  go('booking');
-                }}
-              >
-                <Icon name="bag" />
-                {cartUnitCount > 0 && (
-                  <span className="header-cart-count" aria-hidden="true">
-                    {cartUnitCount}
-                  </span>
-                )}
-              </a>
+              <HeaderCart
+                lines={cart.state.lines}
+                scenario={scenario}
+                go={go}
+                current={route.screen === 'cart'}
+              />
             )}
             {!staff && (
               <button
@@ -1637,18 +1623,19 @@ function StudioAppContent({
                 initialContext={p}
               />
             )}
-            {route.screen === 'booking' && cart.status === 'loading' && (
-              <div className="page booking-page">
-                <Skeleton label="Đang tải giỏ thuê" size="row" />
-              </div>
-            )}
-            {route.screen === 'booking' && cart.status !== 'loading' && (
-              <BookingPage
+            {route.screen === 'cart' && (
+              <CartPage
                 key={cart.loadId}
                 cart={cart}
                 scenario={scenario}
                 go={go}
-                costumeId={p.get('costume') ?? undefined}
+                renderChat={renderCustomerChat}
+              />
+            )}
+            {route.screen === 'booking' && (
+              <BookingPage
+                scenario={scenario}
+                go={go}
                 initialContext={p}
                 onCustomerCreated={setCustomerCode}
                 customerAuthenticated={Boolean(apiIdentity && actorGroup === 'CUSTOMER')}

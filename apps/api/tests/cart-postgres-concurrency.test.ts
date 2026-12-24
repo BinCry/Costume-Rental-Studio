@@ -167,6 +167,7 @@ describe.skipIf(!databaseTestUrl)('Rental cart with PostgreSQL', () => {
     return {
       ...input,
       clientRequestId: randomUUID(),
+      fromCart: true,
       ...(onlineDeposit && { onlineDeposit: true }),
       expectedQuote: {
         policyVersionId: quote.policy.id,
@@ -331,6 +332,12 @@ describe.skipIf(!databaseTestUrl)('Rental cart with PostgreSQL', () => {
     await add(red);
     await rentals.createOrder(customer, await booking(red, 9, true));
     expect((await carts.getCart(customer)).items).toEqual([]);
+  });
+
+  it('keeps the same costume in the cart when it is rented directly', async () => {
+    await add(red, 2);
+    await rentals.createOrder(customer, { ...(await booking(red, 11)), fromCart: undefined });
+    expect(lines(await carts.getCart(customer))).toEqual({ [red]: 2 });
   });
 
   it('keeps the cart when the order fails or staff create it', async () => {

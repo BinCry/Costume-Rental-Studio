@@ -1,6 +1,10 @@
+import { hasPendingRentalOrder } from '../api/client';
+import { hasBookingDraft } from '../pages/bookingResume';
+
 export type Screen =
   | 'catalog'
   | 'detail'
+  | 'cart'
   | 'booking'
   | 'myRentals'
   | 'myRentalDetail'
@@ -48,6 +52,7 @@ export interface Route {
 export const paths: Record<Screen, string> = {
   catalog: '/',
   detail: '/trang-phuc/:id',
+  cart: '/gio-thue',
   booking: '/dat-thue',
   myRentals: '/don-cua-toi',
   myRentalDetail: '/don-cua-toi/:order',
@@ -109,7 +114,11 @@ export function defaultPathForActor(actorGroup: ActorGroup) {
 
 export function portalAreaForScreen(screen: Screen): PortalArea {
   if (['login', 'register', 'forgotPassword'].includes(screen)) return 'AUTH';
-  if (['catalog', 'detail', 'booking', 'myRentals', 'myRentalDetail', 'account'].includes(screen))
+  if (
+    ['catalog', 'detail', 'cart', 'booking', 'myRentals', 'myRentalDetail', 'account'].includes(
+      screen,
+    )
+  )
     return 'CUSTOMER';
   if (
     [
@@ -144,7 +153,7 @@ export function portalAreaForPath(pathname: string): PortalArea | undefined {
     path === '/' ||
     path.startsWith('/trang-phuc/') ||
     path.startsWith('/don-cua-toi/') ||
-    ['/dat-thue', '/don-cua-toi', '/tai-khoan'].includes(path)
+    ['/gio-thue', '/dat-thue', '/don-cua-toi', '/tai-khoan'].includes(path)
   )
     return 'CUSTOMER';
   if (path === '/quan-tri' || path.startsWith('/quan-tri/')) return 'ADMIN';
@@ -226,6 +235,22 @@ export function readRoute(): Route {
       screen: parts[4] === 'giao' ? 'handover' : parts[4] === 'tra' ? 'return' : 'orders',
       params,
     };
+  }
+  if (path === paths.booking) {
+    const costume = params.get('costume');
+    // Checkout needs something to check out: old links go to the cart or to the costume.
+    const ready =
+      !!(costume && params.get('variant')) || hasPendingRentalOrder() || hasBookingDraft(params);
+    if (!ready) {
+      params.delete('costume');
+      params.delete('resume');
+      const target = costume
+        ? pathFor('detail', { ...Object.fromEntries(params), id: costume })
+        : pathFor('cart', Object.fromEntries(params));
+      window.history.replaceState(window.history.state, '', target);
+      if (costume) params.set('id', costume);
+      return { screen: costume ? 'detail' : 'cart', params };
+    }
   }
   const match = (Object.entries(paths) as [Screen, string][]).find(([, value]) => value === path);
   return { screen: match?.[0] ?? 'notFound', params };

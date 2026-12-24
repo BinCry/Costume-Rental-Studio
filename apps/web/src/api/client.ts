@@ -2161,6 +2161,7 @@ export async function createOrder(
     pickupBranchId: branchId,
     channel,
     ...(onlineDeposit && { onlineDeposit: true }),
+    ...(draft.fromCart && { fromCart: true }),
     plannedStartAt: new Date(draft.pickup).toISOString(),
     plannedDueAt: new Date(draft.returnAt).toISOString(),
     customerNote: draft.note || undefined,

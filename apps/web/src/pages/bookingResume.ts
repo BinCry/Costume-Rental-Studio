@@ -2,6 +2,20 @@ import type { BookingDraft } from '../fixtures/types';
 
 export const bookingDraftStorageKey = 'costume-rental.booking-draft.v1';
 
+export function storeBookingDraft(draft: BookingDraft) {
+  window.sessionStorage.setItem(
+    bookingDraftStorageKey,
+    JSON.stringify({ savedAt: Date.now(), draft }),
+  );
+}
+export function clearBookingDraft() {
+  try {
+    window.sessionStorage.removeItem(bookingDraftStorageKey);
+  } catch {
+    // Without session storage there is no draft to clear.
+  }
+}
+
 export interface ResumedBooking {
   draft: BookingDraft;
   expired: boolean;
@@ -72,4 +86,8 @@ export function readResumedBooking(
   } catch {
     return undefined;
   }
+}
+
+export function hasBookingDraft(context: URLSearchParams) {
+  return !!readResumedBooking(context, {} as BookingDraft)?.draft.items?.length;
 }
