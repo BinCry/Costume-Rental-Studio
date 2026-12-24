@@ -4613,7 +4613,7 @@ small {
   min-width: 760px;
 }
 .transfer-admin-table table {
-  min-width: 1080px;
+  min-width: 860px;
 }
 .policy-admin-table table {
   min-width: 1040px;
@@ -11574,7 +11574,6 @@ small {
 }
 @media (min-width: 768px) and (max-width: 1199px) {
   :is(
-      .transfer-admin-table,
       .employee-admin-table,
       .policy-admin-table,
       .review-admin-table,
@@ -11590,7 +11589,6 @@ small {
     z-index: 1;
   }
   :is(
-      .transfer-admin-table,
       .employee-admin-table,
       .policy-admin-table,
       .review-admin-table,
@@ -11601,7 +11599,6 @@ small {
     background: var(--work-portal-accent-soft, var(--surface-muted));
   }
   :is(
-      .transfer-admin-table,
       .employee-admin-table,
       .policy-admin-table,
       .review-admin-table,
