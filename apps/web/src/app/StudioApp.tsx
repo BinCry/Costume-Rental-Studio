@@ -1,6 +1,9 @@
 import type { ComponentProps } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, Icon, Skeleton } from '../components/ui';
+import { Button, Feedback, Icon, Skeleton } from '../components/ui';
+import { CartPage } from '../cart/CartPage';
+import { HeaderCart } from '../cart/CartPreview';
+import { cartStore, useCart } from '../cart/useCart';
 import { BrandLogoMark } from '../components/BrandLogoMark';
 import { SiteFooter } from '../components/SiteFooter';
 import { BranchDirectoryContext, useBranchDirectory } from '../components/useBranchOptions';
@@ -67,11 +70,7 @@ const scenarios: { value: DemoScenario; label: string }[] = [
 ];
 type DemoRole = 'CUSTOMER' | 'SALES_STAFF' | 'INVENTORY_STAFF' | 'ADMIN';
 type ApiIdentity = Awaited<ReturnType<typeof currentUser>>;
-const guestCustomerNav: { screen: Screen; label: string }[] = [
-  { screen: 'booking', label: 'Đặt thuê' },
-];
 const customerNav: { screen: Screen; label: string }[] = [
-  ...guestCustomerNav,
   { screen: 'myRentals', label: 'Đơn của tôi' },
   { screen: 'account', label: 'Tài khoản' },
 ];
@@ -169,6 +168,7 @@ const isStaff = (screen: Screen) =>
   ![
     'catalog',
     'detail',
+    'cart',
     'booking',
     'myRentals',
     'myRentalDetail',
@@ -815,6 +815,16 @@ function StudioAppContent({
     );
   };
   const authScreen = ['login', 'register', 'forgotPassword'].includes(route.screen);
+  const cart = useCart(
+    apiIdentity
+      ? actorGroup === 'CUSTOMER'
+        ? `customer:${apiIdentity.id}`
+        : 'staff'
+      : apiSessionReady
+        ? 'guest'
+        : 'pending',
+  );
+  const showCart = !staff && !authScreen && cart.owner !== 'staff';
   const nav =
     staffSessionUnverified || (apiIdentity && !canActorAccessScreen(actorGroup, route.screen))
       ? []
@@ -826,7 +836,7 @@ function StudioAppContent({
           ? actorGroup === 'CUSTOMER'
             ? customerNav
             : [{ screen: 'account' as Screen, label: 'Tài khoản' }]
-          : guestCustomerNav;
+          : [];
   const navGroups = actorGroup === 'ADMIN' ? adminNavGroups : staffNavGroups;
   const shellActorGroup = apiIdentity || staff ? actorGroup : 'CUSTOMER';
   const actorLabel = staffNavigationPending
@@ -1091,6 +1101,14 @@ function StudioAppContent({
                   Tạo tài khoản
                 </a>
               </div>
+            )}
+            {showCart && (
+              <HeaderCart
+                lines={cart.state.lines}
+                scenario={scenario}
+                go={go}
+                current={route.screen === 'cart'}
+              />
             )}
             {!staff && (
               <button
@@ -1422,6 +1440,26 @@ function StudioAppContent({
           </div>
         )}
 
+        {showCart && cart.notice && (
+          <Feedback
+            className="cart-notice"
+            tone="warning"
+            title="Giỏ thuê"
+            action={
+              cart.unmerged ? (
+                <Button variant="secondary" onClick={() => void cartStore.retry()}>
+                  Thử lại
+                </Button>
+              ) : (
+                <Button variant="secondary" onClick={cartStore.dismissNotice}>
+                  Đã hiểu
+                </Button>
+              )
+            }
+          >
+            {cart.notice}
+          </Feedback>
+        )}
         {productionConfigurationMissing ? (
           <div className="page">
             <div className="feedback feedback-danger" role="alert">
@@ -1578,17 +1616,26 @@ function StudioAppContent({
             {route.screen === 'detail' && (
               <CostumeDetailPage
                 key={p.get('id')}
+                cart={cart}
                 id={p.get('id') ?? ''}
                 scenario={scenario}
                 go={go}
                 initialContext={p}
               />
             )}
+            {route.screen === 'cart' && (
+              <CartPage
+                key={cart.loadId}
+                cart={cart}
+                scenario={scenario}
+                go={go}
+                renderChat={renderCustomerChat}
+              />
+            )}
             {route.screen === 'booking' && (
               <BookingPage
                 scenario={scenario}
                 go={go}
-                costumeId={p.get('costume') ?? undefined}
                 initialContext={p}
                 onCustomerCreated={setCustomerCode}
                 customerAuthenticated={Boolean(apiIdentity && actorGroup === 'CUSTOMER')}

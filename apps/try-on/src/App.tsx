@@ -1076,8 +1076,8 @@ export default function App() {
           >
             Thử đồ ảo
           </a>
-          <a href="/dat-thue" onClick={() => setMobileMenuOpen(false)}>
-            Đặt thuê
+          <a href="/gio-thue" onClick={() => setMobileMenuOpen(false)}>
+            Giỏ thuê
           </a>
           {studioSignedIn && (
             <>

@@ -1,5 +1,7 @@
 import { compareSizes } from '../components/support';
 import { colorLabel, unitStatusLabels } from '../components/statusLabels';
+import type { CartLine, CartSchedule, CartState } from '../cart/cartModel';
+import type { CartApi } from '../cart/cartStore';
 import type { BookingDraft, CatalogItem, Order, QueueTask, QuoteSnapshot } from '../fixtures/types';
 import { bookingItems } from '../fixtures/types';
 import type {
@@ -23,6 +25,7 @@ import type {
 } from '../fixtures/studio';
 import { formatCalendarDate, formatVietnamDateTime as formatDate } from '../utils/date-format';
 import { caseHistoryText, interactionText } from '../utils/crm-labels';
+import { toDateTimeLocal } from '../utils/rental-period';
 
 function optionalText(value: string | null | undefined): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -741,6 +744,10 @@ function apiErrorMessage(status: number, code: string) {
 
     IDEMPOTENCY_CONFLICT:
       'Thao tác này vừa được gửi trước đó. Tải lại đơn để xem đã được ghi chưa, tránh thu hoặc hoàn hai lần.',
+    CART_CHANGED: 'Giỏ vừa được sửa trên thiết bị khác. Hãy xem lại giỏ mới nhất.',
+    CART_LIMIT: 'Giỏ chứa tối đa 50 bộ. Hãy bớt đồ trong giỏ trước khi thêm.',
+    BRANCH_UNAVAILABLE: 'Chi nhánh này hiện không nhận đặt thuê. Hãy chọn chi nhánh khác.',
+    VARIANT_INACTIVE: 'Mẫu hoặc size/màu này đã ngừng cho thuê. Hãy chọn mẫu khác.',
     QUOTE_CHANGED: 'Báo giá đã đổi trước khi tạo yêu cầu. Hãy xem lại giá mới rồi gửi lại.',
     QUOTE_CONTEXT_MISSING: 'Hãy tải lại báo giá trước khi gửi yêu cầu.',
     INVALID_ORDER_TRANSITION: 'Đơn đã chuyển sang trạng thái khác. Hãy tải lại trước khi thao tác.',
@@ -1889,6 +1896,110 @@ function resolveBookingVariant(line: { costumeId: string; variant: string }) {
   return variant?.modelId === line.costumeId ? variant : undefined;
 }
 
+interface ApiCart {
+  version: number;
+  pickupBranchId: string | null;
+  pickupBranchName: string | null;
+  plannedStartAt: string | null;
+  plannedDueAt: string | null;
+  items: {
+    variantId: string;
+    variantCode: string;
+    modelId: string;
+    modelName: string;
+    sizeCode: string;
+    colorCode: string;
+    quantity: number;
+    active: boolean;
+  }[];
+}
+function mapCart(cart: ApiCart): CartState {
+  if (cart.pickupBranchId && cart.pickupBranchName)
+    branchIds.set(cart.pickupBranchName, cart.pickupBranchId);
+  return {
+    version: cart.version,
+    ...(cart.pickupBranchName &&
+      cart.plannedStartAt &&
+      cart.plannedDueAt && {
+        schedule: {
+          branch: cart.pickupBranchName,
+          pickup: toDateTimeLocal(cart.plannedStartAt),
+          returnAt: toDateTimeLocal(cart.plannedDueAt),
+        },
+      }),
+    lines: cart.items.map((item) => ({
+      variantId: item.variantId,
+      costumeId: item.modelId,
+      variant: item.variantCode,
+      quantity: item.quantity,
+      name: item.modelName,
+      label: `${item.sizeCode} / ${colorLabel(item.colorCode)}`,
+      active: item.active,
+    })),
+  };
+}
+async function cartScheduleBody(schedule: CartSchedule) {
+  if (!branchIds.has(schedule.branch)) await listBranches();
+  const pickupBranchId = branchIds.get(schedule.branch);
+  if (!pickupBranchId)
+    throw new ApiClientError(409, 'BRANCH_UNAVAILABLE', apiErrorMessage(409, 'BRANCH_UNAVAILABLE'));
+  return {
+    pickupBranchId,
+    plannedStartAt: new Date(schedule.pickup).toISOString(),
+    plannedDueAt: new Date(schedule.returnAt).toISOString(),
+  };
+}
+const cartItemBody = ({ variantId, quantity }: CartLine) => ({ variantId, quantity });
+
+export const cartApi: CartApi = {
+  async get() {
+    return mapCart(await request<ApiCart>('/api/v1/cart'));
+  },
+  async add(line, mode) {
+    return mapCart(
+      await request<ApiCart>('/api/v1/cart/items', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...cartItemBody(line),
+          mode,
+        }),
+      }),
+    );
+  },
+  async replace(cart) {
+    return mapCart(
+      await request<ApiCart>('/api/v1/cart', {
+        method: 'PUT',
+        // The last edit is sent while the page is closing.
+        keepalive: true,
+        body: JSON.stringify({
+          expectedVersion: cart.version,
+          schedule: cart.schedule ? await cartScheduleBody(cart.schedule) : null,
+          items: cart.lines.map(cartItemBody),
+        }),
+      }),
+    );
+  },
+  async merge(cart) {
+    // A branch that has closed must not stop the chosen costumes from reaching the account.
+    const schedule =
+      cart.schedule &&
+      (await cartScheduleBody(cart.schedule).catch((error: unknown) => {
+        if (error instanceof ApiClientError && error.code === 'BRANCH_UNAVAILABLE')
+          return undefined;
+        throw error;
+      }));
+    const merged = await request<{
+      cart: ApiCart;
+      skipped: { variantId: string; reason: 'LIMIT' | 'INACTIVE' }[];
+    }>('/api/v1/cart/merge', {
+      method: 'POST',
+      body: JSON.stringify({ ...(schedule && { schedule }), items: cart.lines.map(cartItemBody) }),
+    });
+    return { cart: mapCart(merged.cart), skipped: merged.skipped };
+  },
+};
+
 export async function getQuote(
   draft: BookingDraft,
   options: {
@@ -2049,6 +2160,7 @@ export async function createOrder(
     pickupBranchId: branchId,
     channel,
     ...(onlineDeposit && { onlineDeposit: true }),
+    ...(draft.fromCart && { fromCart: true }),
     plannedStartAt: new Date(draft.pickup).toISOString(),
     plannedDueAt: new Date(draft.returnAt).toISOString(),
     customerNote: draft.note || undefined,

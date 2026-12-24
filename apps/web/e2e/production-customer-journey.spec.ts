@@ -28,8 +28,8 @@ test('public catalog stays usable at phone width without horizontal overflow', a
 });
 
 test('guest can open the rental estimate before account access', async ({ page }) => {
-  await page.goto('/dat-thue');
+  await page.goto('/trang-phuc/ao-dai-lina');
+  await page.getByRole('button', { name: 'Thuê ngay', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Gửi yêu cầu thuê' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Chọn bộ, lịch & báo giá' })).toBeVisible();
-  await expect(page.getByText('Đăng nhập để tiếp tục')).toHaveCount(0);
+  await expect(page.locator('.confirm-summary')).toContainText('Tổng dự kiến');
 });

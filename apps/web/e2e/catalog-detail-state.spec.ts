@@ -599,7 +599,7 @@ test('flags reversed and equal dates at the return field before a public availab
   await expect(due).toHaveAccessibleDescription('Thời điểm trả phải sau thời điểm nhận.');
   await due.fill('05/04/2028 10:00');
   await expect(due).toHaveAttribute('aria-invalid', 'true');
-  await expect(page.getByRole('button', { name: 'Bắt đầu đặt thuê' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Thuê ngay' })).toBeDisabled();
   expect(requests).toHaveLength(0);
 
   await due.fill('06/04/2028 10:00');
@@ -611,12 +611,12 @@ test('flags reversed and equal dates at the return field before a public availab
   expect(query.get('pickupBranchId')).toBe('branch-1');
   expect(query.get('plannedStartAt')).toBe(new Date('2028-04-05T10:00').toISOString());
   expect(query.get('plannedDueAt')).toBe(new Date('2028-04-06T10:00').toISOString());
-  await expect(page.getByRole('button', { name: 'Bắt đầu đặt thuê' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Thuê ngay' })).toBeEnabled();
 
   const pickup = page.getByRole('textbox', { name: 'Nhận', exact: true });
   await pickup.fill('01/11/2020 10:00');
   await expect(pickup).toHaveAccessibleDescription('Giờ nhận đã qua. Chọn giờ sau hiện tại.');
-  await expect(page.getByRole('button', { name: 'Bắt đầu đặt thuê' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Thuê ngay' })).toBeDisabled();
   expect(requests).toHaveLength(1);
 });
 

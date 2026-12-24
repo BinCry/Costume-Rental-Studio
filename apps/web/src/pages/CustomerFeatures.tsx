@@ -58,6 +58,8 @@ import {
 import { useBranchOptions } from '../components/useBranchOptions';
 import { BranchAddressNote } from '../components/BranchAddressNote';
 import { isValidPhone } from '../utils/phone';
+import { CartActions } from '../cart/CartActions';
+import type { CartSnapshot } from '../cart/cartStore';
 import { rentalPeriodIssues } from '../utils/rental-period';
 import {
   formatLocalDateTime,
@@ -145,11 +147,13 @@ export function CostumeDetailPage({
   scenario,
   go,
   initialContext,
+  cart,
 }: {
   id: string;
   scenario: DemoScenario;
   go: Navigate;
   initialContext: URLSearchParams;
+  cart: CartSnapshot;
 }) {
   const loadDetails = useMemo(() => loadCostumeDetails(id), [id]);
   const { loading, error, data, retry } = useFixtureResource(scenario, loadDetails);
@@ -535,23 +539,30 @@ export function CostumeDetailPage({
                           : null)}
                   </Feedback>
                 </Panel>
-                <div className="costume-detail-start">
-                  <Button
-                    disabled={!!dateRangeIssue}
-                    onClick={() =>
-                      go('booking', {
-                        ...catalogContext,
-                        costume: item.id,
-                        variant: variant.code,
-                        branch,
-                        pickup,
-                        returnAt: due,
-                      })
-                    }
-                  >
-                    Bắt đầu đặt thuê
-                  </Button>
-                </div>
+                <CartActions
+                  cart={cart}
+                  line={{
+                    variantId: variant.apiId ?? `${item.id}|${variant.size} / ${variant.color}`,
+                    costumeId: item.id,
+                    variant: variant.apiId ? variant.code : `${variant.size} / ${variant.color}`,
+                    quantity: 1,
+                    name: item.name,
+                    label: `${variant.size} / ${colorLabel(variant.color)}`,
+                    active: true,
+                  }}
+                  rentNowDisabled={!!dateRangeIssue}
+                  onOpenCart={() => go('cart')}
+                  onRentNow={() =>
+                    go('booking', {
+                      ...catalogContext,
+                      costume: item.id,
+                      variant: variant.apiId ? variant.code : `${variant.size} / ${variant.color}`,
+                      branch,
+                      pickup,
+                      returnAt: due,
+                    })
+                  }
+                />
                 {hasExtraDetails && (
                   <details className="costume-detail-extra" open>
                     <summary>Chi tiết trang phục</summary>

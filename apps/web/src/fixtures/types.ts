@@ -164,6 +164,8 @@ export interface BookingDraft {
   name: string;
   phone: string;
   note: string;
+  /** Checked out from the cart, so the ordered items leave it. */
+  fromCart?: boolean;
 }
 
 export function bookingItems(draft: BookingDraft) {

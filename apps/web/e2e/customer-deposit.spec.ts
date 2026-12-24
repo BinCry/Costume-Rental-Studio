@@ -101,6 +101,24 @@ for (const advance of [false, true]) {
       const responses: Record<string, () => unknown> = {
         '/api/v1/auth/me': () => customer,
         '/api/v1/customers/me': () => customer,
+        '/api/v1/cart': () => ({
+          version: 1,
+          pickupBranchId: branch.id,
+          pickupBranchName: branch.name,
+          plannedStartAt: new Date(pickup).toISOString(),
+          plannedDueAt: new Date(returnAt).toISOString(),
+          items: (orderStatus ? [] : [variant, largeVariant]).map((item, index) => ({
+            variantId: item.id,
+            variantCode: item.variantCode,
+            modelId: item.modelId,
+            modelName: item.model.name,
+            sizeCode: item.sizeCode,
+            colorCode: item.colorCode,
+            quantity: 2 - index,
+            active: true,
+          })),
+        }),
+        '/api/v1/public/rental-estimate': () => responses['/api/v1/rentals/quotes'](),
         '/api/v1/public/branches': () => ({ items: [branch] }),
         '/api/v1/public/catalog/variants': () => ({
           items: [variant, largeVariant, extraLargeVariant],
@@ -158,9 +176,11 @@ for (const advance of [false, true]) {
           const body = route.request().postDataJSON() as {
             items: unknown;
             onlineDeposit?: boolean;
+            fromCart?: boolean;
             expectedQuote: { advanceDepositVnd?: number };
           };
           expect(body.items).toEqual(expectedItems);
+          expect(body.fromCart).toBe(true);
           expect(body.onlineDeposit).toBe(advance ? true : undefined);
           if (advance) expect(body.expectedQuote.advanceDepositVnd).toBe(75_000);
           orderStatus = advance ? 'PENDING_DEPOSIT' : 'PENDING_CONFIRMATION';
@@ -193,32 +213,13 @@ for (const advance of [false, true]) {
         sessionStorage.setItem('costume-rental.access-token', 'e2e-customer-token'),
       );
       await page.setViewportSize({ width: 390, height: 844 });
-      const params = new URLSearchParams({
-        costume: variant.modelId,
-        variant: variant.variantCode,
-        branch: branch.name,
-        pickup,
-        returnAt,
-      });
-      await page.goto(`/dat-thue?${params}`);
-      await page.getByLabel('Size / màu · dòng 1').selectOption(variant.variantCode);
-      const costume = page.getByRole('group', { name: variant.model.name, exact: true });
-      await costume.getByRole('button', { name: /Thêm size\/màu/ }).click();
-      const secondSize = costume.getByLabel('Size / màu · dòng 2');
-      await expect(secondSize).toHaveValue('');
-      await expect(secondSize).toBeFocused();
-      await expect(secondSize.locator(`option[value="${variant.variantCode}"]`)).toHaveCount(0);
-      await secondSize.selectOption(largeVariant.variantCode);
-      await costume.getByLabel('Số bộ', { exact: true }).first().fill('2');
-      await expect(page.locator('.booking-mobile-summary > summary')).toContainText('3 bộ đã chọn');
-      await page.getByRole('button', { name: 'Xem báo giá', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Báo giá', exact: true })).toBeFocused();
-      await expect(page.getByText('Áo dài mẫu · M / Đỏ · 2 bộ', { exact: true })).toBeVisible();
-      await expect(page.getByText('Áo dài mẫu · L / Đỏ · 1 bộ', { exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Liên hệ & gửi', exact: true }).click();
+      await page.goto('/gio-thue');
+      await expect(page.getByText('3 bộ', { exact: false }).first()).toBeVisible();
+      await page.getByRole('button', { name: 'Đặt thuê (3)', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Trang phục · 3 bộ' })).toBeVisible();
       const estimate = page.locator('.confirm-summary');
       await expect(estimate.getByText('Tiền thuê', { exact: true })).toBeVisible();
-      await expect(estimate.getByText('Tiền cọc', { exact: true })).toBeVisible();
+      await expect(estimate.getByText('Tiền cọc (hoàn lại)', { exact: true })).toBeVisible();
       await page.getByLabel('Tên liên hệ', { exact: true }).fill(customer.displayName);
       await page.getByLabel('Số điện thoại', { exact: true }).fill(customer.phone);
       if (advance) {
@@ -248,7 +249,7 @@ for (const advance of [false, true]) {
         ).toBeVisible();
         return;
       }
-      await expect(estimate.getByText('Chưa cần thanh toán', { exact: true })).toBeVisible();
+      await expect(page.getByText('Chưa cần thanh toán', { exact: false })).toBeVisible();
       await page.getByRole('button', { name: 'Gửi yêu cầu thuê', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Yêu cầu đã được tạo' })).toBeVisible();
       await page.getByRole('button', { name: 'Theo dõi yêu cầu' }).click();

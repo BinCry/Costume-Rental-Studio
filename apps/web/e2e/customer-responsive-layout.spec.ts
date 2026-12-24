@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const customerRoutes = [
   '/',
-  '/dat-thue',
+  '/gio-thue',
+  '/dat-thue?costume=ao-dai-lina&variant=M',
   '/dang-nhap',
   '/dang-ky',
   '/quen-mat-khau',
@@ -35,6 +36,7 @@ test('public footer links to each social channel', async ({ page }) => {
 test('customer pages do not clip content or overflow at common viewport widths', async ({
   page,
 }) => {
+  test.slow(); // Ten pages at nine widths.
   for (const route of customerRoutes) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(route, { waitUntil: 'domcontentloaded' });
@@ -127,7 +129,6 @@ test('auth screens go home through the logo and keep the mobile menu', async ({ 
     await menu.press('Enter');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
     await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeFocused();
-    await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(navigation).toBeHidden();
     await expect(menu).toBeFocused();
@@ -150,7 +151,8 @@ test('guest navigation keeps private destinations out and shows one desktop auth
   const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
   await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeVisible();
-  await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Giỏ thuê, 0 bộ', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đơn của tôi', exact: true })).toHaveCount(0);
   await expect(navigation.getByRole('link', { name: 'Tài khoản', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(1);
@@ -219,7 +221,10 @@ test.describe('customer login navigation', () => {
 
   for (const { label, next } of [
     { label: 'opens the home page without a return path', next: '' },
-    { label: 'returns to an in-progress booking', next: '/dat-thue?source=catalog' },
+    {
+      label: 'returns to an in-progress booking',
+      next: '/dat-thue?costume=model-1&variant=CODE-1',
+    },
   ]) {
     test(`Google login ${label}`, async ({ page, baseURL }) => {
       let googleSignedIn = false;

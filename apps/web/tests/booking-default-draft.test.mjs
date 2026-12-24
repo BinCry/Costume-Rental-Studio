@@ -29,7 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderBooking(costumeId, customerAuthenticated = false) {
+async function renderBooking(context, customerAuthenticated = false) {
   const React = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { BookingPage } = await import('../src/pages/BookingPage.tsx');
@@ -46,20 +46,24 @@ async function renderBooking(costumeId, customerAuthenticated = false) {
     React.createElement(BookingWithBranches, {
       scenario: 'normal',
       go: () => undefined,
-      costumeId,
-      initialContext: new URLSearchParams(),
+      initialContext: new URLSearchParams(context),
       customerAuthenticated,
     }),
   );
 }
 
-describe('booking form before a costume is chosen (live API mode)', () => {
-  it('does not preselect the sample costume that is not in the catalog', async () => {
-    const html = await renderBooking(undefined);
+describe('checkout (live API mode)', () => {
+  it('waits for the catalog before a linked costume can be ordered', async () => {
+    const html = await renderBooking('costume=model-1&variant=CODE-1&branch=Quận 1');
+    expect(html).toContain('Trang phục · 1 bộ');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Đăng nhập để gửi yêu cầu/);
+  });
 
-    expect(html).toContain('Đang tải danh sách trang phục');
-    expect(html).not.toContain('booking-mobile-summary');
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>Xem báo giá/);
+  it('does not preselect the sample costume that is not in the catalog', async () => {
+    const html = await renderBooking('');
+
+    expect(html).toContain('Chưa có trang phục để đặt');
+    expect(html).toContain('Về giỏ thuê');
     expect(html).not.toContain('Áo dài Lina');
     expect(html).not.toContain('Hồng phấn');
   });
@@ -76,9 +80,9 @@ describe('booking form before a costume is chosen (live API mode)', () => {
         quantity: 1,
       },
     });
-    const html = await renderBooking(undefined, true);
+    const html = await renderBooking('', true);
     expect(html).toContain('Kiểm tra yêu cầu vừa gửi');
     expect(html).toContain('Kiểm tra và tiếp tục lần gửi trước');
-    expect(html).not.toContain('Xem báo giá');
+    expect(html).not.toContain('Trang phục ·');
   });
 });

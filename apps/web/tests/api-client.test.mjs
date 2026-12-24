@@ -1794,3 +1794,60 @@ describe('web API client session and error handling', () => {
     }
   });
 });
+
+it('sends the cart with branch ids and exact times, and reads it back unchanged', async () => {
+  values.set(accessTokenKey, 'access-token');
+  const schedule = {
+    branch: 'Chi nhánh Quận 1',
+    pickup: '2099-01-02T10:00',
+    returnAt: '2099-01-04T18:30',
+  };
+  const line = {
+    variantId: 'variant-1',
+    costumeId: 'model-1',
+    variant: 'LINA-M',
+    quantity: 2,
+    name: 'Lina',
+    label: 'M / Đỏ',
+    active: true,
+  };
+  globalThis.fetch.mockImplementation((url, init) => {
+    if (url.includes('/public/branches'))
+      return Promise.resolve(success({ items: [{ id: 'branch-1', name: schedule.branch }] }));
+    const body = JSON.parse(init.body);
+    return Promise.resolve(
+      success({
+        version: body.expectedVersion + 1,
+        pickupBranchName: schedule.branch,
+        ...body.schedule,
+        items: [
+          {
+            ...body.items[0],
+            variantCode: 'LINA-M',
+            modelId: 'model-1',
+            modelName: 'Lina',
+            sizeCode: 'M',
+            colorCode: 'RED',
+            active: true,
+          },
+        ],
+      }),
+    );
+  });
+  const { cartApi } = await import('../src/api/client.ts');
+  const saved = await cartApi.replace({ version: 4, schedule, lines: [line] });
+  const [url, init] = globalThis.fetch.mock.calls.at(-1);
+  expect(url).toBe('https://api.example.test/api/v1/cart');
+  expect(init.method).toBe('PUT');
+  expect(init.keepalive).toBe(true);
+  expect(JSON.parse(init.body)).toEqual({
+    expectedVersion: 4,
+    schedule: {
+      pickupBranchId: 'branch-1',
+      plannedStartAt: new Date(schedule.pickup).toISOString(),
+      plannedDueAt: new Date(schedule.returnAt).toISOString(),
+    },
+    items: [{ variantId: 'variant-1', quantity: 2 }],
+  });
+  expect(saved).toMatchObject({ version: 5, schedule, lines: [{ costumeId: 'model-1' }] });
+});

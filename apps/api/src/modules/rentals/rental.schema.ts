@@ -83,6 +83,8 @@ export const createOrderSchema = orderBase
     expectedQuote: expectedQuoteSchema.optional(),
     clientRequestId: z.uuid().optional(),
     onlineDeposit: z.boolean().optional(),
+    /** The order was placed from the cart, so its items leave the cart. */
+    fromCart: z.boolean().optional(),
   })
   .superRefine((value, context) => {
     // A replay can arrive after pickup time; the service checks the date for new orders.

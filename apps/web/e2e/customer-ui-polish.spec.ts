@@ -94,10 +94,10 @@ test('the unavailable note stays inside the costume card', async ({ page }) => {
   }
 });
 
-test('the chat button leaves the add buttons and footer text uncovered', async ({ page }) => {
+test('the chat button leaves the checkout buttons and footer text uncovered', async ({ page }) => {
   await mockCatalog(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/dat-thue');
+  await page.goto('/dat-thue?costume=ao-dai-lina&variant=M');
   const launcher = page.locator('.chat-launcher');
   await expect(launcher).toBeVisible();
   const box = (await launcher.boundingBox())!;
