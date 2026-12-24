@@ -2458,7 +2458,9 @@ export function BranchesPage({
                         ngừng chi nhánh khi lưu.
                       </Feedback>
                     )}
-                    <div className={branchHasUnsavedChanges ? 'editor-save-bar' : undefined}>
+                    <div
+                      className={`form-save-row ${branchHasUnsavedChanges ? 'editor-save-bar' : ''}`}
+                    >
                       <Button
                         disabled={closingExisting && hasObligations}
                         loading={busy}

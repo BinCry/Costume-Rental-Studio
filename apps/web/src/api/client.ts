@@ -693,8 +693,7 @@ function apiErrorMessage(status: number, code: string) {
     PROMOTION_LIMIT_REACHED: 'Mã ưu đãi đã hết lượt sử dụng cho bạn hoặc toàn hệ thống.',
     PROMOTION_CODE_CONFLICT: 'Mã ưu đãi này đã được sử dụng. Hãy chọn mã khác.',
     PROMOTION_EXPIRED: 'Mã ưu đãi đã hết hạn nên không thể bật lại.',
-    RENTAL_START_IN_PAST:
-      'Giờ nhận đã qua. Hãy chọn ngày giờ nhận trong tương lai rồi tải lại báo giá.',
+    RENTAL_START_IN_PAST: 'Giờ nhận đã qua. Chọn giờ sau hiện tại rồi tải lại báo giá.',
     PROMOTION_IMMUTABLE:
       'Mã đã được dùng trên đơn thuê; không thể thay đổi mã hoặc điều kiện giảm giá đã chốt.',
     ASSESSMENT_REQUIRED:
