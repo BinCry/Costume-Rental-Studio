@@ -906,7 +906,6 @@ export function CatalogAdminPage({
                           <th scope="col">Giá thuê từ</th>
                           <th scope="col">Cọc từ</th>
                           <th scope="col">Trạng thái</th>
-                          <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -919,12 +918,32 @@ export function CatalogAdminPage({
                           .map((item) => (
                             <tr
                               key={item.id}
-                              className={detailOpen && selected === item.id ? 'selected' : ''}
+                              className={`row-clickable ${detailOpen && selected === item.id ? 'selected' : ''}`}
+                              onClick={() => {
+                                if (mediaBusy || busy) return;
+                                if (detailOpen && selected === item.id) return;
+                                if (hasUnsavedCatalogDraft && selected !== item.id) {
+                                  setPendingCatalogTarget(item.id);
+                                } else if (selected === item.id) {
+                                  setDetailOpen(true);
+                                } else {
+                                  selectExistingModel(item.id);
+                                }
+                              }}
                             >
                               <td data-label="Mã mẫu">
                                 {item.modelCode?.trim() ? item.modelCode : item.id}
                               </td>
-                              <td data-label="Tên mẫu">{item.name}</td>
+                              <td data-label="Tên mẫu">
+                                <button
+                                  type="button"
+                                  className="row-open"
+                                  disabled={mediaBusy || busy}
+                                  aria-label={`Chi tiết mẫu ${item.name}`}
+                                >
+                                  {item.name}
+                                </button>
+                              </td>
                               <td data-label="Danh mục">{item.category}</td>
                               <td data-label="Biến thể">{item.variants.length}</td>
                               <td data-label="Giá thuê từ">
@@ -942,26 +961,6 @@ export function CatalogAdminPage({
                                   text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang bán'}
                                   tone={item.status === 'INACTIVE' ? 'neutral' : 'success'}
                                 />
-                              </td>
-                              <td data-label="Chi tiết">
-                                <Button
-                                  type="button"
-                                  variant="quiet"
-                                  disabled={mediaBusy || busy}
-                                  aria-label={`Chi tiết mẫu ${item.name}`}
-                                  onClick={() => {
-                                    if (detailOpen && selected === item.id) return;
-                                    if (hasUnsavedCatalogDraft && selected !== item.id) {
-                                      setPendingCatalogTarget(item.id);
-                                    } else if (selected === item.id) {
-                                      setDetailOpen(true);
-                                    } else {
-                                      selectExistingModel(item.id);
-                                    }
-                                  }}
-                                >
-                                  Chi tiết
-                                </Button>
                               </td>
                             </tr>
                           ))}
@@ -1878,20 +1877,41 @@ export function EmployeesPage({
                           <th scope="col">Vai trò</th>
                           <th scope="col">Tài khoản</th>
                           <th scope="col">Làm việc</th>
-                          <th scope="col">Chi tiết</th>
                         </tr>
                       </thead>
                       <tbody>
                         {visibleEmployees.map((employee) => (
                           <tr
                             key={employee.code}
-                            className={
-                              detailOpen && person.code === employee.code ? 'selected' : ''
-                            }
+                            className={`row-clickable ${detailOpen && person.code === employee.code ? 'selected' : ''}`}
+                            onClick={() => {
+                              if (busy) return;
+                              if (detailOpen && selected === employee.code) return;
+                              if (editing && selected !== employee.code) {
+                                setPendingEmployee(employee.code);
+                                return;
+                              }
+                              if (selected === employee.code) {
+                                setDetailOpen(true);
+                                return;
+                              }
+                              setSelected(employee.code);
+                              setEditing(undefined);
+                              setCreatingEmployee(false);
+                              setIssue('');
+                              setDetailOpen(true);
+                            }}
                           >
                             <td data-label="Nhân viên">
                               <span className="employee-admin-person">
-                                <strong>{employee.name}</strong>
+                                <button
+                                  type="button"
+                                  className="row-open"
+                                  disabled={busy}
+                                  aria-label={`Chi tiết nhân viên ${employee.name}`}
+                                >
+                                  {employee.name}
+                                </button>
                                 <small className="employee-admin-code">
                                   {employeeDisplayCode(employee)}
                                 </small>
@@ -1931,33 +1951,6 @@ export function EmployeesPage({
                             <td data-label="Tài khoản">{accountLabels[employee.accountStatus]}</td>
                             <td data-label="Làm việc">
                               {employmentLabels[employee.employmentStatus]}
-                            </td>
-                            <td data-label="Chi tiết">
-                              <Button
-                                type="button"
-                                variant="quiet"
-                                disabled={busy}
-                                aria-pressed={detailOpen && person.code === employee.code}
-                                aria-label={`Chi tiết nhân viên ${employee.name}`}
-                                onClick={() => {
-                                  if (detailOpen && selected === employee.code) return;
-                                  if (editing && selected !== employee.code) {
-                                    setPendingEmployee(employee.code);
-                                    return;
-                                  }
-                                  if (selected === employee.code) {
-                                    setDetailOpen(true);
-                                    return;
-                                  }
-                                  setSelected(employee.code);
-                                  setEditing(undefined);
-                                  setCreatingEmployee(false);
-                                  setIssue('');
-                                  setDetailOpen(true);
-                                }}
-                              >
-                                Chi tiết
-                              </Button>
                             </td>
                           </tr>
                         ))}
@@ -2611,17 +2604,41 @@ export function RolesPage({
                         <th scope="col">Mã vai trò</th>
                         <th scope="col">Nhóm</th>
                         <th scope="col">Số quyền</th>
-                        <th scope="col">Chi tiết</th>
                       </tr>
                     </thead>
                     <tbody>
                       {roles.map((item) => (
                         <tr
                           key={item.code}
-                          className={detailOpen && role.code === item.code ? 'selected' : ''}
+                          className={`row-clickable ${detailOpen && role.code === item.code ? 'selected' : ''}`}
+                          onClick={() => {
+                            if (busy) return;
+                            if (detailOpen && selected === item.code) return;
+                            if (changed && item.code !== role.code) {
+                              setPendingRole(item.code);
+                              return;
+                            }
+                            if (selected === item.code) {
+                              setDetailOpen(true);
+                              return;
+                            }
+                            setSelected(item.code);
+                            setDraft(undefined);
+                            setIssue('');
+                            setNotice('');
+                            setPermissionSearch('');
+                            setDetailOpen(true);
+                          }}
                         >
                           <td data-label="Vai trò">
-                            <strong>{item.name}</strong>
+                            <button
+                              type="button"
+                              className="row-open"
+                              disabled={busy}
+                              aria-label={`Chi tiết quyền ${item.name}`}
+                            >
+                              {item.name}
+                            </button>
                             <small className="role-description">
                               {roleDescriptions[item.code] ??
                                 roleGroupDescriptions[item.group] ??
@@ -2633,34 +2650,6 @@ export function RolesPage({
                           </td>
                           <td data-label="Nhóm">{roleGroupLabels[item.group] ?? item.group}</td>
                           <td data-label="Số quyền">{item.permissions.length}</td>
-                          <td data-label="Chi tiết">
-                            <Button
-                              type="button"
-                              variant="quiet"
-                              disabled={busy}
-                              aria-pressed={detailOpen && role.code === item.code}
-                              aria-label={`Chi tiết quyền ${item.name}`}
-                              onClick={() => {
-                                if (detailOpen && selected === item.code) return;
-                                if (changed && item.code !== role.code) {
-                                  setPendingRole(item.code);
-                                  return;
-                                }
-                                if (selected === item.code) {
-                                  setDetailOpen(true);
-                                  return;
-                                }
-                                setSelected(item.code);
-                                setDraft(undefined);
-                                setIssue('');
-                                setNotice('');
-                                setPermissionSearch('');
-                                setDetailOpen(true);
-                              }}
-                            >
-                              Chi tiết
-                            </Button>
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -2927,7 +2916,6 @@ export function PoliciesPage({
                         <th scope="col">Đếm ngày</th>
                         <th scope="col">Lý do thay đổi</th>
                         <th scope="col">Trạng thái</th>
-                        <th scope="col">Chi tiết</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -2950,10 +2938,28 @@ export function PoliciesPage({
                         .map((item) => (
                           <tr
                             key={item.code}
-                            className={detailOpen && selected === item.code ? 'selected' : ''}
+                            className={`row-clickable ${detailOpen && selected === item.code ? 'selected' : ''}`}
+                            onClick={() => {
+                              if (busy) return;
+                              if (detailOpen && selected === item.code) return;
+                              if (draft && selected !== item.code) {
+                                setPendingPolicyAction(item.code);
+                                return;
+                              }
+                              setSelected(item.code);
+                              setIssue('');
+                              setDetailOpen(true);
+                            }}
                           >
                             <td data-label="Phiên bản">
-                              <strong>Áp dụng từ {formatPolicyDate(item.from)}</strong>
+                              <button
+                                type="button"
+                                className="row-open"
+                                disabled={busy}
+                                aria-label={`Chi tiết phiên bản ${item.code}`}
+                              >
+                                Áp dụng từ {formatPolicyDate(item.from)}
+                              </button>
                               <small className="role-description">Mã {item.code}</small>
                             </td>
                             <td data-label="Hiệu lực">
@@ -2980,27 +2986,6 @@ export function PoliciesPage({
                                       : 'neutral'
                                 }
                               />
-                            </td>
-                            <td data-label="Chi tiết">
-                              <Button
-                                type="button"
-                                variant="quiet"
-                                disabled={busy}
-                                aria-pressed={detailOpen && selected === item.code}
-                                aria-label={`Chi tiết phiên bản ${item.code}`}
-                                onClick={() => {
-                                  if (detailOpen && selected === item.code) return;
-                                  if (draft && selected !== item.code) {
-                                    setPendingPolicyAction(item.code);
-                                    return;
-                                  }
-                                  setSelected(item.code);
-                                  setIssue('');
-                                  setDetailOpen(true);
-                                }}
-                              >
-                                Chi tiết
-                              </Button>
                             </td>
                           </tr>
                         ))}

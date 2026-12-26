@@ -1244,6 +1244,7 @@ body {
 }
 .studio-menu-toggle {
   display: none;
+  padding: 0;
   flex: 0 0 44px;
   width: 44px;
   height: 44px;
@@ -1334,11 +1335,40 @@ body {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 12px;
   color: var(--studio-ink);
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+}
+.studio-account-auth {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.studio-account a.studio-cart {
+  position: relative;
+  width: 44px;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--studio-ink);
+}
+.studio-account a.studio-cart:hover {
+  background: #f4f4f5;
+}
+.studio-cart-count {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--studio-wine);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
 }
 .studio-account a {
   min-height: 44px;
@@ -2126,12 +2156,17 @@ main {
     padding: 0 16px;
     gap: 12px;
   }
-  .studio-account {
+  .studio-account-auth,
+  .studio-account .studio-logout {
     display: none;
+  }
+  .studio-account-name {
+    max-width: min(180px, 30vw);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .studio-menu-toggle {
     display: inline-flex;
-    margin-left: auto;
   }
   .studio-links {
     display: none;
@@ -2635,9 +2670,8 @@ select:disabled {
   }
 }
 
-/* Same centred tabs and logout icon as the main site header. */
+/* Same centred tabs, logout icon and cart as the main site header. */
 .studio-account .studio-logout {
-  display: grid;
   width: 44px;
   padding: 0;
   place-items: center;
@@ -2648,7 +2682,18 @@ select:disabled {
   background: #f4f4f5;
   color: var(--studio-wine);
 }
+@media (max-width: 767px) {
+  .studio-nav {
+    gap: 8px;
+  }
+  .studio-account-name {
+    display: none;
+  }
+}
 @media (min-width: 1080px) {
+  .studio-account .studio-logout {
+    display: grid;
+  }
   .studio-nav {
     display: grid;
     grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);

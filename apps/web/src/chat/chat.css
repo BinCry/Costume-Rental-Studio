@@ -436,11 +436,6 @@
   border-bottom: 0;
 }
 
-.chat-inbox-table :is(th, td):last-child {
-  width: 92px;
-  text-align: center;
-}
-
 .chat-inbox-mobile-updated-at {
   display: none;
 }
@@ -521,16 +516,6 @@
 
   .chat-inbox-status-heading {
     width: 94px;
-  }
-
-  .chat-inbox-table :is(th, td):last-child {
-    width: 66px;
-  }
-
-  .chat-inbox-table td:last-child > .button {
-    min-width: 44px;
-    min-height: 44px;
-    padding-inline: 8px;
   }
 
   .chat-launcher {

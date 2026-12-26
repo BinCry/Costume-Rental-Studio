@@ -2467,31 +2467,6 @@ small {
   font-size: 12px;
   white-space: nowrap;
 }
-.orders-page .order-table th:last-child,
-.orders-page .order-table td:last-child {
-  position: sticky;
-  right: 0;
-  min-width: 112px;
-  white-space: nowrap;
-}
-.orders-page .order-table th:last-child {
-  z-index: 2;
-  background: var(--surface-muted);
-}
-.orders-page .order-table td:last-child {
-  z-index: 1;
-  background: #fff;
-  box-shadow: -8px 0 12px -12px rgb(23 23 23 / 45%);
-}
-.orders-page .order-table tbody tr:hover td:last-child {
-  background: var(--surface-hover);
-}
-.orders-page .order-table tbody tr.selected td:last-child {
-  background: var(--surface-selected);
-}
-.order-detail-action {
-  min-height: 38px;
-}
 .order-table-link {
   min-height: 40px;
   border: 0;
@@ -4937,12 +4912,6 @@ small {
   .inventory-block-table .button {
     min-height: 44px;
     padding-inline: 8px;
-  }
-  .catalog-admin-table td[data-label='Chi tiết'] {
-    justify-content: flex-end;
-  }
-  .catalog-admin-table td[data-label='Chi tiết']::before {
-    content: none;
   }
   .catalog-admin-table td.review-admin-metadata {
     display: none;
@@ -11107,14 +11076,6 @@ small {
 .costume-body .status-warning {
   border-radius: var(--radius-md);
 }
-.orders-page .order-table th:last-child,
-.orders-page .order-table td:last-child {
-  min-width: 124px;
-}
-.orders-page .order-detail-action {
-  min-width: 92px;
-  white-space: nowrap;
-}
 .inventory-unit-table .status,
 .inventory-unit-card__head .status {
   flex: 0 0 auto;
@@ -11210,9 +11171,6 @@ small {
   white-space: nowrap;
 }
 @media (min-width: 768px) {
-  .catalog-admin-table :is(th, td):last-child {
-    text-align: center;
-  }
   .promotion-admin-table th:first-child {
     width: 26%;
   }
@@ -11231,51 +11189,13 @@ small {
     position: sticky;
     right: 0;
     width: 12%;
+    text-align: center;
     background: var(--surface);
     box-shadow: -1px 0 var(--border);
     z-index: 1;
   }
   .promotion-admin-table th:last-child {
     background: var(--work-portal-accent-soft, var(--surface-muted));
-  }
-}
-@media (min-width: 768px) and (max-width: 1199px) {
-  :is(
-      .employee-admin-table,
-      .policy-admin-table,
-      .review-admin-table,
-      .role-admin-table,
-      .crm-customer-table
-    )
-    :is(th, td):last-child {
-    position: sticky;
-    inset-inline-end: 0;
-    width: 104px;
-    background: var(--surface);
-    box-shadow: -1px 0 var(--border);
-    z-index: 1;
-  }
-  :is(
-      .employee-admin-table,
-      .policy-admin-table,
-      .review-admin-table,
-      .role-admin-table,
-      .crm-customer-table
-    )
-    th:last-child {
-    background: var(--work-portal-accent-soft, var(--surface-muted));
-  }
-  :is(
-      .employee-admin-table,
-      .policy-admin-table,
-      .review-admin-table,
-      .role-admin-table,
-      .crm-customer-table
-    )
-    td:last-child
-    .button {
-    padding-inline: 8px;
-    white-space: nowrap;
   }
 }
 .crm-customer-table-workspace .crm-customer-empty {
@@ -11933,6 +11853,9 @@ select:disabled {
 }
 .row-clickable:hover td {
   background: var(--surface-hover);
+}
+.row-open:disabled {
+  cursor: wait;
 }
 .inventory-unit-card {
   cursor: pointer;
