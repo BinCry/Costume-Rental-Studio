@@ -15,8 +15,8 @@ export function hasStudioSession() {
   }
 }
 
-export function restoreStudioSession() {
-  if (hasStudioSession()) return Promise.resolve(true);
+export function restoreStudioSession({ force = false } = {}) {
+  if (!force && hasStudioSession()) return Promise.resolve(true);
   restoringStudioSession ??= (async () => {
     try {
       const response = await fetch(`${studioApiBaseUrl}/api/v1/auth/refresh`, {
@@ -41,6 +41,76 @@ export function restoreStudioSession() {
     restoringStudioSession = undefined;
   });
   return restoringStudioSession;
+}
+
+export type StudioAccount = {
+  signedIn: boolean;
+  /** Staff accounts sign in here too, but orders and the cart belong to customers. */
+  customer: boolean;
+  displayName: string;
+  cartUnits: number;
+};
+
+const guestCartKey = 'costume-rental.guest-cart.v1';
+
+function countUnits(lines: unknown) {
+  if (!Array.isArray(lines)) return 0;
+  return lines.reduce((total: number, line: { quantity?: unknown } | null) => {
+    const quantity = Number(line?.quantity);
+    return Number.isFinite(quantity) ? total + quantity : total;
+  }, 0);
+}
+
+function guestAccount(): StudioAccount {
+  let cartUnits = 0;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(guestCartKey) ?? 'null') as {
+      lines?: unknown;
+    } | null;
+    cartUnits = countUnits(stored?.lines);
+  } catch {
+    // An unreadable cart counts as empty, as it does on the main site.
+  }
+  return { signedIn: false, customer: true, displayName: '', cartUnits };
+}
+
+async function getStudioData<T>(path: string): Promise<{ status: number; data?: T }> {
+  const response = await fetch(`${studioApiBaseUrl}${path}`, {
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${window.sessionStorage.getItem(accessTokenKey) ?? ''}`,
+    },
+  });
+  if (!response.ok) return { status: response.status };
+  return { status: response.status, data: ((await response.json()) as { data?: T }).data };
+}
+
+/** What the shared site header shows: who is signed in and how many costumes are in the cart. */
+export async function loadStudioAccount(): Promise<StudioAccount> {
+  if (!(await restoreStudioSession())) return guestAccount();
+  type Identity = { displayName?: string; roles?: { actorGroup?: string }[] };
+  try {
+    let identity = await getStudioData<Identity>('/api/v1/auth/me');
+    if (identity.status === 401) {
+      // The stored token has expired; the refresh cookie may still be good.
+      if (!(await restoreStudioSession({ force: true }))) return guestAccount();
+      identity = await getStudioData<Identity>('/api/v1/auth/me');
+    }
+    const customer =
+      !identity.data?.roles || identity.data.roles.some((role) => role.actorGroup === 'CUSTOMER');
+    const cart = customer
+      ? await getStudioData<{ items?: unknown }>('/api/v1/cart').catch(() => undefined)
+      : undefined;
+    return {
+      signedIn: true,
+      customer,
+      displayName: identity.data?.displayName || 'Tài khoản',
+      cartUnits: countUnits(cart?.data?.items),
+    };
+  } catch {
+    return { signedIn: true, customer: true, displayName: 'Tài khoản', cartUnits: 0 };
+  }
 }
 
 export async function logoutStudioSession() {

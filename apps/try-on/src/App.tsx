@@ -7,7 +7,7 @@ import { DeferredGarmentUpload } from './components/DeferredGarmentUpload';
 import { PerfStats } from './components/PerfStats';
 import { snapshotCanvas } from './components/snapshotCanvas';
 import { config } from './config';
-import { hasStudioSession, logoutStudioSession, restoreStudioSession } from './studioSession';
+import { loadStudioAccount, logoutStudioSession, type StudioAccount } from './studioSession';
 import {
   isTwoPieceLehenga,
   type Garment,
@@ -92,21 +92,19 @@ type TopSlotGarment = SinglePieceGarment | LehengaCholiGarment | SingleImageLehe
 
 export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [studioSignedIn, setStudioSignedIn] = useState(hasStudioSession);
+  // Undefined until the session is known, so the header never flashes the guest links.
+  const [studioAccount, setStudioAccount] = useState<StudioAccount>();
   const [signingOut, setSigningOut] = useState(false);
   const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const firstMobileNavLinkRef = useRef<HTMLAnchorElement>(null);
 
   useEffect(() => {
-    const syncSession = () => setStudioSignedIn(hasStudioSession());
     let active = true;
-    window.addEventListener('api-session-changed', syncSession);
-    void restoreStudioSession().then((signedIn) => {
-      if (active) setStudioSignedIn(signedIn);
+    void loadStudioAccount().then((account) => {
+      if (active) setStudioAccount(account);
     });
     return () => {
       active = false;
-      window.removeEventListener('api-session-changed', syncSession);
     };
   }, []);
 
@@ -131,7 +129,6 @@ export default function App() {
     } catch {
       // Clear the local session and leave the tool even if the API is unavailable.
     } finally {
-      setStudioSignedIn(false);
       setMobileMenuOpen(false);
       window.location.assign('/');
     }
@@ -1067,8 +1064,10 @@ export default function App() {
           className={`studio-links ${mobileMenuOpen ? 'open' : ''}`}
           aria-label="Điều hướng Studio"
         >
+          <a ref={firstMobileNavLinkRef} href="/" onClick={() => setMobileMenuOpen(false)}>
+            Trang chủ
+          </a>
           <a
-            ref={firstMobileNavLinkRef}
             className="active"
             href="/try-on/"
             aria-current="page"
@@ -1076,10 +1075,7 @@ export default function App() {
           >
             Thử đồ ảo
           </a>
-          <a href="/gio-thue" onClick={() => setMobileMenuOpen(false)}>
-            Giỏ thuê
-          </a>
-          {studioSignedIn && (
+          {studioAccount?.signedIn && studioAccount.customer && (
             <>
               <a href="/don-cua-toi" onClick={() => setMobileMenuOpen(false)}>
                 Đơn của tôi
@@ -1089,7 +1085,7 @@ export default function App() {
               </a>
             </>
           )}
-          {studioSignedIn ? (
+          {studioAccount?.signedIn ? (
             <button
               className="studio-mobile-logout"
               type="button"
@@ -1098,7 +1094,7 @@ export default function App() {
             >
               {signingOut ? 'Đang đăng xuất…' : 'Đăng xuất'}
             </button>
-          ) : (
+          ) : studioAccount ? (
             <div className="studio-mobile-auth">
               <a href="/dang-nhap" onClick={() => setMobileMenuOpen(false)}>
                 Đăng nhập
@@ -1107,12 +1103,12 @@ export default function App() {
                 Tạo tài khoản
               </a>
             </div>
-          )}
+          ) : null}
         </nav>
         <div className="studio-account" aria-label="Khu vực tài khoản">
-          {studioSignedIn ? (
+          {studioAccount?.signedIn ? (
             <>
-              <a href="/tai-khoan">Tài khoản</a>
+              <span className="studio-account-name">{studioAccount.displayName}</span>
               <button
                 type="button"
                 className="studio-logout"
@@ -1137,13 +1133,40 @@ export default function App() {
                 </svg>
               </button>
             </>
-          ) : (
-            <>
+          ) : studioAccount ? (
+            <div className="studio-account-auth">
               <a href="/dang-nhap">Đăng nhập</a>
               <a className="studio-account-primary" href="/dang-ky">
                 Tạo tài khoản
               </a>
-            </>
+            </div>
+          ) : null}
+          {studioAccount?.customer !== false && (
+            <a
+              className="studio-cart"
+              href="/gio-thue"
+              aria-label={`Giỏ thuê, ${studioAccount?.cartUnits ?? 0} bộ`}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 8h16l-1 13H5L4 8Z" />
+                <path d="M9 9V6a3 3 0 0 1 6 0v3" />
+              </svg>
+              {!!studioAccount?.cartUnits && (
+                <span className="studio-cart-count" aria-hidden="true">
+                  {studioAccount.cartUnits}
+                </span>
+              )}
+            </a>
           )}
         </div>
         <button

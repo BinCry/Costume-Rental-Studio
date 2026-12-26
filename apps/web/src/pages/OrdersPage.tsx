@@ -836,17 +836,23 @@ export function OrdersPage({
                         <th scope="col">Nhận đồ</th>
                         <th scope="col">Trả đồ</th>
                         <th scope="col">Trạng thái</th>
-                        <th scope="col">Chi tiết</th>
                       </tr>
                     </thead>
                     <tbody>
                       {pageItems.map((entry) => (
                         <tr
                           key={entry.id}
-                          className={detailOpen && order?.id === entry.id ? 'selected' : ''}
+                          className={`row-clickable ${detailOpen && order?.id === entry.id ? 'selected' : ''}`}
+                          onClick={() => chooseOrder(entry.id)}
                         >
                           <td>
-                            <strong>{entry.id}</strong>
+                            <button
+                              type="button"
+                              className="row-open"
+                              aria-label={`Chi tiết đơn ${entry.id}`}
+                            >
+                              {entry.id}
+                            </button>
                           </td>
                           <td className="order-customer-cell">
                             <strong>{entry.customer}</strong>
@@ -864,16 +870,6 @@ export function OrdersPage({
                                 isOverdueRental(entry) ? 'warning' : orderStatus[entry.status].tone
                               }
                             />
-                          </td>
-                          <td className="order-action-cell">
-                            <Button
-                              variant="secondary"
-                              className="order-detail-action"
-                              aria-label={`Chi tiết đơn ${entry.id}`}
-                              onClick={() => chooseOrder(entry.id)}
-                            >
-                              Chi tiết
-                            </Button>
                           </td>
                         </tr>
                       ))}

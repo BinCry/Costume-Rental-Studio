@@ -993,7 +993,21 @@ function StudioAppContent({
                 }
               }}
             >
-              {(!apiIdentity || actorGroup === 'CUSTOMER') && <a href="/try-on/">Thử đồ ảo</a>}
+              {(!apiIdentity || actorGroup === 'CUSTOMER') && (
+                <>
+                  <a
+                    href={pathFor('catalog')}
+                    aria-current={route.screen === 'catalog' ? 'page' : undefined}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      go('catalog');
+                    }}
+                  >
+                    Trang chủ
+                  </a>
+                  <a href="/try-on/">Thử đồ ảo</a>
+                </>
+              )}
               {nav.map((item) => (
                 <a
                   key={item.screen}

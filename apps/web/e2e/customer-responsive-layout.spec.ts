@@ -128,7 +128,7 @@ test('auth screens go home through the logo and keep the mobile menu', async ({ 
     await expect(navigation).toBeHidden();
     await menu.press('Enter');
     await expect(menu).toHaveAttribute('aria-expanded', 'true');
-    await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeFocused();
+    await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(navigation).toBeHidden();
     await expect(menu).toBeFocused();
@@ -149,7 +149,7 @@ test('guest navigation keeps private destinations out and shows one desktop auth
 
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Điều hướng chính' });
-  await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('link', { name: 'Trang chủ', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Thử đồ ảo', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Đặt thuê', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Giỏ thuê, 0 bộ', exact: true })).toBeVisible();

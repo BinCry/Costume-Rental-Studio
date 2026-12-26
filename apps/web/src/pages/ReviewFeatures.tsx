@@ -816,15 +816,29 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                     <th>Ngày</th>
                     <th>Ảnh</th>
                     <th>Trạng thái</th>
-                    <th>Chi tiết</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.map((review) => (
-                    <tr key={review.id}>
+                    <tr
+                      key={review.id}
+                      className="row-clickable"
+                      onClick={() => {
+                        setSelected(review);
+                        setConfirmHide(false);
+                        setModerationNotice(undefined);
+                        setNote(review.moderationNote ?? '');
+                      }}
+                    >
                       <td data-label="Mẫu">
                         <div className="review-admin-model">
-                          <strong>{review.variant.model.name}</strong>
+                          <button
+                            type="button"
+                            className="row-open"
+                            aria-label={`Chi tiết đánh giá ${review.variant.model.name} của ${review.authorName}`}
+                          >
+                            {review.variant.model.name}
+                          </button>
                           <small>
                             {review.variant.sizeCode} / {colorLabel(review.variant.colorCode)}
                           </small>
@@ -840,19 +854,6 @@ export function AdminReviewsPage({ canManage }: { canManage: boolean }) {
                       <td className="review-admin-metadata">{review.media.length || '—'}</td>
                       <td data-label="Trạng thái">
                         <StatusLabel {...reviewStatus[review.status]} />
-                      </td>
-                      <td data-label="Chi tiết">
-                        <Button
-                          variant="quiet"
-                          onClick={() => {
-                            setSelected(review);
-                            setConfirmHide(false);
-                            setModerationNotice(undefined);
-                            setNote(review.moderationNote ?? '');
-                          }}
-                        >
-                          Chi tiết
-                        </Button>
                       </td>
                     </tr>
                   ))}

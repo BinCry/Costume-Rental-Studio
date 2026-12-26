@@ -109,16 +109,21 @@ export function ChatInbox({
                   <th scope="col" className="chat-inbox-status-heading">
                     Trạng thái
                   </th>
-                  <th scope="col">Chi tiết</th>
                 </tr>
               </thead>
               <tbody>
                 {result.items.map((item) => {
                   const updatedAt = formatVietnamDateTime(item.lastMessageAt);
                   return (
-                    <tr key={item.id}>
+                    <tr key={item.id} className="row-clickable" onClick={() => setSelected(item)}>
                       <td>
-                        <strong>{item.customerName}</strong>
+                        <button
+                          type="button"
+                          className="row-open"
+                          aria-label={`Mở cuộc trò chuyện với ${item.customerName}`}
+                        >
+                          {item.customerName}
+                        </button>
                         {item.unread && <span className="chat-new-dot">Bạn chưa xem</span>}
                         <time
                           className="chat-inbox-mobile-updated-at"
@@ -138,16 +143,6 @@ export function ChatInbox({
                         >
                           {item.awaitingReply ? 'Khách đang chờ trả lời' : 'Studio đã trả lời'}
                         </span>
-                      </td>
-                      <td>
-                        <Button
-                          variant="quiet"
-                          type="button"
-                          onClick={() => setSelected(item)}
-                          aria-label={`Mở cuộc trò chuyện với ${item.customerName}`}
-                        >
-                          Mở
-                        </Button>
                       </td>
                     </tr>
                   );

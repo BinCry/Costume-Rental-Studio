@@ -318,9 +318,16 @@ test('desktop hover enlarges the photo over its own costume card', async ({ page
   );
   await page.goto('/');
 
+  // The catalog reloads once the session is known, which would close an open preview.
+  await expect(page.getByRole('banner')).toContainText('Khách thử');
+  await page.waitForLoadState('networkidle');
+
+  // Card photos sit in an aria-hidden link because the costume name is already a link.
+  const cardPhoto = (name: string) =>
+    page.getByRole('img', { name, exact: true, includeHidden: true });
   const preview = page.locator('.catalog-photo-popover');
   for (const name of ['Mẫu bên trái', 'Mẫu ở giữa', 'Mẫu bên phải']) {
-    const image = page.getByRole('img', { name, exact: true });
+    const image = cardPhoto(name);
     await image.scrollIntoViewIfNeeded();
     await expect
       .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
@@ -355,12 +362,12 @@ test('desktop hover enlarges the photo over its own costume card', async ({ page
     await expect(preview).toBeHidden();
   }
 
-  await page.getByRole('img', { name: 'Ảnh minh họa mẫu Mẫu thiếu ảnh', exact: true }).hover();
+  await cardPhoto('Ảnh minh họa mẫu Mẫu thiếu ảnh').hover();
   await page.waitForTimeout(220);
   await expect(preview).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('img', { name: 'Mẫu bên trái', exact: true }).hover();
+  await cardPhoto('Mẫu bên trái').hover();
   await page.waitForTimeout(220);
   await expect(preview).toBeHidden();
 });
