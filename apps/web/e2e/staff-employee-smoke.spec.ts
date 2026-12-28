@@ -315,7 +315,9 @@ test('inventory shows readable unit cards without page overflow at 320px', async
   await expect(menu).toBeFocused();
 });
 
-test('staff reports use operations wording and load branch-scoped metrics', async ({ page }) => {
+test('staff reports use operations wording and load branch-scoped metrics', async ({
+  page,
+}, testInfo) => {
   await mockStaffSession(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.route('**/api/v1/reports/overview**', (route) =>
@@ -338,8 +340,20 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   );
   const revenueGroups: (string | null)[] = [];
   await page.route('**/api/v1/reports/revenue**', (route) => {
-    revenueGroups.push(new URL(route.request().url()).searchParams.get('groupBy'));
-    return fulfillJson(route, { totalRevenueVnd: 120000, periods: [] });
+    const groupBy = new URL(route.request().url()).searchParams.get('groupBy');
+    revenueGroups.push(groupBy);
+    // Bộ lọc mặc định là 30 ngày tính đến hôm nay theo giờ Việt Nam.
+    const today = new Date(Date.now() + 7 * 3_600_000);
+    const monday = new Date(today.getTime() - ((today.getUTCDay() + 6) % 7) * 86_400_000);
+    const daysAgo = (days: number, base = today) =>
+      new Date(base.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+    return fulfillJson(route, {
+      totalRevenueVnd: 120000,
+      periods: [
+        [groupBy === 'week' ? daysAgo(21, monday) : daysAgo(20), 2_400_000],
+        [groupBy === 'week' ? daysAgo(0, monday) : daysAgo(1), 700_000],
+      ].map(([period, rentalVnd]) => ({ period, rentalVnd })),
+    });
   });
   await page.route('**/api/v1/reports/inventory**', (route) =>
     fulfillJson(route, { totalUnits: 1, byOperationalStatus: [], byConditionGrade: [] }),
@@ -384,6 +398,13 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   await reportFilter.getByRole('button', { name: 'Tùy chỉnh' }).click();
   await expect(reportFilter.getByRole('button', { name: 'Áp dụng', exact: true })).toBeVisible();
 
+  // The axis covers every day of the range, and the middle money tick is exact.
+  const chart = page.getByRole('group', { name: 'Biểu đồ doanh thu tiền thuê theo ngày' });
+  const axisLabels = chart.locator('.report-chart-axis-label');
+  await expect(axisLabels.nth(1)).toHaveText('1,25 tr');
+  await expect(axisLabels.last()).toHaveText(/^\d{2}\/\d{2}\/\d{4}$/);
+  await expect(chart.locator('.report-chart-bar')).toHaveCount(30);
+
   // Regrouping reloads only the chart: the page keeps its place instead of flashing a skeleton.
   const weekly = page
     .getByRole('group', { name: 'Gom số liệu theo' })
@@ -393,8 +414,18 @@ test('staff reports use operations wording and load branch-scoped metrics', asyn
   await weekly.click();
   await expect(weekly).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => revenueGroups.at(-1)).toBe('week');
+  const weekChart = page.getByRole('group', { name: 'Biểu đồ doanh thu tiền thuê theo tuần' });
+  await expect(weekChart.locator('.report-chart-axis-label').last()).toHaveText(
+    /^\d{2}\/\d{2} – \d{2}\/\d{2}$/,
+  );
+  expect(await weekChart.locator('.report-chart-bar').count()).toBeGreaterThanOrEqual(5);
+  await expect(weekChart.getByRole('img', { name: /^Tuần .* · 0\sđ$/ }).first()).toBeAttached();
   await expect(weekly).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  await testInfo.attach('Doanh thu theo tuần', {
+    body: await page.locator('.report-chart-panel').screenshot(),
+    contentType: 'image/png',
+  });
   await expect(
     page
       .locator('.feature-panel')
@@ -470,4 +501,25 @@ test('warehouse staff open a transfer from its row and have an account page', as
   await expect(main.getByRole('heading', { name: 'Tài khoản' })).toBeVisible();
   await expect(main).toContainText('staff@example.test');
   await expect(page.locator('.section-nav')).toBeVisible();
+});
+
+test('a staff account that also rents does not link to the customer order page', async ({
+  page,
+}) => {
+  await mockStaffSession(page);
+  await page.route('**/api/v1/auth/me', (route) =>
+    fulfillJson(route, {
+      ...staffIdentity,
+      roles: [
+        { roleCode: 'CUSTOMER', name: 'Khách', actorGroup: 'CUSTOMER', permissions: [] },
+        ...staffIdentity.roles,
+      ],
+    }),
+  );
+  await page.route('**/api/v1/customers/me', (route) =>
+    fulfillJson(route, { displayName: staffIdentity.displayName, phone: null }),
+  );
+  await page.goto('/van-hanh/tai-khoan');
+  await expect(page.getByRole('button', { name: 'Chỉnh sửa liên hệ' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Đơn của tôi' })).toHaveCount(0);
 });

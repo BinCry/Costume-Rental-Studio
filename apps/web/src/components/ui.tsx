@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type {
   ButtonHTMLAttributes,
   InputHTMLAttributes,
@@ -558,11 +558,18 @@ export function MoneyBreakdown({
       <h3>{title}</h3>
       <div className="money-rows">
         {lines.map((line) => (
-          <div className="money-row" key={line.label}>
-            <span>{line.label}</span>
-            <strong>{money(line.amount)}</strong>
-            <StatusLabel text={line.status} tone={line.tone} />
-          </div>
+          <Fragment key={line.label}>
+            {[line, ...(line.parts ?? [])].map((row, index) => (
+              <div
+                className={index > 0 ? 'money-row money-row--part' : 'money-row'}
+                key={`${row.label}-${index}`}
+              >
+                <span>{row.label}</span>
+                <strong>{money(row.amount)}</strong>
+                <StatusLabel text={row.status} tone={row.tone} />
+              </div>
+            ))}
+          </Fragment>
         ))}
       </div>
       {footer}

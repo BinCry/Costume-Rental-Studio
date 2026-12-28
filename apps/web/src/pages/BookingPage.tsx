@@ -837,11 +837,15 @@ export function BookingPage({
                 {advanceDeposit !== undefined && advanceDeposit > 0 && (
                   <>
                     <div>
-                      <span>Cọc trước để giữ lịch</span>
+                      <span>Cọc giữ chỗ (trả ngay, nằm trong tiền cọc)</span>
                       <strong>{money(advanceDeposit)}</strong>
                     </div>
                     <div>
-                      <span>Còn trả khi nhận đồ</span>
+                      <span>Cọc còn lại</span>
+                      <strong>{money(quote.deposit - advanceDeposit)}</strong>
+                    </div>
+                    <div>
+                      <span>Trả khi nhận đồ (tiền thuê và cọc còn lại)</span>
                       <strong>{money(quote.amountDueAtPickup - advanceDeposit)}</strong>
                     </div>
                   </>
@@ -903,9 +907,15 @@ export function BookingPage({
               </p>
             )}
             {customerAuthenticated && (advanceDeposit ?? 0) > 0 && (
-              <Button variant="quiet" disabled={busy} onClick={() => void submit()}>
-                Gửi yêu cầu, trả tại quầy
-              </Button>
+              <>
+                <Button variant="quiet" disabled={busy} onClick={() => void submit()}>
+                  Gửi yêu cầu, trả tiền sau
+                </Button>
+                <p className="inline-note">
+                  Đặt cọc online: giữ đồ ngay, không cần chờ Studio xác nhận. Gửi yêu cầu: chờ
+                  Studio xác nhận, rồi trả online hoặc tại quầy trước khi nhận đồ.
+                </p>
+              </>
             )}
           </div>
         </section>

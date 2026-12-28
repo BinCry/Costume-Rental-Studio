@@ -32,6 +32,7 @@ const summary: { label: string; kind: QueueTask['kind'] }[] = [
   { label: 'Chờ xác nhận', kind: 'pending' },
   { label: 'Giao trong ngày', kind: 'handover' },
   { label: 'Trả trong ngày', kind: 'return' },
+  { label: 'Cần kiểm và quyết toán', kind: 'inspection' },
   { label: 'Quá hạn', kind: 'overdue' },
   { label: 'Giao dịch cần xử lý', kind: 'payment' },
 ];
@@ -98,6 +99,7 @@ export function DashboardPage({
         (task) =>
           !workDate ||
           task.kind === 'pending' ||
+          task.kind === 'inspection' ||
           task.workDate === workDate ||
           task.kind === 'overdue',
       )
@@ -110,6 +112,7 @@ export function DashboardPage({
           (taskStatus === 'all' || task.status === taskStatus) &&
           (!workDate ||
             task.kind === 'pending' ||
+            task.kind === 'inspection' ||
             task.workDate === workDate ||
             task.kind === 'overdue') &&
           `${task.orderId} ${task.customer} ${task.phone} ${task.barcode ?? ''} ${task.task}`
@@ -117,6 +120,12 @@ export function DashboardPage({
             .includes(search.toLocaleLowerCase('vi')),
       )
     : [];
+  const filtered =
+    effectiveKind !== 'all' ||
+    effectivePriority !== 'all' ||
+    taskStatus !== 'all' ||
+    search.trim() !== '' ||
+    workDate !== defaultWorkDate;
   const openTask = (task: QueueTask) => {
     if (scenario === 'conflict') {
       setStale((current) => [...current, task.id]);
@@ -294,21 +303,31 @@ export function DashboardPage({
         </div>
       )}
       {!loading && !error && visible.length === 0 && (
-        <EmptyState title="Chưa có việc cần xử lý ở chi nhánh này">
-          Các bộ lọc đang áp dụng có thể chưa có kết quả.
+        <EmptyState
+          title={
+            filtered
+              ? 'Không có việc khớp bộ lọc'
+              : 'Hôm nay chưa có việc cần xử lý ở chi nhánh này'
+          }
+        >
+          {filtered
+            ? 'Xóa bộ lọc để xem toàn bộ việc hôm nay.'
+            : 'Việc của ngày khác xem bằng cách đổi ngày làm việc ở trên.'}
           <div className="empty-actions">
-            <Button
-              variant="secondary"
-              onClick={() => {
-                setSearch('');
-                setKind('all');
-                setPriority('all');
-                setTaskStatus('all');
-                setWorkDateOverride(realApiMode ? localDateKey(new Date()) : '2026-10-03');
-              }}
-            >
-              Xóa bộ lọc
-            </Button>
+            {filtered && (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setSearch('');
+                  setKind('all');
+                  setPriority('all');
+                  setTaskStatus('all');
+                  setWorkDateOverride(undefined);
+                }}
+              >
+                Xóa bộ lọc
+              </Button>
+            )}
             <Button variant="quiet" onClick={() => go('orders')}>
               Mở danh sách đơn
             </Button>

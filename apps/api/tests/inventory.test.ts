@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   orderCount: vi.fn(),
   transferCount: vi.fn(),
   blockCount: vi.fn(),
+  blockUpdateMany: vi.fn(),
 }));
 
 vi.mock('../src/database/prisma.js', () => ({
@@ -46,7 +47,7 @@ vi.mock('../src/database/prisma.js', () => ({
     },
     rentalOrderItem: { count: mocks.orderCount },
     stockTransferItem: { count: mocks.transferCount },
-    unitBlock: { count: mocks.blockCount },
+    unitBlock: { count: mocks.blockCount, updateMany: mocks.blockUpdateMany },
     $transaction: mocks.transaction,
   },
 }));
@@ -154,7 +155,7 @@ beforeEach(() => {
     },
     rentalOrderItem: { count: mocks.orderCount },
     stockTransferItem: { count: mocks.transferCount },
-    unitBlock: { count: mocks.blockCount },
+    unitBlock: { count: mocks.blockCount, updateMany: mocks.blockUpdateMany },
   };
   mocks.transaction.mockImplementation(
     (work: Promise<unknown>[] | ((transaction: typeof tx) => Promise<unknown>)) =>
@@ -196,10 +197,25 @@ describe('Inventory unit API', () => {
       include: {
         orderItems: {
           where: {
-            allocationStatus: 'ACTIVE',
-            order: { is: { status: 'ACTIVE' } },
+            OR: [
+              {
+                allocationStatus: 'ACTIVE',
+                order: { is: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } } },
+              },
+              {
+                allocationStatus: { in: ['HELD', 'CONFIRMED'] },
+                occupiedUntil: { gt: expect.any(Date) as Date },
+                order: {
+                  is: {
+                    status: {
+                      in: ['PENDING_DEPOSIT', 'CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'],
+                    },
+                  },
+                },
+              },
+            ],
           },
-          take: 1,
+          orderBy: { occupiedFrom: 'asc' },
         },
       },
       orderBy: [{ unitCode: 'asc' }, { id: 'asc' }],
@@ -284,6 +300,19 @@ describe('Inventory unit API', () => {
       .auth(await token(), { type: 'bearer' })
       .send({ targetStatus: 'RETIRED' })
       .expect(400);
+  });
+
+  it('closes the open cleaning job when a cleaned unit becomes ready', async () => {
+    mocks.unitFindUnique.mockResolvedValue({ ...unit, operationalStatus: 'CLEANING' });
+    mocks.unitFindUniqueOrThrow.mockResolvedValue({ ...unit, operationalStatus: 'CLEANING' });
+    await request(createApp())
+      .post(`/api/v1/inventory/units/${unitId}/status`)
+      .auth(await token(), { type: 'bearer' })
+      .send({ targetStatus: 'READY' })
+      .expect(200);
+    expect(mocks.blockUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { unitId, status: 'IN_PROGRESS' } }),
+    );
   });
 
   it('retires only units without active operational references', async () => {

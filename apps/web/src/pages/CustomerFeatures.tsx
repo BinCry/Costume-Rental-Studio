@@ -52,11 +52,15 @@ import {
   listOrderPayments,
   hasAccessToken,
   paymentCheckoutUrl,
+  reconcileOnlineCheckouts,
   type SettlementSnapshot,
   updateOwnCustomerProfile,
 } from '../api/client';
 import { useBranchOptions } from '../components/useBranchOptions';
 import { BranchAddressNote } from '../components/BranchAddressNote';
+import { NearestBranchButton } from '../components/NearestBranchButton';
+import { SizeGuide } from '../components/SizeGuide';
+import { customerMoneyStatus } from '../utils/money-lines';
 import { isValidPhone } from '../utils/phone';
 import { CartActions } from '../cart/CartActions';
 import type { CartSnapshot } from '../cart/cartStore';
@@ -403,7 +407,11 @@ export function CostumeDetailPage({
               <div>
                 <p className="eyebrow">{item.category}</p>
                 <h1>{item.name}</h1>
-                <Panel title="Chọn size / màu" className="costume-choice-panel">
+                <Panel
+                  title="Chọn size / màu"
+                  className="costume-choice-panel"
+                  action={<SizeGuide selectedSize={variant.size} />}
+                >
                   <div className="variant-pills">
                     {item.variants.map((value) => (
                       <button
@@ -456,6 +464,13 @@ export function CostumeDetailPage({
                           }}
                         />
                         <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
+                        <NearestBranchButton
+                          value={branch}
+                          onSelect={(next) => {
+                            setScheduleOpen(true);
+                            setBranchSelection(next);
+                          }}
+                        />
                       </div>
                       <div className="two-fields">
                         <DateTimeField
@@ -782,7 +797,8 @@ export function MyRentalsPage({
                   <div>
                     {advanceReceived ? (
                       <Feedback tone="success" title="Đã đặt cọc">
-                        Studio đã nhận {money(selected.advanceDepositVnd ?? 0)} và xác nhận đơn.
+                        Studio đã nhận cọc giữ chỗ {money(selected.advanceDepositVnd ?? 0)} và xác
+                        nhận đơn.
                       </Feedback>
                     ) : (
                       nextStep && (
@@ -795,7 +811,7 @@ export function MyRentalsPage({
                       <div className="feature-status-row">
                         <StatusLabel {...orderStatus[selected.status]} />
                         <StatusLabel
-                          text={`Tiền thuê: ${selected.rentalStatus}`}
+                          text={`Tiền thuê: ${customerMoneyStatus(selected.rentalStatus)}`}
                           tone={
                             selected.rentalStatus === 'Đã thu đủ'
                               ? 'success'
@@ -804,7 +820,10 @@ export function MyRentalsPage({
                                 : 'warning'
                           }
                         />
-                        <StatusLabel text={`Cọc: ${selected.depositStatus}`} tone="info" />
+                        <StatusLabel
+                          text={`Cọc: ${customerMoneyStatus(selected.depositStatus)}`}
+                          tone="info"
+                        />
                         {selected.returnStatus && (
                           <StatusLabel
                             text={`Tình trạng đồ: ${selected.returnStatus}`}
@@ -839,6 +858,9 @@ export function MyRentalsPage({
                           },
                           { label: 'Nhận', value: selected.pickup },
                           { label: 'Hạn trả', value: selected.due },
+                          ...(selected.note?.trim()
+                            ? [{ label: 'Ghi chú của bạn', value: selected.note }]
+                            : []),
                         ]}
                       />
                       {(selected.reason ??
@@ -898,6 +920,7 @@ export function MyRentalsPage({
                         payments={selected.apiPayments ?? []}
                         expectedRental={selected.rental}
                         expectedDeposit={selected.deposit}
+                        advanceDeposit={selected.advanceDepositVnd}
                         pickupMissed={isPickupMissed(selected)}
                         realApiMode={realApiMode}
                         onOrdersRefresh={retry}
@@ -905,19 +928,31 @@ export function MyRentalsPage({
                     )}
                     <MoneySummary
                       rental={selected.rental}
+                      discount={selected.discountVnd}
+                      promotionCode={selected.promotionCode}
+                      showTotal={[
+                        'PENDING_CONFIRMATION',
+                        'PENDING_DEPOSIT',
+                        'CONFIRMED',
+                        'PREPARING',
+                        'READY_FOR_PICKUP',
+                      ].includes(selected.status)}
                       deposit={selected.deposit}
                       extra={selected.extra}
                       extraLabel={selected.status === 'CANCELLED' ? 'Phí hủy' : undefined}
                       extraStatus={
-                        selected.status === 'CANCELLED' ? undefined : selected.extraStatus
+                        selected.status === 'CANCELLED' || !selected.extraStatus
+                          ? undefined
+                          : customerMoneyStatus(selected.extraStatus)
                       }
                       extraNote={selected.extraNote}
                       note={
                         ['CANCELLED', 'REJECTED', 'NO_SHOW'].includes(selected.status)
-                          ? selected.rentalStatus === 'Chưa thu' &&
-                            selected.depositStatus === 'Chưa thu'
+                          ? [selected.rentalStatus, selected.depositStatus].every((status) =>
+                              ['Chưa thu', 'Không có'].includes(status),
+                            )
                             ? 'Đơn đã đóng và bạn chưa thanh toán khoản nào, nên không phải trả các số tiền trên.'
-                            : 'Đơn đã đóng. Các số trên là giá của đơn; số đã thu và đã hoàn xem ở mục Hoàn tiền.'
+                            : 'Đơn đã đóng. Các số trên là giá của đơn; số đã trả và đã hoàn xem ở mục Hoàn tiền.'
                           : undefined
                       }
                     />
@@ -1154,6 +1189,7 @@ function CustomerPaymentPanel({
   payments,
   expectedRental,
   expectedDeposit,
+  advanceDeposit = 0,
   pickupMissed = false,
   realApiMode,
   onOrdersRefresh,
@@ -1163,6 +1199,8 @@ function CustomerPaymentPanel({
   payments: NonNullable<CustomerOrder['apiPayments']>;
   expectedRental: number;
   expectedDeposit: number;
+  /** Phần cọc khách trả trước để giữ chỗ, nằm trong tổng tiền cọc. */
+  advanceDeposit?: number;
   /** Đã qua giờ nhận mà chưa nhận đồ: không mời khách trả tiền cho lịch không còn dùng được. */
   pickupMissed?: boolean;
   realApiMode: boolean;
@@ -1180,6 +1218,7 @@ function CustomerPaymentPanel({
   >(payments);
   const [loading, setLoading] = useState(true);
   const [busyPurpose, setBusyPurpose] = useState<'RENTAL' | 'DEPOSIT' | 'EXTRA' | ''>('');
+  const [closing, setClosing] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -1207,7 +1246,18 @@ function CustomerPaymentPanel({
   useEffect(() => {
     if (!realApiMode || !canPay) return;
     let active = true;
-    void Promise.all([getOrderSettlement(orderId), listOrderPayments(orderId)])
+    const load = async () => {
+      const current = await Promise.all([getOrderSettlement(orderId), listOrderPayments(orderId)]);
+      if (!current[0].onlineCheckouts?.length) return current;
+      try {
+        // Hỏi payOS để trạng thái đúng cả khi thông báo tự động bị lỡ.
+        const checked = await reconcileOnlineCheckouts(orderId, 'REFRESH');
+        return [checked, await listOrderPayments(orderId)] as const;
+      } catch {
+        return current;
+      }
+    };
+    void load()
       .then(([result, records]) => {
         if (!active) return;
         setSettlement(result);
@@ -1279,6 +1329,22 @@ function CustomerPaymentPanel({
         payment.method === 'PAYMENT_GATEWAY' &&
         ['PENDING', 'PROCESSING'].includes(payment.status),
     );
+  const closeCheckout = async () => {
+    if (busyPurpose || closing) return;
+    setClosing(true);
+    setCheckoutError('');
+    try {
+      await reconcileOnlineCheckouts(orderId, 'CANCEL');
+      setCheckout(undefined);
+      retryPaymentState();
+    } catch (caught) {
+      setCheckoutError(
+        caught instanceof Error ? caught.message : 'Chưa đóng được link thanh toán. Hãy thử lại.',
+      );
+    } finally {
+      setClosing(false);
+    }
+  };
   const startCheckout = async (purpose: 'RENTAL' | 'DEPOSIT' | 'EXTRA', amount: number) => {
     if (busyPurpose || amount <= 0) return;
     setBusyPurpose(purpose);
@@ -1286,6 +1352,10 @@ function CustomerPaymentPanel({
     setCheckout(undefined);
     try {
       const result = await createPaymentCheckout(orderId, purpose, amount);
+      if (result.payment.status === 'SUCCEEDED') {
+        retryPaymentState();
+        return;
+      }
       const url = paymentCheckoutUrl(result.checkoutUrl);
       if (!url) {
         setCheckoutError(
@@ -1332,15 +1402,12 @@ function CustomerPaymentPanel({
         </Button>
       }
     >
-      {paymentPendingConfirmation ? (
-        <Feedback
-          tone="info"
-          title={
-            expectedDeposit > 0
-              ? 'Đặt cọc sau khi Studio xác nhận'
-              : 'Thanh toán sau khi Studio xác nhận'
-          }
-        >
+      {paymentPendingConfirmation && pickupMissed ? (
+        <Feedback tone="warning" title="Lịch thuê đã qua, chưa cần thanh toán">
+          Nhắn Studio để dời lịch, hoặc hủy yêu cầu và đặt lại với giờ nhận mới.
+        </Feedback>
+      ) : paymentPendingConfirmation ? (
+        <Feedback tone="info" title="Thanh toán sau khi Studio xác nhận">
           Studio đang kiểm tra lịch thuê. Bạn có thể thanh toán online hoặc tại chi nhánh khi đơn
           được duyệt.
         </Feedback>
@@ -1360,6 +1427,11 @@ function CustomerPaymentPanel({
         </Feedback>
       ) : (
         <div className="customer-payment-list">
+          {pickupMissed && rows.some((row) => row.purpose !== 'EXTRA' && row.remaining > 0) && (
+            <Feedback tone="warning" title="Tạm khóa thanh toán vì đã qua giờ nhận">
+              Hủy đơn này và đặt lại với giờ nhận mới, hoặc nhắn Studio nếu bạn vẫn muốn nhận đồ.
+            </Feedback>
+          )}
           {settlementMismatch && (
             <Feedback
               tone="danger"
@@ -1381,7 +1453,7 @@ function CustomerPaymentPanel({
           {checkoutError && (
             <Feedback
               tone="danger"
-              title="Chưa tạo được phiên thanh toán"
+              title="Chưa cập nhật được thanh toán"
               action={
                 <Button variant="secondary" onClick={retryPaymentState}>
                   Cập nhật trạng thái
@@ -1401,13 +1473,13 @@ function CustomerPaymentPanel({
             if (row.due <= 0 && row.paid <= 0 && row.remaining <= 0 && !pending) return null;
             const pendingUrl = paymentCheckoutUrl(pending?.checkoutUrl);
             const paymentStatus = pending
-              ? 'Đang chờ xác nhận'
+              ? 'Chờ thanh toán'
               : row.due <= 0
                 ? 'Chưa có'
                 : row.remaining <= 0
                   ? 'Đã thanh toán đủ'
                   : row.paid > 0
-                    ? 'Đã thanh toán một phần'
+                    ? `Còn trả ${money(row.remaining)}`
                     : 'Chưa thanh toán';
             return (
               <div className="customer-payment-row" key={row.purpose}>
@@ -1416,9 +1488,19 @@ function CustomerPaymentPanel({
                   <span>{money(row.due)}</span>
                   <small>
                     {pending
-                      ? 'Đang chờ xác nhận ' + money(Number(pending.amount))
+                      ? 'Link đang mở: ' + money(Number(pending.amount))
                       : `Đã thanh toán ${money(row.paid)} · Còn lại ${money(row.remaining)}`}
                   </small>
+                  {row.purpose === 'DEPOSIT' &&
+                    advanceDeposit > 0 &&
+                    advanceDeposit < row.due &&
+                    row.paid >= advanceDeposit && (
+                      <small>
+                        Cọc giữ chỗ {money(advanceDeposit)}: đã trả. Cọc còn lại{' '}
+                        {money(row.due - advanceDeposit)}:{' '}
+                        {row.remaining <= 0 ? 'đã trả' : 'trả online hoặc khi nhận đồ'}.
+                      </small>
+                    )}
                 </div>
                 <div className="customer-payment-row__actions">
                   <StatusLabel
@@ -1445,11 +1527,6 @@ function CustomerPaymentPanel({
                       {row.purpose === 'DEPOSIT' ? 'Tiếp tục đặt cọc' : 'Tiếp tục thanh toán'}
                     </a>
                   )}
-                  {!pending && row.remaining > 0 && pickupMissed && row.purpose !== 'EXTRA' && (
-                    <small className="muted">
-                      Đã qua giờ nhận nên chưa thể thanh toán. Nhắn Studio để dời lịch hoặc hủy đơn.
-                    </small>
-                  )}
                   {!pending &&
                     row.remaining > 0 &&
                     !settlementMismatch &&
@@ -1473,6 +1550,17 @@ function CustomerPaymentPanel({
                     >
                       Mở cổng thanh toán
                     </a>
+                  )}
+                  {settlement?.onlineCheckouts && pending && (
+                    <Button
+                      type="button"
+                      variant="quiet"
+                      loading={closing}
+                      disabled={closing || loading || !!busyPurpose}
+                      onClick={() => void closeCheckout()}
+                    >
+                      Hủy link này
+                    </Button>
                   )}
                 </div>
               </div>
@@ -1511,7 +1599,8 @@ function CustomerPaymentPanel({
           )}
           {rows.some((row) => pendingPayment(row.purpose)) && (
             <p className="muted small-note">
-              Đã chuyển khoản? Chọn “Cập nhật trạng thái” để kiểm tra.
+              Đã chuyển khoản? Chọn “Cập nhật trạng thái” để kiểm tra. Muốn trả tại chi nhánh? Hủy
+              link rồi thanh toán tại quầy.
             </p>
           )}
         </div>
@@ -1566,6 +1655,10 @@ export function AccountPage({
   const isApiCustomer = Boolean(
     realApiMode &&
     apiIdentity?.roles.some((assignedRole) => assignedRole.actorGroup === 'CUSTOMER'),
+  );
+  // Tài khoản nhân viên có thể kèm vai trò khách, nhưng không vào được trang của khách.
+  const isWorkAccount = Boolean(
+    realApiMode && apiIdentity?.roles.some(({ actorGroup }) => actorGroup !== 'CUSTOMER'),
   );
   const profileRef = useRef<HTMLDivElement>(null);
   const accountFormRef = useRef<HTMLFormElement>(null);
@@ -1732,9 +1825,11 @@ export function AccountPage({
                     )}
                     {profileNotice && <Feedback tone="success" title={profileNotice} />}
                     <div className="feature-actions">
-                      <Button variant="secondary" onClick={() => go('myRentals')}>
-                        Đơn của tôi
-                      </Button>
+                      {!isWorkAccount && (
+                        <Button variant="secondary" onClick={() => go('myRentals')}>
+                          Đơn của tôi
+                        </Button>
+                      )}
                       {profileAvailable && (
                         <Button
                           onClick={() => {

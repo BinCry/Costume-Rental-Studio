@@ -52,14 +52,21 @@ const colorNames: Record<string, string> = {
   GRAY: 'Xám',
   IVORY: 'Trắng ngà',
 };
-/** Mã màu lưu trong hệ thống (RED, BLACK) → tên màu tiếng Việt để hiển thị. Mã khác giữ nguyên. */
 /** Capitalises the first letter, for labels shown on their own (table cells, chips). */
 export function labelCase(text: string): string {
   return text ? text.charAt(0).toLocaleUpperCase('vi') + text.slice(1) : text;
 }
+/**
+ * Mã màu lưu trong hệ thống (RED, BLACK) → tên màu tiếng Việt để hiển thị.
+ * Tên nhập toàn chữ hoa (HỒNG NHẠT) → Hồng nhạt. Mã có số giữ nguyên.
+ */
 export function colorLabel(code: string | null | undefined): string {
   if (!code) return '';
-  return colorNames[code.trim().toUpperCase()] ?? code;
+  const name = code.trim();
+  const known = colorNames[name.toUpperCase()];
+  if (known) return known;
+  const allCaps = !/\d/.test(name) && name === name.toLocaleUpperCase('vi');
+  return allCaps ? labelCase(name.toLocaleLowerCase('vi')) : code;
 }
 
 /** Lịch xử lý đã qua giờ kết thúc mà chưa ai bấm bắt đầu/hoàn tất: cần nhắc kho. */

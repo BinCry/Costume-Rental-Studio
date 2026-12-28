@@ -99,7 +99,7 @@ export function AdvanceDepositPanel({
 
   return (
     <Panel
-      title="Đặt cọc giữ lịch"
+      title="Đặt cọc giữ chỗ"
       action={
         <Button variant="quiet" disabled={Boolean(busy)} onClick={() => void update()}>
           {busy === 'refresh' ? 'Đang cập nhật…' : 'Cập nhật trạng thái'}
@@ -108,8 +108,10 @@ export function AdvanceDepositPanel({
     >
       <KeyFacts
         rows={[
-          { label: 'Cọc trước', value: money(amount) },
-          { label: 'Còn trả khi nhận đồ', value: money(order.rental + order.deposit - amount) },
+          { label: 'Cọc giữ chỗ (trả ngay)', value: money(amount) },
+          { label: 'Cọc còn lại', value: money(order.deposit - amount) },
+          { label: 'Tiền thuê', value: money(order.rental) },
+          { label: 'Tổng trả khi nhận đồ', value: money(order.rental + order.deposit - amount) },
           ...(order.depositHoldUntil
             ? [{ label: 'Giữ bộ đến', value: formatVietnamDateTime(order.depositHoldUntil) }]
             : []),

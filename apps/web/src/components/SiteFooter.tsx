@@ -8,7 +8,6 @@ export interface SiteBranchContact {
 
 interface SiteFooterProps {
   branchContacts: SiteBranchContact[];
-  compact?: boolean;
 }
 
 type SocialNetwork = 'Facebook' | 'Instagram' | 'TikTok' | 'Zalo';
@@ -101,19 +100,11 @@ function SocialIcon({ network }: { network: SocialNetwork }) {
   );
 }
 
-export function SiteFooter({ branchContacts, compact = false }: SiteFooterProps) {
+export function SiteFooter({ branchContacts }: SiteFooterProps) {
   const socialLinks = socialNetworks.map(({ name, defaultUrl, configuredUrl }) => ({
     name,
     url: safeSocialUrl(name, configuredUrl) ?? defaultUrl,
   }));
-  if (compact) {
-    return (
-      <footer className="site-footer site-footer-compact">
-        <span>Studio Trang Phục</span>
-        <span>Quản lý theo chi nhánh</span>
-      </footer>
-    );
-  }
 
   return (
     <footer className="site-footer site-footer-public" aria-label="Thông tin Studio">

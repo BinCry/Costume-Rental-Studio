@@ -1667,6 +1667,17 @@ export const openApiDocument = {
         responses: { '200': { description: 'Payment loaded' } },
       },
     },
+    '/payments/orders/{orderId}/checkouts/reconcile': {
+      post: {
+        tags: ['Payments'],
+        security: [{ bearerAuth: [] }],
+        summary: 'Refresh or close unpaid payOS links of a rental order',
+        responses: {
+          '200': { description: 'Checkout status refreshed' },
+          '409': { $ref: '#/components/responses/Conflict' },
+        },
+      },
+    },
     '/payments/{paymentId}/cancel': {
       post: {
         tags: ['Payments'],

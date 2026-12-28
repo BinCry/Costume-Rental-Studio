@@ -90,6 +90,8 @@ export interface UnitBlock {
 export interface Unit {
   apiId?: string;
   activeRentalOrderCode?: string;
+  /** Next order that holds this unit while it is still in the studio. */
+  reservation?: { orderCode: string; from?: string; until?: string };
   barcode: string;
   variantCode: string;
   model: string;
@@ -253,6 +255,11 @@ export interface CustomerOrder {
   rental: number;
   deposit: number;
   advanceDepositVnd?: number;
+  /** Discount already subtracted from `rental`. */
+  discountVnd?: number;
+  promotionCode?: string;
+  /** What the customer wrote when booking. */
+  note?: string;
   depositHoldUntil?: string;
   extra: number;
   extraStatus?: string;

@@ -443,6 +443,7 @@ const kindLabel: Record<QueueTask['kind'], string> = {
   pending: 'Chờ duyệt',
   handover: 'Giao đồ',
   return: 'Nhận đồ trả',
+  inspection: 'Kiểm và quyết toán',
   overdue: 'Quá hạn',
   payment: 'Thanh toán',
 };
@@ -1062,6 +1063,7 @@ export function OpsAgentPage({
       pending: 'Tôi nên đối chiếu yêu cầu thuê thế nào?',
       handover: 'Checklist giao nhận trang phục gồm gì?',
       return: 'Checklist nhận đồ trả và tiền cọc cần lưu ý gì?',
+      inspection: 'Kiểm đồ trả và quyết toán cọc cần lưu ý gì?',
       overdue: 'Tôi nên kiểm tra công việc quá hạn thế nào?',
       payment: 'Tôi nên đối chiếu chuyển khoản thế nào?',
     };
@@ -1080,6 +1082,7 @@ export function OpsAgentPage({
       payment: 'Tôi nên đối chiếu chuyển khoản thế nào?',
       handover: 'Checklist giao nhận trang phục gồm gì?',
       return: 'Checklist nhận đồ trả và tiền cọc cần lưu ý gì?',
+      inspection: 'Kiểm đồ trả và quyết toán cọc cần lưu ý gì?',
     };
     setSelectedTask(undefined);
     setChatDraft(questionByWorkflow[workflowId] ?? '');

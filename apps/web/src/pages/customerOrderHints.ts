@@ -1,4 +1,3 @@
-import { money } from '../components/support';
 import type { CustomerOrder } from '../fixtures/studio';
 
 type HintOrder = Pick<
@@ -8,6 +7,9 @@ type HintOrder = Pick<
   | 'pickupAt'
   | 'due'
   | 'dueAt'
+  | 'rental'
+  | 'deposit'
+  | 'rentalStatus'
   | 'depositStatus'
   | 'advanceDepositVnd'
   | 'refundStatus'
@@ -38,6 +40,19 @@ export function customerOrderBadge(order: HintOrder, now = Date.now()) {
   return undefined;
 }
 
+/** Pickup reminder that also says what is still to pay and where. */
+function pickupStep(order: HintOrder) {
+  const rentalPaid = order.rental <= 0 || order.rentalStatus === 'Đã thu đủ';
+  const depositPaid = order.deposit <= 0 || order.depositStatus === 'Đã thu đủ';
+  if (rentalPaid && depositPaid)
+    return `Đã thanh toán đủ. Đến nhận đồ lúc ${order.pickup}, mang theo mã đơn.`;
+  const received =
+    order.advanceDepositVnd && order.depositStatus.startsWith('Còn thu')
+      ? 'Studio đã nhận cọc giữ chỗ và giữ đồ cho bạn. Phần còn lại bạn trả sau.'
+      : 'Studio đã giữ đồ cho bạn.';
+  return `${received} Trả online ở mục Thanh toán hoặc trả tại quầy khi nhận đồ lúc ${order.pickup}. Nhớ mang theo mã đơn.`;
+}
+
 export function customerOrderNextStep(order: HintOrder, now = Date.now()) {
   if (isPickupMissed(order, now))
     return order.status === 'PENDING_CONFIRMATION'
@@ -50,13 +65,9 @@ export function customerOrderNextStep(order: HintOrder, now = Date.now()) {
       return 'Chờ Studio xác nhận; chưa cần thanh toán.';
     case 'CONFIRMED':
     case 'PREPARING':
-      return order.status === 'CONFIRMED' &&
-        order.depositStatus !== 'Đã thu đủ' &&
-        order.advanceDepositVnd
-        ? `Đặt cọc ${money(order.advanceDepositVnd)} để giữ đồ, rồi đến nhận lúc ${order.pickup}.`
-        : `Studio đang chuẩn bị đồ. Đến nhận lúc ${order.pickup}, mang theo mã đơn.`;
+      return pickupStep(order);
     case 'READY_FOR_PICKUP':
-      return `Đồ đã sẵn sàng. Đến chi nhánh lúc ${order.pickup} và mang theo mã đơn.`;
+      return `Đồ đã sẵn sàng. ${pickupStep(order)}`;
     case 'ACTIVE': {
       const late = overdueDays(order, now);
       return late > 0

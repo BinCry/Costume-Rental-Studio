@@ -62,7 +62,9 @@ function CounterCustomerPicker({
     .slice(0, 8);
   const inputValue = selectedCustomer
     ? `${selectedCustomer.name} · ${
-        selectedCustomer.phone.trim() ? selectedCustomer.phone : selectedCustomer.email
+        selectedCustomer.phone.trim()
+          ? displayPhone(selectedCustomer.phone)
+          : selectedCustomer.email
       }`
     : search;
 
@@ -190,7 +192,7 @@ function CounterCustomerPicker({
       </div>
       {selectedCustomer && (
         <p className="field-hint" role="status">
-          {selectedCustomer.code} · {selectedCustomer.preferredBranch}
+          {displayCustomerCode(selectedCustomer.code)} · {selectedCustomer.preferredBranch}
         </p>
       )}
     </div>
@@ -784,6 +786,13 @@ export function CounterRentalPage({
                         >
                           Lưu hồ sơ khách
                         </Button>
+                        {!newName.trim() ? (
+                          <p className="field-hint">Nhập họ tên để lưu.</p>
+                        ) : !isValidPhone(newPhone) ? (
+                          <p className="field-hint">Nhập số điện thoại hợp lệ để lưu.</p>
+                        ) : realApiMode && !/^\S+@\S+\.\S+$/.test(newEmail.trim()) ? (
+                          <p className="field-hint">Nhập email hợp lệ để lưu.</p>
+                        ) : null}
                       </div>
                     ) : (
                       <>

@@ -92,6 +92,8 @@ export interface MoneyLine {
   amount: number;
   status: string;
   tone: Tone;
+  /** Các phần cấu thành khoản này, ví dụ cọc giữ chỗ và cọc còn lại. */
+  parts?: MoneyLine[];
 }
 
 export interface Order {
@@ -108,6 +110,9 @@ export interface Order {
   apiPlannedStartAt?: string;
   apiPlannedDueAt?: string;
   advanceDepositVnd?: number;
+  /** Discount already subtracted from the rental line. */
+  discountVnd?: number;
+  promotionCode?: string;
   depositHoldUntil?: string;
   refundUpdatedAt?: string;
   refundPendingAmount?: number;
@@ -145,7 +150,7 @@ export interface QueueTask {
   task: string;
   urgency: string;
   group: 'Quá hạn' | 'Trong 2 giờ tới' | 'Hôm nay' | 'Ngày khác' | 'Chờ xác nhận lâu';
-  kind: 'pending' | 'handover' | 'return' | 'overdue' | 'payment';
+  kind: 'pending' | 'handover' | 'return' | 'inspection' | 'overdue' | 'payment';
   owner: string;
   branch: string;
   workDate: string;

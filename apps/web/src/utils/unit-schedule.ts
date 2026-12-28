@@ -1,3 +1,6 @@
+import type { Unit } from '../fixtures/studio';
+import { formatVietnamDateTime } from './date-format';
+
 interface BlockLike {
   unitId?: string;
   status: string;
@@ -20,4 +23,16 @@ export function unitScheduleSummary(
   if (!open.length) return 'Không có';
   const late = open.filter((block) => new Date(block.until).getTime() < now).length;
   return late ? `${open.length} việc đang mở · ${late} quá giờ` : `${open.length} việc đang mở`;
+}
+
+/** Text for "Khả dụng": who has the unit now, or which upcoming order holds it. */
+export function unitAvailabilityText(
+  unit: Pick<Unit, 'activeRentalOrderCode' | 'reservation' | 'available'>,
+) {
+  if (unit.activeRentalOrderCode) return `Đang thuê · ${unit.activeRentalOrderCode}`;
+  if (unit.reservation) {
+    const { from, until, orderCode } = unit.reservation;
+    return `Đã giữ ${formatVietnamDateTime(from)} – ${formatVietnamDateTime(until)} · ${orderCode}`;
+  }
+  return unit.available ? 'Có sẵn' : 'Không khả dụng';
 }

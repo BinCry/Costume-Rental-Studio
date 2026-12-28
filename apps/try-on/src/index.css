@@ -885,8 +885,8 @@ main {
    doesn't compete visually with the (much larger) selection tap target. */
 .garment-thumb-delete {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: 4px;
+  right: 4px;
   width: 20px;
   height: 20px;
   padding: 0;

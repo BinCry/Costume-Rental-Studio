@@ -29,6 +29,7 @@ import type { CatalogItem, DemoScenario } from '../fixtures/types';
 import { apiEnabled, hasAccessToken } from '../api/client';
 import { useBranchOptions } from '../components/useBranchOptions';
 import { BranchAddressNote } from '../components/BranchAddressNote';
+import { NearestBranchButton } from '../components/NearestBranchButton';
 import {
   formatCalendarDate,
   minimumRentalDateTime,
@@ -519,7 +520,9 @@ export function CatalogPage({
     ...new Set((data ?? []).map((item) => item.category).filter(Boolean)),
   ].sort();
   const sizeOptions = [...new Set((data ?? []).flatMap((item) => item.sizes))].sort(compareSizes);
-  const colorOptions = [...new Set((data ?? []).flatMap((item) => item.colors))].sort();
+  const colorOptions = [...new Set((data ?? []).flatMap((item) => item.colors))].sort((a, b) =>
+    colorLabel(a).localeCompare(colorLabel(b), 'vi'),
+  );
   const filteredByControls = (data ?? [])
     .filter(
       (item) =>
@@ -728,6 +731,10 @@ export function CatalogPage({
             ))}
           </SelectField>
           <BranchAddressNote branchName={branch} address={branchAddresses[branch]} />
+          <NearestBranchButton
+            value={branch}
+            onSelect={(next) => changeOptions({ branchSelection: next })}
+          />
         </div>
         <DateTimeField
           label="Nhận đồ"

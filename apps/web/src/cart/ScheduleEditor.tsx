@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BranchAddressNote } from '../components/BranchAddressNote';
+import { NearestBranchButton } from '../components/NearestBranchButton';
 import { Button, DateTimeField, SelectField } from '../components/ui';
 import { minimumRentalDateTime, minimumRentalReturnDateTime } from '../utils/date-format';
 import { rentalPeriodIssues } from '../utils/rental-period';
@@ -53,6 +54,10 @@ export function ScheduleEditor({
           ))}
         </SelectField>
         <BranchAddressNote branchName={branch} address={addresses[branch]} />
+        <NearestBranchButton
+          value={branch}
+          onSelect={(next) => setSchedule((current) => ({ ...current, branch: next }))}
+        />
       </div>
       <DateTimeField
         label="Nhận đồ"

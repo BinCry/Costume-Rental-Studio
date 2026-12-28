@@ -571,4 +571,230 @@ describe.skipIf(!databaseTestUrl)('Rental payments with PostgreSQL', () => {
     });
     expect(cash).toMatchObject({ status: 'SUCCEEDED', method: 'CASH' });
   });
+
+  async function onlineRentalLink(customer: AuthenticatedActor, orderId: string, key = 'link') {
+    const { payment } = await payments.createCheckout(customer, orderId, {
+      purpose: 'RENTAL',
+      amountVnd: 400_000n,
+      idempotencyKey: `${key}-${orderId}`,
+    });
+    return {
+      payment,
+      provider: {
+        paymentLinkId: payment.providerPaymentId,
+        orderCode: Number(payment.providerOrderCode),
+        amountVnd: 400_000,
+        amountPaidVnd: 0,
+      },
+    };
+  }
+
+  it('gives an online rental link an expiry and brings the customer back to the order', async () => {
+    const { order, customer } = await pickupFixture();
+    const { payment } = await onlineRentalLink(customer, order.id);
+    const lifetime = payment.expiresAt!.getTime() - Date.now();
+    expect(lifetime).toBeGreaterThan(14 * 60_000);
+    expect(lifetime).toBeLessThanOrEqual(15 * 60_000);
+    expect(gateway.createPayosCheckout.mock.calls[0]![0].returnUrl).toContain(
+      `/don-cua-toi/${order.orderCode}`,
+    );
+  });
+
+  it('lets the counter close an unpaid online link and collect cash', async () => {
+    const { order, staff, customer } = await pickupFixture();
+    const { payment, provider } = await onlineRentalLink(customer, order.id);
+    await expect(
+      payments.reconcileOnlineCheckouts(customers[1]!, order.id, { action: 'CANCEL' }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    gateway.findPayosCheckout.mockResolvedValue({ ...provider, status: 'PENDING' });
+    expect(
+      await payments.reconcileOnlineCheckouts(staff, order.id, { action: 'REFRESH' }),
+    ).toMatchObject({ pendingPickupCollection: true, onlineCheckouts: [{ id: payment.id }] });
+    expect(gateway.cancelPayosCheckout).not.toHaveBeenCalled();
+
+    gateway.cancelPayosCheckout.mockResolvedValue({ ...provider, status: 'CANCELLED' });
+    expect(
+      await payments.reconcileOnlineCheckouts(staff, order.id, { action: 'CANCEL' }),
+    ).toMatchObject({ pendingPickupCollection: false, onlineCheckouts: [] });
+    expect(
+      await payments.createCashPayment(staff, order.id, {
+        purpose: 'RENTAL',
+        amountVnd: 400_000n,
+        idempotencyKey: `cash-link-${order.id}`,
+      }),
+    ).toMatchObject({ status: 'SUCCEEDED' });
+  });
+
+  it('credits an online payment whose webhook was lost, even when asked to close it', async () => {
+    const { order, staff, customer } = await pickupFixture();
+    const { provider } = await onlineRentalLink(customer, order.id);
+    gateway.findPayosCheckout.mockResolvedValueOnce({ ...provider, status: 'PENDING' });
+    gateway.cancelPayosCheckout.mockRejectedValue(new Error('already paid'));
+    gateway.findPayosCheckout.mockResolvedValue({
+      ...provider,
+      status: 'PAID',
+      amountPaidVnd: 400_000,
+    });
+    expect(
+      await payments.reconcileOnlineCheckouts(staff, order.id, { action: 'CANCEL' }),
+    ).toMatchObject({
+      pendingPickupCollection: false,
+      rental: { paidVnd: 400_000n, remainingVnd: 0n },
+    });
+  });
+
+  it('keeps a partly paid online link open and explains why', async () => {
+    const { order, staff, customer } = await pickupFixture();
+    const { provider } = await onlineRentalLink(customer, order.id);
+    gateway.findPayosCheckout.mockResolvedValue({
+      ...provider,
+      status: 'PENDING',
+      amountPaidVnd: 100_000,
+    });
+    const snapshot = await payments.reconcileOnlineCheckouts(staff, order.id, { action: 'CANCEL' });
+    expect(snapshot.pendingPickupCollection).toBe(true);
+    expect(snapshot.onlineCheckouts[0]?.issue).toContain('chưa khớp');
+    expect(gateway.cancelPayosCheckout).not.toHaveBeenCalled();
+  });
+
+  it('closes abandoned links and pickup QR codes automatically once they expire', async () => {
+    const online = await pickupFixture();
+    const counter = await pickupFixture();
+    const { payment, provider } = await onlineRentalLink(online.customer, online.order.id);
+    const qr = await payments.createPickupCheckout(
+      counter.staff,
+      counter.order.id,
+      counter.order.version,
+    );
+    const qrPayment = await prisma.payment.findUniqueOrThrow({
+      where: { id: qr.pickupCheckout!.id },
+    });
+    const states = new Map([
+      [provider.orderCode, provider],
+      [
+        Number(qrPayment.providerOrderCode),
+        {
+          paymentLinkId: qrPayment.providerPaymentId,
+          orderCode: Number(qrPayment.providerOrderCode),
+          amountVnd: 1_200_000,
+          amountPaidVnd: 0,
+        },
+      ],
+    ]);
+    gateway.findPayosCheckout.mockImplementation((code: number) =>
+      Promise.resolve(states.has(code) ? { ...states.get(code), status: 'PENDING' } : null),
+    );
+    gateway.cancelPayosCheckout.mockImplementation((link: string) =>
+      Promise.resolve({
+        ...[...states.values()].find((state) => state.paymentLinkId === link),
+        status: 'CANCELLED',
+      }),
+    );
+    const statuses = () =>
+      prisma.payment.findMany({
+        where: { orderId: { in: [online.order.id, counter.order.id] } },
+        select: { status: true },
+      });
+    await payments.processExpiredCheckouts();
+    expect((await statuses()).every(({ status }) => status === 'PENDING')).toBe(true);
+
+    // Links created before expiry was recorded are closed by their age.
+    await prisma.payment.update({
+      where: { id: payment.id },
+      data: { expiresAt: null, createdAt: new Date(Date.now() - 16 * 60_000) },
+    });
+    await prisma.payment.updateMany({
+      where: { orderId: counter.order.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    await payments.processExpiredCheckouts();
+    expect((await statuses()).map(({ status }) => status)).toEqual([
+      'CANCELLED',
+      'CANCELLED',
+      'CANCELLED',
+    ]);
+  });
+
+  it('does not hand out an expired online link again', async () => {
+    const { order, customer } = await pickupFixture();
+    const { payment, provider } = await onlineRentalLink(customer, order.id);
+    await prisma.payment.update({
+      where: { id: payment.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+    gateway.findPayosCheckout.mockResolvedValue({ ...provider, status: 'EXPIRED' });
+    expect((await onlineRentalLink(customer, order.id)).payment.status).toBe('CANCELLED');
+    expect((await onlineRentalLink(customer, order.id, 'retry')).payment.status).toBe('PENDING');
+  });
+
+  it('refuses a cheaper costume once the higher rental is already paid', async () => {
+    const { order, staff } = await pickupFixture();
+    const manager = structuredClone(staff);
+    manager.roleAssignments[0]!.role.rolePermissions.push({
+      permission: { module: 'rentals', action: 'manage', scope: 'BRANCH' },
+    } as never);
+    await prisma.rentalOrder.update({ where: { id: order.id }, data: { status: 'CONFIRMED' } });
+    await payments.createCashPayment(staff, order.id, {
+      purpose: 'RENTAL',
+      amountVnd: 400_000n,
+      idempotencyKey: `full-${order.id}`,
+    });
+    const cheaper = await prisma.costumeVariant.create({
+      data: {
+        modelId,
+        variantCode: `CHEAP-${marker}`,
+        sizeCode: 'S',
+        colorCode: 'RED',
+        dailyRentalPriceVnd: 300_000n,
+        depositAmountVnd: 800_000n,
+        replacementValueVnd: 900_000n,
+      },
+    });
+    const unit = await prisma.costumeUnit.create({
+      data: {
+        unitCode: `CHEAP-${marker}`,
+        variantId: cheaper.id,
+        currentBranchId: branchId,
+        conditionGrade: 'GOOD',
+        operationalStatus: 'READY',
+      },
+    });
+    const item = await prisma.rentalOrderItem.findFirstOrThrow({ where: { orderId: order.id } });
+    try {
+      await expect(
+        rentals.amendOrderItem(manager, order.id, item.id, {
+          expectedVersion: order.version,
+          newVariantId: cheaper.id,
+          newUnitId: unit.id,
+          reason: 'Smaller size',
+        }),
+      ).rejects.toMatchObject({ code: 'AMENDMENT_BELOW_PAID_RENTAL' });
+    } finally {
+      await prisma.costumeUnit.delete({ where: { id: unit.id } });
+      await prisma.costumeVariant.delete({ where: { id: cheaper.id } });
+    }
+  });
+
+  it('blocks online and transfer fee collection until the return is assessed', async () => {
+    const { order, staff, customer } = await pickupFixture();
+    await prisma.rentalOrder.update({
+      where: { id: order.id },
+      data: {
+        status: 'RETURN_INSPECTION',
+        inspectionStatus: 'PENDING_ASSESSMENT',
+        lateFeeVnd: 50_000n,
+      },
+    });
+    const fee = { purpose: 'EXTRA', amountVnd: 50_000n } as const;
+    await expect(
+      payments.createCheckout(customer, order.id, { ...fee, idempotencyKey: `x1-${order.id}` }),
+    ).rejects.toMatchObject({ code: 'PAYMENT_NOT_ALLOWED' });
+    await expect(
+      payments.createBankTransferPayment(staff, order.id, {
+        ...fee,
+        idempotencyKey: `x2-${order.id}`,
+        transactionReference: `x2-${order.id}`,
+      }),
+    ).rejects.toMatchObject({ code: 'PAYMENT_NOT_ALLOWED' });
+  });
 });
