@@ -1248,6 +1248,13 @@ export async function amendOrderItem(
     const rentalDeltaVnd =
       (nextVariant.dailyRentalPriceVnd - item.unitDailyPriceVnd) * BigInt(item.billableDays);
     const depositDeltaVnd = nextVariant.depositAmountVnd - item.unitDepositVnd;
+    // Paid rental can only be refunded when the order closes, so it must stay covered.
+    if (rentalDeltaVnd < 0n && outstanding(order).rental.remainingVnd + rentalDeltaVnd < 0n)
+      throw new AppError(
+        409,
+        'AMENDMENT_BELOW_PAID_RENTAL',
+        'Tiền thuê đã thu cao hơn giá mẫu mới. Hãy chọn mẫu có giá tương đương trở lên.',
+      );
     const result = await tx.rentalOrder.update({
       where: { id },
       data: {
@@ -1907,7 +1914,15 @@ export async function returnOrder(actor: AuthenticatedActor, id: string, input: 
           },
         },
       });
-      if (inputItem.isMissing)
+      if (inputItem.isMissing) {
+        await tx.unitEvent.create({
+          data: {
+            unitId: orderItem.unitId!,
+            eventType: 'LOST',
+            recordedBy: actor.id,
+            notes: [`Đơn ${order.orderCode}`, inputItem.damageNotes].filter(Boolean).join(' · '),
+          },
+        });
         await tx.costumeUnit.update({
           where: { id: orderItem.unitId! },
           data: {
@@ -1917,7 +1932,7 @@ export async function returnOrder(actor: AuthenticatedActor, id: string, input: 
             retiredAt: new Date(),
           },
         });
-      else
+      } else
         await tx.costumeUnit.update({
           where: { id: orderItem.unitId! },
           data: {

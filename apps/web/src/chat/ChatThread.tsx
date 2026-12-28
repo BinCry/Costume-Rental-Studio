@@ -385,7 +385,7 @@ export function ChatThread({
           </label>
           <textarea
             id={inputId}
-            placeholder="Nhập tin nhắn (Enter để gửi, Shift+Enter xuống dòng)"
+            placeholder="Nhập tin nhắn"
             maxLength={2000}
             rows={1}
             value={draft.text}

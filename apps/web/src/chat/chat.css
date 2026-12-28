@@ -613,8 +613,6 @@ body:has([role='dialog'][aria-modal='true']) .chat-launcher {
 .chat-launcher--booking .chat-launcher-label {
   display: none;
 }
-@media (max-width: 720px) {
-  body:has(.chat-launcher--booking:not([hidden])) .site-footer-public {
-    padding-bottom: 76px;
-  }
+body:has(.chat-launcher--booking:not([hidden])) .site-footer-public {
+  padding-bottom: 76px;
 }

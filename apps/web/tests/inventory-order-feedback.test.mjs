@@ -74,6 +74,82 @@ describe('inventory and rental order feedback', () => {
   });
 
   it.each([
+    ['READY', 'Đã giữ cho đơn'],
+    ['CLEANING', 'Đang vệ sinh'],
+  ])('labels a unit reserved by the order when it is %s', async (operationalStatus, label) => {
+    globalThis.fetch.mockResolvedValueOnce(
+      success({
+        items: [
+          {
+            id: 'order-1',
+            orderCode: 'RT-RESERVED-01',
+            status: 'READY_FOR_PICKUP',
+            version: 3,
+            plannedStartAt: '2026-12-29T03:00:00.000Z',
+            plannedDueAt: '2026-12-31T03:00:00.000Z',
+            items: [
+              {
+                id: 'order-item-1',
+                allocationStatus: 'CONFIRMED',
+                variantId: 'variant-1',
+                unit: { id: 'unit-1', unitCode: 'UNIT-009', operationalStatus },
+              },
+            ],
+          },
+        ],
+        pagination: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+      }),
+    );
+    const { listOrders } = await import('../src/api/client.ts');
+    const [order] = await listOrders({ loadPendingAvailability: false });
+    expect(order.items[0].unitStatus).toBe(label);
+  });
+
+  it('shows who holds a unit in stock and puts a running rental first', async () => {
+    const booking = (orderCode, allocationStatus, plannedStartAt, plannedDueAt) => ({
+      allocationStatus,
+      order: { orderCode, plannedStartAt, plannedDueAt },
+    });
+    const reserved = booking(
+      'RT-RESERVED-01',
+      'CONFIRMED',
+      '2026-12-29T03:00:00.000Z',
+      '2026-12-31T03:00:00.000Z',
+    );
+    const unit = (unitCode, orderItems) => ({
+      id: unitCode,
+      unitCode,
+      operationalStatus: 'READY',
+      orderItems,
+    });
+    globalThis.fetch.mockResolvedValueOnce(
+      success({
+        items: [
+          unit('U-FREE', []),
+          unit('U-HELD', [reserved]),
+          unit('U-OUT', [
+            reserved,
+            booking(
+              'RT-ACTIVE-01',
+              'ACTIVE',
+              '2026-12-20T03:00:00.000Z',
+              '2026-12-28T03:00:00.000Z',
+            ),
+          ]),
+        ],
+        pagination: { page: 1, pageSize: 100, totalItems: 3, totalPages: 1 },
+      }),
+    );
+    const { listInventoryUnits } = await import('../src/api/client.ts');
+    const { unitAvailabilityText } = await import('../src/utils/unit-schedule.ts');
+    expect((await listInventoryUnits()).map(unitAvailabilityText)).toEqual([
+      'Có sẵn',
+      'Đã giữ 29/12/2026 10:00 – 31/12/2026 10:00 · RT-RESERVED-01',
+      'Đang thuê · RT-ACTIVE-01',
+    ]);
+  });
+
+  it.each([
     [
       'UNIT_SCHEDULE_CONFLICT',
       'Bộ đã có lịch xử lý trùng khoảng thời gian. Hãy chọn khung giờ khác hoặc kiểm tra lịch hiện có.',

@@ -9,6 +9,7 @@ import {
 } from '../api/client';
 import { pathFor, type Navigate } from '../app/routes';
 import { BranchAddressNote } from '../components/BranchAddressNote';
+import { distanceKm, formatDistance, locationErrorText } from '../utils/nearest-branch';
 import { BranchDirectoryContext } from '../components/useBranchOptions';
 import { Button, Icon, Skeleton } from '../components/ui';
 import {
@@ -28,22 +29,6 @@ interface ChatLogin {
   branchId?: string;
   target: ChatTarget;
   draft: ChatDraft;
-}
-
-interface Coordinates {
-  latitude: number;
-  longitude: number;
-}
-function distanceKm(from: Coordinates, to: Coordinates) {
-  const radians = (degrees: number) => (degrees * Math.PI) / 180;
-  const latitude = radians(to.latitude - from.latitude);
-  const longitude = radians(to.longitude - from.longitude);
-  const a =
-    Math.sin(latitude / 2) ** 2 +
-    Math.cos(radians(from.latitude)) *
-      Math.cos(radians(to.latitude)) *
-      Math.sin(longitude / 2) ** 2;
-  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
 export function CustomerChat({
@@ -248,9 +233,9 @@ export function CustomerChat({
         );
         setLocating(false);
       },
-      () => {
+      (error) => {
         if (request !== locationRequest.current) return;
-        setLocationNotice('Chưa xác định được vị trí. Hãy chọn chi nhánh theo địa chỉ.');
+        setLocationNotice(locationErrorText(error.code));
         setLocating(false);
       },
       { enableHighAccuracy: false, timeout: 8000, maximumAge: 60_000 },
@@ -360,7 +345,7 @@ export function CustomerChat({
                         {branch.status === 'INACTIVE' && ' · Ngừng hoạt động'}
                         {branch.unread && ' · Tin mới'}
                         {distances[branch.id] !== undefined
-                          ? ` · ${distances[branch.id].toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km`
+                          ? ` · ${formatDistance(distances[branch.id])}`
                           : ''}
                       </option>
                     ))}

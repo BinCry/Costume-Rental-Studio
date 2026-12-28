@@ -14,6 +14,7 @@ import {
   unitStatusLabels,
 } from './statusLabels';
 import { formatVietnamDateTime } from '../utils/date-format';
+import { unitAvailabilityText } from '../utils/unit-schedule';
 
 export function PageHeading({
   eyebrow,
@@ -224,6 +225,8 @@ export function BranchSelector({
 export { DateTimeField } from './ui';
 export function MoneySummary({
   rental,
+  discount = 0,
+  promotionCode,
   deposit,
   extra = 0,
   extraLabel = 'Phụ phí',
@@ -231,8 +234,12 @@ export function MoneySummary({
   extraNote,
   note,
   title = 'Chi tiết tiền',
+  showTotal = false,
 }: {
+  /** Rental after the discount. */
   rental: number;
+  discount?: number;
+  promotionCode?: string;
   deposit: number;
   extra?: number;
   extraLabel?: string;
@@ -240,13 +247,30 @@ export function MoneySummary({
   extraNote?: string;
   note?: string;
   title?: string;
+  /** Only while the whole amount is still to be collected at pickup. */
+  showTotal?: boolean;
 }) {
   return (
     <Panel title={title}>
       <KeyFacts
         rows={[
-          { label: 'Tiền thuê', value: money(rental) },
-          ...(deposit > 0 ? [{ label: 'Tiền cọc', value: money(deposit) }] : []),
+          { label: 'Tiền thuê', value: money(rental + discount) },
+          ...(discount > 0
+            ? [
+                {
+                  label: promotionCode ? `Ưu đãi ${promotionCode}` : 'Ưu đãi',
+                  value: `−${money(discount)}`,
+                },
+              ]
+            : []),
+          ...(deposit > 0
+            ? [
+                {
+                  label: showTotal ? 'Tiền cọc (hoàn sau khi trả đồ)' : 'Tiền cọc',
+                  value: money(deposit),
+                },
+              ]
+            : []),
           ...(extra > 0
             ? [
                 {
@@ -255,6 +279,7 @@ export function MoneySummary({
                 },
               ]
             : []),
+          ...(showTotal ? [{ label: 'Tổng cộng', value: money(rental + deposit + extra) }] : []),
         ]}
       />
       {extra > 0 && extraNote && <p className="money-note">{extraNote}</p>}
@@ -333,9 +358,11 @@ export function UnitDetailPanel({ unit, action }: { unit: Unit; action?: ReactNo
             label: 'Cho thuê',
             value: unit.activeRentalOrderCode
               ? `Đang ở khách · ${unit.activeRentalOrderCode}`
-              : unit.available
-                ? 'Có thể gán cho đơn (kiểm lịch khi gán)'
-                : 'Chưa cho thuê được',
+              : unit.reservation
+                ? unitAvailabilityText(unit)
+                : unit.available
+                  ? 'Có thể gán cho đơn (kiểm lịch khi gán)'
+                  : 'Chưa cho thuê được',
           },
           { label: 'Tình trạng', value: conditionLabels[unit.condition] ?? unit.condition },
         ]}

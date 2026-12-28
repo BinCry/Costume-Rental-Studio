@@ -23,6 +23,14 @@ const activeOrderStatuses = [
   ...occupiedOrderStatuses,
 ] satisfies OrderStatus[];
 
+/** The unit is still in the studio but already belongs to an upcoming order. */
+const reservedOrderStatuses = [
+  'PENDING_DEPOSIT',
+  'CONFIRMED',
+  'PREPARING',
+  'READY_FOR_PICKUP',
+] satisfies OrderStatus[];
+
 async function lockUnit(transaction: Prisma.TransactionClient, unitId: string) {
   const rows = await transaction.$queryRaw<{ id: string }[]>`
     SELECT id FROM costume_units WHERE id = ${unitId}::uuid FOR UPDATE
@@ -56,9 +64,24 @@ function unitInclude() {
     variant: { include: { model: { include: { category: true } } } },
     currentBranch: true,
     orderItems: {
-      where: { allocationStatus: 'ACTIVE', order: { is: { status: 'ACTIVE' } } },
-      select: { order: { select: { orderCode: true } } },
-      take: 1,
+      where: {
+        OR: [
+          {
+            allocationStatus: 'ACTIVE',
+            order: { is: { status: { in: ['ACTIVE', 'RETURN_INSPECTION'] } } },
+          },
+          {
+            allocationStatus: { in: ['HELD', 'CONFIRMED'] },
+            occupiedUntil: { gt: new Date() },
+            order: { is: { status: { in: reservedOrderStatuses } } },
+          },
+        ],
+      },
+      select: {
+        allocationStatus: true,
+        order: { select: { orderCode: true, plannedStartAt: true, plannedDueAt: true } },
+      },
+      orderBy: { occupiedFrom: 'asc' },
     },
   } satisfies Prisma.CostumeUnitInclude;
 }
@@ -357,6 +380,16 @@ export async function changeUnitStatus(
       data: { operationalStatus: input.targetStatus },
       include: unitInclude(),
     });
+    // Rời khỏi vệ sinh/sửa chữa thì việc đang mở cũng phải đóng, nếu không bộ "Sẵn sàng" vẫn bị chặn lịch.
+    if (unit.operationalStatus !== 'READY')
+      await transaction.unitBlock.updateMany({
+        where: {
+          unitId,
+          status: 'IN_PROGRESS',
+          ...(input.targetStatus === 'READY' ? {} : { blockType: 'CLEANING' }),
+        },
+        data: { status: 'COMPLETED', remainingEffortMinutes: 0, finishedAt: new Date() },
+      });
     await transaction.unitEvent.create({
       data: {
         unitId,

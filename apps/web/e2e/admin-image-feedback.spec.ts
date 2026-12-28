@@ -118,7 +118,7 @@ test('catalog can hide a variant from new rentals without deleting its history',
   const detail = page.getByRole('dialog').first();
   await detail.getByRole('button', { name: 'Biến thể & giá' }).click();
   await detail.getByRole('button', { name: 'M · Đỏ' }).click();
-  await detail.getByRole('button', { name: 'Ngừng bán biến thể' }).click();
+  await detail.getByRole('button', { name: 'Ngừng cho thuê biến thể' }).click();
   const confirmation = page.getByRole('dialog', { name: 'Ẩn biến thể khỏi khách?' });
   await expect(confirmation).toContainText('không xuất hiện cho khách');
   await confirmation.getByRole('button', { name: 'Ẩn khỏi đặt thuê', exact: true }).click();

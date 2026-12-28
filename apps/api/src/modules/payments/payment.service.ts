@@ -30,6 +30,7 @@ import type {
   CreateRefundInput,
   FailRefundInput,
   PrepareSettlementInput,
+  ReconcileOnlineCheckoutsInput,
   ReconcilePickupCheckoutInput,
 } from './payment.schema.js';
 import {
@@ -42,6 +43,7 @@ import {
 } from './payos.gateway.js';
 
 const transactionOptions = { maxWait: 10_000, timeout: 20_000 } as const;
+const checkoutLifetimeMs = 15 * 60_000;
 const terminalOrderStatuses = ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'];
 const paymentOrderStatuses = [
   'CONFIRMED',
@@ -401,6 +403,15 @@ function settlementResponse(actor: AuthenticatedActor, order: PaymentOrder) {
     status: order.status,
     ...settlement(order),
     pendingPickupCollection: pendingPickupCollection(order),
+    onlineCheckouts: order.payments
+      .filter((payment) => isOpenOnlineCheckout(order.id, payment))
+      .map((payment) => ({
+        id: payment.id,
+        purpose: payment.purpose,
+        amountVnd: payment.amountVnd,
+        expiresAt: payment.expiresAt,
+        issue: payment.failureReason,
+      })),
     pickupQrAvailable: collect && !!env.PAYOS_ORDER_CODE_PREFIX,
     pickupCheckout: checkout
       ? {
@@ -548,7 +559,7 @@ export async function createBankTransferPayment(
     return await prisma.$transaction(async (tx) => {
       const order = await lockOrder(tx, orderId);
       assertCollect(actor, order.pickupBranchId);
-      assertPaymentOrderStatus(order.status, input.purpose);
+      assertPaymentOrderStatus(order.status, input.purpose, order.inspectionStatus);
       const due = paymentDue(order, input.purpose);
       const reserved = reservedForPurpose(order.payments, input.purpose);
       if (due - reserved < input.amountVnd)
@@ -626,7 +637,7 @@ async function initializePayosCheckout(
   const orderCode = Number(payment.providerOrderCode);
   if (!Number.isSafeInteger(orderCode))
     throw new AppError(500, 'PAYMENT_ORDER_CODE_FAILED', 'Invalid payment order code');
-  const expiresAt = advance ? payment.expiresAt : undefined;
+  const { expiresAt } = payment;
   if (advance && (!expiresAt || expiresAt.getTime() <= Date.now()))
     throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
 
@@ -643,19 +654,20 @@ async function initializePayosCheckout(
     }
   } else {
     try {
-      const returnUrl = advance
-        ? new URL(`/don-cua-toi/${encodeURIComponent(payment.order.orderCode)}`, env.WEB_URL)
-        : undefined;
-      const cancelUrl = returnUrl ? new URL(returnUrl) : undefined;
-      returnUrl?.searchParams.set('checkout', 'return');
-      cancelUrl?.searchParams.set('checkout', 'cancel');
+      const returnUrl = new URL(
+        `/don-cua-toi/${encodeURIComponent(payment.order.orderCode)}`,
+        env.WEB_URL,
+      );
+      const cancelUrl = new URL(returnUrl);
+      returnUrl.searchParams.set('checkout', 'return');
+      cancelUrl.searchParams.set('checkout', 'cancel');
       checkout = await createPayosCheckout({
         orderCode,
         amountVnd: gatewayAmount(payment.amountVnd),
         description: advance ? `COC ${String(orderCode).slice(-5)}` : `CRS ${orderCode}`,
-        ...(returnUrl && cancelUrl && expiresAt
-          ? { returnUrl: returnUrl.href, cancelUrl: cancelUrl.href, expiresAt }
-          : {}),
+        returnUrl: returnUrl.href,
+        cancelUrl: cancelUrl.href,
+        ...(expiresAt && { expiresAt }),
       });
     } catch (creationError) {
       if (creationError instanceof AppError) throw creationError;
@@ -734,6 +746,17 @@ export async function createCheckout(
       payment.expiresAt <= new Date()
     )
       throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
+    if (!advance && payment.status === 'PENDING' && isOnlineCheckoutExpired(payment)) {
+      await reconcileOnlineCheckout(orderId, payment, true);
+      const closed = await getPayment(actor, payment.id);
+      if (closed.status === 'PENDING')
+        throw new AppError(
+          409,
+          'PAYMENT_RECONCILIATION_REQUIRED',
+          'The expired payOS link must be reconciled first',
+        );
+      return checkoutResponse(closed);
+    }
     if (
       payment.status === 'PENDING' &&
       (!payment.providerPaymentId || payment.providerStatus !== 'PENDING')
@@ -766,7 +789,7 @@ export async function createCheckout(
         if (order.depositHoldUntil <= new Date())
           throw new AppError(409, 'DEPOSIT_HOLD_EXPIRED', 'The online deposit hold has expired');
       } else {
-        assertPaymentOrderStatus(order.status, input.purpose);
+        assertPaymentOrderStatus(order.status, input.purpose, order.inspectionStatus);
       }
       const due = paymentDue(order, input.purpose);
       const reserved = reservedForPurpose(order.payments, input.purpose);
@@ -788,7 +811,7 @@ export async function createCheckout(
           provider: 'PAYOS',
           providerStatus: 'INITIALIZING',
           providerOrderCode: orderCode,
-          ...(advance && { expiresAt: order.depositHoldUntil }),
+          expiresAt: advance ? order.depositHoldUntil : new Date(Date.now() + checkoutLifetimeMs),
           recordedBy: actor.employee ? actor.id : null,
         },
         include: paymentInclude(),
@@ -846,7 +869,6 @@ function matchesProviderState(
   );
 }
 
-const pickupCheckoutLifetimeMs = 15 * 60_000;
 const closedPayosStates = ['CANCELLED', 'EXPIRED', 'FAILED'];
 type PickupProviderState = ProviderState & Partial<Pick<PayosCheckout, 'checkoutUrl' | 'qrCode'>>;
 
@@ -889,9 +911,7 @@ async function reservePickupCheckout(
     gatewayAmount(amountVnd);
     const pickupCheckoutId = randomUUID();
     const providerOrderCode = await nextPayosOrderCode(tx, prefix);
-    const expiresAt = new Date(
-      Math.min(now + pickupCheckoutLifetimeMs, order.plannedDueAt.getTime()),
-    );
+    const expiresAt = new Date(Math.min(now + checkoutLifetimeMs, order.plannedDueAt.getTime()));
     const allocations = await tx.payment.createManyAndReturn({
       data: portions.map((portion, index) => ({
         ...portion,
@@ -989,19 +1009,28 @@ async function applyPickupProviderState(
   return paid ? 'succeeded' : closed ? 'closed' : issue ? 'amount_mismatch' : 'pending';
 }
 
+async function savePickupProviderState(
+  orderId: string,
+  paymentId: string,
+  provider: PickupProviderState | null,
+  actor?: AuthenticatedActor,
+) {
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    if (actor) assertCollect(actor, order.pickupBranchId);
+    const checkout = pickupCheckoutFor(order, paymentId);
+    if (!checkout) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy mã QR của đơn.');
+    return applyPickupProviderState(tx, order, checkout, provider);
+  }, transactionOptions);
+}
+
 async function persistPickupProviderState(
   actor: AuthenticatedActor,
   orderId: string,
   paymentId: string,
   provider: PickupProviderState | null,
 ) {
-  await prisma.$transaction(async (tx) => {
-    const order = await lockOrder(tx, orderId);
-    assertCollect(actor, order.pickupBranchId);
-    const checkout = pickupCheckoutFor(order, paymentId);
-    if (!checkout) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy mã QR của đơn.');
-    await applyPickupProviderState(tx, order, checkout, provider);
-  }, transactionOptions);
+  await savePickupProviderState(orderId, paymentId, provider, actor);
   return getSettlement(actor, orderId);
 }
 
@@ -1015,6 +1044,24 @@ async function findPickupProviderState(checkout: PickupCheckout) {
       'PAYMENT_GATEWAY_STATUS_UNKNOWN',
       'Chưa xác minh được giao dịch với payOS.',
     );
+  }
+}
+
+async function resolvePickupProviderState(checkout: PickupCheckout, cancel: boolean) {
+  const provider: PickupProviderState | null = await findPickupProviderState(checkout);
+  if (
+    !provider ||
+    checkout.payment.failureReason ||
+    !(cancel || (checkout.payment.expiresAt && checkout.payment.expiresAt <= new Date()))
+  )
+    return provider;
+  assertPickupProviderMatch(checkout, provider);
+  if (provider.status !== 'PENDING' || provider.amountPaidVnd !== 0) return provider;
+  try {
+    return await cancelPayosCheckout(provider.paymentLinkId, 'Studio closed pickup QR', true);
+  } catch {
+    // A payment may have arrived just before cancellation.
+    return findPickupProviderState(checkout);
   }
 }
 
@@ -1077,27 +1124,7 @@ export async function reconcilePickupCheckout(
   if (!checkout) throw new AppError(404, 'PAYMENT_NOT_FOUND', 'Không tìm thấy mã QR của đơn.');
   if (checkout.payment.status !== 'PENDING') return settlementResponse(actor, order);
 
-  let provider: PickupProviderState | null = await findPickupProviderState(checkout);
-  if (
-    provider &&
-    !checkout.payment.failureReason &&
-    (input.action === 'CANCEL' ||
-      (checkout.payment.expiresAt && checkout.payment.expiresAt <= new Date()))
-  ) {
-    assertPickupProviderMatch(checkout, provider);
-    if (provider.status === 'PENDING' && provider.amountPaidVnd === 0) {
-      try {
-        provider = await cancelPayosCheckout(
-          provider.paymentLinkId,
-          'Studio closed pickup QR',
-          true,
-        );
-      } catch {
-        // A payment may have arrived just before cancellation.
-        provider = await findPickupProviderState(checkout);
-      }
-    }
-  }
+  const provider = await resolvePickupProviderState(checkout, input.action === 'CANCEL');
   const snapshot = await persistPickupProviderState(actor, orderId, checkout.payment.id, provider);
   if (
     input.action === 'CANCEL' &&
@@ -1282,6 +1309,189 @@ export async function processExpiredAdvanceDeposits(now = new Date(), limit = 50
     });
   }
   return { scanned: orders.length, processed };
+}
+
+type OnlineCheckout = Pick<
+  Payment,
+  | 'id'
+  | 'method'
+  | 'status'
+  | 'provider'
+  | 'pickupCheckoutId'
+  | 'idempotencyKey'
+  | 'providerOrderCode'
+  | 'providerPaymentId'
+  | 'amountVnd'
+  | 'expiresAt'
+  | 'createdAt'
+>;
+
+/** A payOS link for one balance, as opposed to a counter QR or the advance deposit. */
+function isOpenOnlineCheckout(orderId: string, payment: OnlineCheckout) {
+  return (
+    payment.status === 'PENDING' &&
+    payment.method === 'PAYMENT_GATEWAY' &&
+    payment.provider === 'PAYOS' &&
+    !payment.pickupCheckoutId &&
+    payment.idempotencyKey !== advanceDepositPaymentKey(orderId)
+  );
+}
+
+function isOnlineCheckoutExpired(
+  payment: Pick<Payment, 'expiresAt' | 'createdAt'>,
+  now = new Date(),
+) {
+  const deadline = payment.expiresAt?.getTime() ?? payment.createdAt.getTime() + checkoutLifetimeMs;
+  return deadline <= now.getTime();
+}
+
+/** Settles a paid link, or closes it once payOS confirms that no money arrived. */
+async function reconcileOnlineCheckout(orderId: string, observed: OnlineCheckout, close: boolean) {
+  const orderCode = Number(observed.providerOrderCode);
+  const find = async () => {
+    try {
+      return await findPayosCheckout(orderCode);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError(
+        502,
+        'PAYMENT_GATEWAY_STATUS_UNKNOWN',
+        'Chưa xác minh được giao dịch với payOS.',
+      );
+    }
+  };
+  const assertMatch = (state: ProviderState | null) => {
+    if (state && !matchesProviderState(observed, state))
+      throw new AppError(
+        409,
+        'PAYMENT_RECONCILIATION_REQUIRED',
+        'Thông tin giao dịch không khớp với link thanh toán của đơn.',
+      );
+  };
+
+  let provider: ProviderState | null = await find();
+  assertMatch(provider);
+  if (close && provider?.status === 'PENDING' && provider.amountPaidVnd === 0) {
+    try {
+      provider = await cancelPayosCheckout(provider.paymentLinkId, 'Payment link closed', true);
+    } catch {
+      // A payment may have arrived just before cancellation.
+      provider = await find();
+    }
+    assertMatch(provider);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    const payment = await lockPayment(tx, observed.id);
+    if (!isOpenOnlineCheckout(orderId, payment)) return false;
+    if (
+      provider?.status === 'PAID' &&
+      provider.amountPaidVnd === Number(payment.amountVnd) &&
+      paymentOrderStatuses.includes(order.status) &&
+      paymentDue(order, payment.purpose) -
+        successfulPaymentTotal(order.payments, payment.purpose) >=
+        payment.amountVnd
+    ) {
+      await settleGatewayPayment(tx, order, payment.id, provider.paymentLinkId);
+      return true;
+    }
+    const neverCreated =
+      !provider && !payment.providerPaymentId && isOnlineCheckoutExpired(payment);
+    if (
+      neverCreated ||
+      (provider?.amountPaidVnd === 0 && closedPayosStates.includes(provider.status))
+    ) {
+      await tx.payment.update({
+        where: { id: payment.id },
+        data: {
+          status: 'CANCELLED',
+          providerStatus: provider?.status ?? 'NOT_FOUND',
+          failureReason: 'Payment link closed without a payment',
+        },
+      });
+      return true;
+    }
+    const received = provider?.status === 'PAID' || (provider?.amountPaidVnd ?? 0) > 0;
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: {
+        ...(provider && { providerStatus: provider.status }),
+        failureReason: received
+          ? 'Số tiền khách chuyển chưa khớp với khoản phải thu. Studio cần đối chiếu trên payOS.'
+          : null,
+      },
+    });
+    return false;
+  }, transactionOptions);
+}
+
+export async function reconcileOnlineCheckouts(
+  actor: AuthenticatedActor,
+  orderId: string,
+  input: ReconcileOnlineCheckoutsInput,
+) {
+  const order = await findOrder(orderId);
+  assertRead(actor, order);
+  if (!canOwn(actor, 'manage', order.customerUserId)) assertCollect(actor, order.pickupBranchId);
+  const open = order.payments.filter((payment) => isOpenOnlineCheckout(orderId, payment));
+  for (const payment of open)
+    await reconcileOnlineCheckout(
+      orderId,
+      payment,
+      input.action === 'CANCEL' || isOnlineCheckoutExpired(payment),
+    );
+  const snapshot = await getSettlement(actor, orderId);
+  if (input.action === 'CANCEL' && snapshot.onlineCheckouts.some((checkout) => !checkout.issue))
+    throw new AppError(
+      409,
+      'PAYMENT_CANCELLATION_NOT_CONFIRMED',
+      'payOS chưa xác nhận đóng link thanh toán. Hãy kiểm tra lại.',
+    );
+  return snapshot;
+}
+
+/** Frees orders whose online link or counter QR was abandoned, or whose webhook was lost. */
+export async function processExpiredCheckouts(now = new Date(), limit = 50) {
+  const candidates = await prisma.payment.findMany({
+    where: {
+      status: 'PENDING',
+      method: 'PAYMENT_GATEWAY',
+      provider: 'PAYOS',
+      providerOrderCode: { not: null },
+      order: { status: { not: 'PENDING_DEPOSIT' } },
+      OR: [
+        { expiresAt: { lte: now } },
+        { expiresAt: null, createdAt: { lte: new Date(now.getTime() - checkoutLifetimeMs) } },
+      ],
+    },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, orderId: true },
+    take: limit,
+  });
+  let processed = 0;
+  for (const { id, orderId } of candidates) {
+    try {
+      const order = await findOrder(orderId);
+      const payment = order.payments.find((item) => item.id === id);
+      const checkout = pickupCheckoutFor(order, id);
+      if (checkout) {
+        const provider = await resolvePickupProviderState(checkout, false);
+        const result = await savePickupProviderState(orderId, id, provider);
+        if (result === 'succeeded' || result === 'closed') processed += 1;
+      } else if (payment && (await reconcileOnlineCheckout(orderId, payment, true))) {
+        processed += 1;
+      }
+    } catch {
+      logger.warn({ orderId, paymentId: id }, 'Expired checkout reconciliation will be retried');
+    }
+    // Move unresolved links to the back of the queue so they cannot starve the others.
+    await prisma.payment.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { updatedAt: new Date() },
+    });
+  }
+  return { scanned: candidates.length, processed };
 }
 
 export async function prepareSettlement(

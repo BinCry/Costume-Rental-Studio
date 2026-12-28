@@ -102,6 +102,14 @@ test('the chat button leaves the checkout buttons and footer text uncovered', as
   await expect(launcher).toBeVisible();
   const box = (await launcher.boundingBox())!;
   expect(box.x + box.width).toBeLessThan(390 / 2);
+  for (const width of [390, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const copyright = (await page.getByText(/^© \d{4}/).boundingBox())!;
+    expect(copyright.y + copyright.height, `footer text at ${width}px`).toBeLessThanOrEqual(
+      (await launcher.boundingBox())!.y,
+    );
+  }
 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/');

@@ -162,6 +162,10 @@ for (const advance of [false, true]) {
             paidVnd: paymentStatus === 'SUCCEEDED' ? paidAmount : '0',
           },
           extra: { dueVnd: '0', paidVnd: '0', remainingVnd: '0' },
+          onlineCheckouts:
+            !advance && paymentStatus === 'PENDING'
+              ? [{ id: 'deposit-1', purpose: 'DEPOSIT', amountVnd: paidAmount }]
+              : [],
         }),
       };
       await page.route('**/api/v1/**', (route) => {
@@ -191,6 +195,11 @@ for (const advance of [false, true]) {
           expect(orderStatus).toBe(advance ? 'PENDING_DEPOSIT' : 'CONFIRMED');
           paymentStatus = 'PENDING';
           return json({ payment: payment(), checkoutUrl }, 201);
+        }
+        if (pathname === `${paymentPath}/checkouts/reconcile`) {
+          const { action } = route.request().postDataJSON() as { action: string };
+          if (action === 'CANCEL') paymentStatus = undefined;
+          return json(responses[`${paymentPath}/summary`]());
         }
         if (pathname === `${paymentPath}/advance-deposit/refresh`) {
           expect(advance && providerPaid).toBe(true);
@@ -224,7 +233,9 @@ for (const advance of [false, true]) {
       await page.getByLabel('Số điện thoại', { exact: true }).fill(customer.phone);
       if (advance) {
         await page.setViewportSize({ width: 320, height: 720 });
-        await expect(estimate.getByText('Cọc trước để giữ lịch', { exact: true })).toBeVisible();
+        await expect(
+          estimate.getByText('Cọc giữ chỗ (trả ngay, nằm trong tiền cọc)', { exact: true }),
+        ).toBeVisible();
         await expect(estimate.getByText('425.000 đ', { exact: true })).toBeVisible();
         await expect
           .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
@@ -247,6 +258,9 @@ for (const advance of [false, true]) {
         await expect(
           page.getByText(/Đã thanh toán 75\.000\sđ · Còn lại 225\.000\sđ/),
         ).toBeVisible();
+        await expect(
+          page.getByText(/Cọc giữ chỗ 75\.000\sđ: đã trả\. Cọc còn lại 225\.000\sđ/),
+        ).toBeVisible();
         return;
       }
       await expect(page.getByText('Chưa cần thanh toán', { exact: false })).toBeVisible();
@@ -265,7 +279,7 @@ for (const advance of [false, true]) {
       expect(checkoutRequests).toHaveLength(0);
       await expect(update).toBeVisible();
       await expect(
-        panel.getByText('Đặt cọc sau khi Studio xác nhận', { exact: true }),
+        panel.getByText('Thanh toán sau khi Studio xác nhận', { exact: true }),
       ).toBeVisible();
 
       orderStatus = 'CONFIRMED';
@@ -287,14 +301,24 @@ for (const advance of [false, true]) {
       const popup = await popupPromise;
       await expect(popup.getByRole('heading', { name: 'Trang thanh toán thử' })).toBeVisible();
       await popup.close();
-      await expect(depositRow.getByText('Đang chờ xác nhận', { exact: true })).toBeVisible();
+      await expect(depositRow.getByText('Chờ thanh toán', { exact: true })).toBeVisible();
       await expect(depositButton).toHaveCount(0);
+
+      await update.click();
+      await depositRow.getByRole('button', { name: 'Hủy link này', exact: true }).click();
+      await expect(depositRow.getByText('Chưa thanh toán', { exact: true })).toBeVisible();
+      await expect(checkout).toHaveCount(0);
+      await expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth))
+        .toBeLessThanOrEqual(321);
+      await depositButton.click();
+      await expect(checkout).toBeVisible();
 
       paymentStatus = 'SUCCEEDED';
       await update.click();
       await expect(depositRow.getByText('Đã thanh toán đủ', { exact: true })).toBeVisible();
       await expect(checkout).toHaveCount(0);
-      expect(checkoutRequests).toHaveLength(1);
+      expect(checkoutRequests).toHaveLength(2);
     },
   );
 }

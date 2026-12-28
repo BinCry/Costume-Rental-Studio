@@ -68,7 +68,7 @@ import {
   type CapacityWindowRecord,
   type ScheduledBlock,
 } from '../api/client';
-import { unitScheduleSummary } from '../utils/unit-schedule';
+import { unitAvailabilityText, unitScheduleSummary } from '../utils/unit-schedule';
 import { colorLabel, labelCase } from '../components/statusLabels';
 
 const localDateTimeInput = (offsetMinutes: number) => {
@@ -742,13 +742,7 @@ export function InventoryPage({
                           </div>
                           <div>
                             <dt>Khả dụng</dt>
-                            <dd>
-                              {unit.activeRentalOrderCode
-                                ? `Đang thuê · ${unit.activeRentalOrderCode}`
-                                : unit.available
-                                  ? 'Có sẵn'
-                                  : 'Không khả dụng'}
-                            </dd>
+                            <dd>{unitAvailabilityText(unit)}</dd>
                           </div>
                           <div>
                             <dt>Lịch chặn</dt>
@@ -787,7 +781,7 @@ export function InventoryPage({
                           <th title="Bộ đang ở khâu nào: sẵn sàng, đang cho thuê, vệ sinh, sửa…">
                             Vận hành
                           </th>
-                          <th title="Có cho thuê được trong kỳ đang chọn hay không">Khả dụng</th>
+                          <th title="Bộ đang trống, đã có đơn giữ hay đang ở khách">Khả dụng</th>
                           <th>Lịch xử lý</th>
                           <th>Ngày nhập</th>
                         </tr>
@@ -830,13 +824,7 @@ export function InventoryPage({
                                 }
                               />
                             </td>
-                            <td>
-                              {u.activeRentalOrderCode
-                                ? `Đang thuê · ${u.activeRentalOrderCode}`
-                                : u.available
-                                  ? 'Có sẵn'
-                                  : 'Không khả dụng'}
-                            </td>
+                            <td>{unitAvailabilityText(u)}</td>
                             <td>{unitScheduleSummary(u, blocksResource.data ?? [])}</td>
                             <td>{u.acquiredAt ? formatVietnamDateTime(u.acquiredAt) : '—'}</td>
                           </tr>
@@ -1877,7 +1865,6 @@ export function TransfersPage({
                             value: `${current.units.filter((item) => item.received).length}/${current.units.length} bộ`,
                           },
                           { label: 'Ghi chú', value: current.note },
-                          { label: 'Phiên bản', value: current.version },
                         ]}
                       />
                       <h3>Kiểm từng bộ</h3>
@@ -1957,6 +1944,7 @@ export function TransfersPage({
                                   ? 'Lý do từ chối'
                                   : 'Lý do hủy'
                             }
+                            hint="Nhập lý do thì mới bấm được nút bên dưới."
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
                           />

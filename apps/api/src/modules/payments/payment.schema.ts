@@ -27,6 +27,10 @@ export const reconcilePickupCheckoutSchema = z.strictObject({
   action: z.enum(['REFRESH', 'CANCEL']).default('REFRESH'),
 });
 
+export const reconcileOnlineCheckoutsSchema = z.strictObject({
+  action: z.enum(['REFRESH', 'CANCEL']).default('REFRESH'),
+});
+
 export const prepareSettlementSchema = z
   .object({
     expectedVersion: z.coerce.number().int().positive(),
@@ -61,6 +65,7 @@ export const failRefundSchema = z.object({ reason: z.string().trim().min(1).max(
 export type CreatePaymentInput = z.infer<typeof createPaymentBaseSchema>;
 export type CreateBankTransferPaymentInput = z.infer<typeof createBankTransferPaymentSchema>;
 export type ReconcilePickupCheckoutInput = z.infer<typeof reconcilePickupCheckoutSchema>;
+export type ReconcileOnlineCheckoutsInput = z.infer<typeof reconcileOnlineCheckoutsSchema>;
 export type PrepareSettlementInput = z.infer<typeof prepareSettlementSchema>;
 export type CancelPaymentInput = z.infer<typeof cancelPaymentSchema>;
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;

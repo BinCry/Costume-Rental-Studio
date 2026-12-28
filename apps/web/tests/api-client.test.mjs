@@ -750,7 +750,7 @@ describe('web API client session and error handling', () => {
       },
     ]);
     expect(mapped.money.find((line) => line.label === 'Tiền thuê')).toMatchObject({
-      status: 'Có giao dịch đang xác minh',
+      status: 'Chờ thanh toán online',
       tone: 'warning',
     });
 

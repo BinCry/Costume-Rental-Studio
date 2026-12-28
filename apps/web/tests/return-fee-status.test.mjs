@@ -24,9 +24,9 @@ it('counts deposit deductions when reporting return fee status', async () => {
   expect(extraFeeStatus(200000, 200000, 0, 0)).toBe('Đã trừ vào cọc');
   expect(extraFeeStatus(200000, 150000, 50000, 0)).toBe('Trừ cọc và thu thêm đủ');
   expect(extraFeeStatus(200000, 0, 200000, 0)).toBe('Đã thu đủ');
-  expect(extraFeeStatus(200000, 100000, 0, 0)).toBe('Đã thu một phần');
+  expect(extraFeeStatus(200000, 100000, 0, 0)).toMatch(/^Còn thu 100\.000\sđ$/);
   expect(extraFeeStatus(200000, 0, 0, 0)).toBe('Chưa thu');
-  expect(extraFeeStatus(200000, 0, 0, 200000)).toBe('Đang xác minh');
+  expect(extraFeeStatus(200000, 0, 0, 200000)).toBe('Chờ thanh toán online');
 });
 
 it('explains a fee that was deducted from the deposit to the customer', async () => {
@@ -46,7 +46,7 @@ it('explains a fee that was deducted from the deposit to the customer', async ()
         billableDays: 1,
         damageFeeVnd: '200000',
         missingFeeVnd: '0',
-        damageNotes: 'Vết xước nhỏ ở tà áo',
+        damageNotes: 'Vết xước nhỏ ở tà áo.',
       },
     ],
     payments: [

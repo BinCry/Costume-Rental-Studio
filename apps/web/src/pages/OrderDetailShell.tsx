@@ -49,7 +49,9 @@ import {
   type RefundConfirmation,
   uploadRentalEvidence,
 } from '../api/client';
+import { OnlineCheckoutNotice } from './OnlineCheckoutNotice';
 import { PickupQrPayment, type PickupQrAction } from './PickupQrPayment';
+import { collectionLine } from '../utils/money-lines';
 import { toDateTimeLocal } from '../utils/rental-period';
 import { displayPhone } from '../utils/phone';
 
@@ -104,7 +106,7 @@ function validVndInput(value: string) {
 }
 function inspectionLabel(status: string | null | undefined) {
   if (status === 'PENDING_ASSESSMENT') return 'Chờ lưu kết quả kiểm';
-  if (status === 'PASSED') return 'Đã kiểm · không có phí';
+  if (status === 'PASSED') return 'Đã kiểm · không hư hỏng, đủ đồ';
   if (status === 'HAS_DAMAGE') return 'Đã kiểm · có hư hỏng/thiếu';
   if (status === 'HAS_MISSING_ITEM') return 'Đã kiểm · có đồ thiếu';
   return status ?? 'Chưa có trạng thái';
@@ -665,11 +667,12 @@ function ReturnSettlementWorkflow({
                       </legend>
                       <p className="section-help">
                         {mappedItem?.unitCode ? `Mã bộ ${mappedItem.unitCode} · ` : ''}
-                        Tình trạng trả: {returnConditionLabel(item.returnConditionGrade)} ·{' '}
+                        {item.isMissing !== true &&
+                          `Tình trạng trả: ${returnConditionLabel(item.returnConditionGrade)} · `}
                         {item.isMissing === true
-                          ? 'Ghi nhận thiếu'
+                          ? 'Thất lạc'
                           : item.isMissing === false
-                            ? 'Không ghi nhận thiếu'
+                            ? 'Đã nhận lại'
                             : 'Chưa có dữ liệu'}
                       </p>
                       <div className="two-fields">
@@ -692,6 +695,12 @@ function ReturnSettlementWorkflow({
                           onChange={(event) => setFee(item.id, 'missing', event.target.value)}
                         />
                       </div>
+                      {item.isMissing === true && Number(draft.missing) === 0 && (
+                        <p className="field-hint" role="status">
+                          Bộ thất lạc nhưng phí thiếu đồ đang là 0đ. Nhập phí đền nếu khách phải
+                          trả.
+                        </p>
+                      )}
                       {item.accessories.map((accessory) => {
                         const key = `${item.id}:${accessory.id}`;
                         const accessoryDraft = assessmentDraft[key] ?? {
@@ -753,7 +762,7 @@ function ReturnSettlementWorkflow({
                 </div>
               ) : (
                 <Feedback tone="warning" title="Bạn chưa có quyền đánh giá">
-                  Cần quyền rentals.assessment hoặc rentals.manage tại phạm vi chi nhánh.
+                  Nhờ quản lý chi nhánh nhập phí và lưu kết quả kiểm.
                 </Feedback>
               )}
               {!assessmentComplete ? (
@@ -831,7 +840,7 @@ function ReturnSettlementWorkflow({
                     </Button>
                   ) : (
                     <Feedback tone="warning" title="Bạn chưa có quyền chuẩn bị quyết toán">
-                      Cần quyền payments.manage tại phạm vi chi nhánh.
+                      Nhờ quản lý chi nhánh lưu quyết toán.
                     </Feedback>
                   )}
                 </div>
@@ -847,6 +856,7 @@ function ReturnSettlementWorkflow({
                         <strong>{settlementMoney(snapshot.extra.remainingVnd)}</strong>
                       </p>
                     )}
+                    {order.feeNote && <p className="section-help">{order.feeNote}</p>}
                     <SelectField
                       label="Phương thức thu"
                       value={extraMethod}
@@ -1089,6 +1099,15 @@ function ReturnSettlementWorkflow({
                       >
                         Ghi nhận đã {refundLabelText}
                       </Button>
+                      {!canRecordRefund && !busy && (
+                        <p className="field-hint" role="status">
+                          {!refundMethod
+                            ? `Chọn phương thức ${refundLabelText} để ghi nhận.`
+                            : refundMethod === 'BANK_TRANSFER' && !refundReference.trim()
+                              ? 'Nhập mã giao dịch để ghi nhận.'
+                              : ''}
+                        </p>
+                      )}
                     </>
                   )}
                 </div>
@@ -1187,7 +1206,10 @@ function readTaskProgress(mode: string, orderId: string): TaskProgress | undefin
   const key = `costume-rental.task-progress.${mode}.${orderId}`;
   try {
     const saved = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as TaskProgress | null;
-    return saved?.matchedCodes?.length ? saved : undefined;
+    if (!saved) return undefined;
+    return saved.matchedCodes?.length || Object.values(saved.missingItems ?? {}).some(Boolean)
+      ? saved
+      : undefined;
   } catch {
     window.sessionStorage.removeItem(key);
     return undefined;
@@ -1230,6 +1252,7 @@ export function OrderDetailShell({
   const [matchedCode, setMatchedCode] = useState('');
   const [matchedCodes, setMatchedCodes] = useState<string[]>(initialProgress?.matchedCodes ?? []);
   const [scanIssue, setScanIssue] = useState('');
+  const [partialReturnNotice, setPartialReturnNotice] = useState('');
   const [scanBusy, setScanBusy] = useState(false);
   const [taskStep, setTaskStep] = useState(0);
   const [checks, setChecks] = useState<Record<string, boolean>>(initialProgress?.checks ?? {});
@@ -1289,7 +1312,7 @@ export function OrderDetailShell({
   const progressKey = orderId ? `costume-rental.task-progress.${mode}.${orderId}` : '';
   useEffect(() => {
     if (!progressKey) return;
-    if (!matchedCodes.length) {
+    if (!matchedCodes.length && !Object.values(missingItems).some(Boolean)) {
       window.sessionStorage.removeItem(progressKey);
       return;
     }
@@ -1427,32 +1450,34 @@ export function OrderDetailShell({
   const requiresChecks = order
     ? (mode === 'return' ? selectedReturnItems : order.items).flatMap((item) =>
         mode === 'return'
-          ? [`${item.id}-accessories`]
+          ? missingItems[item.id]
+            ? []
+            : [`${item.id}-accessories`]
           : [`${item.id}-condition`, `${item.id}-accessories`],
       )
     : [];
+  // Bộ thất lạc không có gì để đếm: phụ kiện của nó được ghi là trả 0.
+  const accessoriesReviewed = (item: Order['items'][number]) =>
+    !!missingItems[item.id] ||
+    (item.accessories ?? []).every((accessory) => {
+      if (!accessory.id) return false;
+      const review = returnAccessories[`${item.id}:${accessory.id}`];
+      if (!review || review.quantityReturned.trim() === '') return false;
+      const quantity = Number(review.quantityReturned);
+      return (
+        Number.isInteger(quantity) &&
+        quantity >= 0 &&
+        quantity <= accessory.quantityOut &&
+        (quantity === 0 || !!review.conditionIn)
+      );
+    });
   const accessoryReviewComplete =
-    !realApiMode ||
-    mode !== 'return' ||
-    selectedReturnItems.every((item) =>
-      (item.accessories ?? []).every((accessory) => {
-        if (!accessory.id) return false;
-        const review = returnAccessories[`${item.id}:${accessory.id}`];
-        if (!review || review.quantityReturned.trim() === '') return false;
-        const quantity = Number(review.quantityReturned);
-        return (
-          Number.isInteger(quantity) &&
-          quantity >= 0 &&
-          quantity <= accessory.quantityOut &&
-          (quantity === 0 || !!review.conditionIn)
-        );
-      }),
-    );
+    !realApiMode || mode !== 'return' || selectedReturnItems.every(accessoriesReviewed);
   const accessoryNeedsAssessment =
     realApiMode &&
     mode === 'return' &&
     selectedReturnItems.some((item) =>
-      (item.accessories ?? []).some((accessory) => {
+      (missingItems[item.id] ? [] : (item.accessories ?? [])).some((accessory) => {
         const review = returnAccessories[`${item.id}:${accessory.id}`];
         return (
           (!!review && Number(review.quantityReturned) < accessory.quantityOut) ||
@@ -1480,7 +1505,7 @@ export function OrderDetailShell({
     );
   const allChecked =
     backendReturnReady ||
-    (requiresChecks.length > 0 &&
+    ((mode === 'return' ? selectedReturnItems.length > 0 : requiresChecks.length > 0) &&
       requiresChecks.every((key) => checks[key]) &&
       (mode === 'handover' ||
         selectedReturnItems.every(
@@ -1498,16 +1523,18 @@ export function OrderDetailShell({
           ? ['FAIR', 'POOR', 'DAMAGED'].includes(returnConditions[item.id] ?? '')
           : returnConditions[item.id] === 'PENDING_ASSESSMENT',
       ));
+  // Bộ thất lạc đã có ghi chú riêng, nên ô mô tả chung chỉ bắt buộc khi có đồ hỏng hoặc thiếu.
+  const assessmentNoteRequired =
+    accessoryNeedsAssessment ||
+    selectedReturnItems.some(
+      (item) =>
+        !missingItems[item.id] &&
+        (realApiMode
+          ? ['FAIR', 'POOR', 'DAMAGED'].includes(returnConditions[item.id] ?? '')
+          : returnConditions[item.id] === 'PENDING_ASSESSMENT'),
+    );
   const needsAssessmentNote =
-    ((accessoryNeedsAssessment ||
-      selectedReturnItems.some(
-        (item) =>
-          !missingItems[item.id] &&
-          (realApiMode
-            ? ['FAIR', 'POOR', 'DAMAGED'].includes(returnConditions[item.id] ?? '')
-            : returnConditions[item.id] === 'PENDING_ASSESSMENT'),
-      )) &&
-      !note.trim()) ||
+    (assessmentNoteRequired && !note.trim()) ||
     (mode === 'return' &&
       selectedReturnItems.some(
         (item) =>
@@ -1516,6 +1543,36 @@ export function OrderDetailShell({
   const evidenceItems = mode === 'handover' ? (order?.items ?? []) : selectedReturnItems;
   const allEvidenceSelected =
     !realApiMode || evidenceItems.every((item) => (evidenceFiles[item.id]?.length ?? 0) > 0);
+  // Nói đúng việc còn thiếu đầu tiên thay vì chỉ khóa nút.
+  const nextCheckHint = () => {
+    for (const item of evidenceItems) {
+      const code = item.unitCode ?? item.costume;
+      if (mode === 'return' && missingItems[item.id]) {
+        if (!missingNotes[item.id]?.trim()) return `Bộ ${code}: ghi chú việc thất lạc.`;
+        if (!missingConfirmed[item.id]) return `Bộ ${code}: tick ô xác nhận thất lạc.`;
+      } else {
+        if (mode === 'handover' && !checks[`${item.id}-condition`])
+          return `Bộ ${code}: tick ô đã kiểm tra tình trạng.`;
+        if (mode === 'return' && !returnConditions[item.id])
+          return `Bộ ${code}: chọn tình trạng thực tế.`;
+        if (
+          mode === 'return' &&
+          realApiMode &&
+          ['POOR', 'DAMAGED'].includes(returnConditions[item.id] ?? '') &&
+          repairScheduleValidity[item.id] !== true
+        )
+          return `Bộ ${code}: nhập thời điểm dự kiến sửa xong.`;
+        if (mode === 'return' && realApiMode && !accessoriesReviewed(item))
+          return `Bộ ${code}: nhập số lượng và tình trạng phụ kiện nhận lại.`;
+        if (!checks[`${item.id}-accessories`]) return `Bộ ${code}: tick ô đã kiểm phụ kiện.`;
+      }
+      if (realApiMode && !evidenceFiles[item.id]?.length)
+        return `Bộ ${code}: chọn ít nhất một ảnh bằng chứng.`;
+    }
+    return 'Mô tả vấn đề cần đánh giá để tiếp tục.';
+  };
+  const missingReturnItems = selectedReturnItems.filter((item) => !!missingItems[item.id]);
+  const remainingReturnItems = operationItems.filter((item) => !selectedReturnItems.includes(item));
   const settlementReady = realApiMode ? !!backendSettlement : !!settlement;
   const settlementAmountsValid =
     !!backendSettlement &&
@@ -1565,6 +1622,11 @@ export function OrderDetailShell({
   const paymentConfirmed = backendSettlement?.canPickup === true && !pendingCollection;
   const cashChecksComplete =
     (rentalRemaining <= 0 || rentPreview) && (depositRemaining <= 0 || depositPreview);
+  const paidAdvanceDeposit =
+    order?.advanceDepositVnd &&
+    Number(backendSettlement?.deposit.paidVnd) >= order.advanceDepositVnd
+      ? order.advanceDepositVnd
+      : 0;
   const handoverMoney =
     mode === 'handover' && settlementAmountsValid && backendSettlement
       ? order?.money.map<Order['money'][number]>((line) => {
@@ -1575,11 +1637,16 @@ export function OrderDetailShell({
                 ? backendSettlement.deposit
                 : undefined;
           if (!balance) return line;
-          const remaining = line.label === 'Tiền thuê' ? rentalRemaining : depositRemaining;
-          const paid = Number(balance.paidVnd);
-          if (remaining <= 0) return { ...line, status: 'Đã thu đủ', tone: 'success' };
-          if (paid > 0) return { ...line, status: 'Đã thu một phần', tone: 'info' };
-          return pendingCollection ? { ...line, status: 'Chờ thanh toán', tone: 'warning' } : line;
+          const purpose = line.label === 'Tiền thuê' ? 'RENTAL' : 'DEPOSIT';
+          return collectionLine(line.label, Number(balance.dueVnd), Number(balance.paidVnd), {
+            pending:
+              pickupPending ||
+              (backendSettlement.onlineCheckouts?.some(
+                (checkout) => checkout.purpose === purpose,
+              ) ??
+                pendingCollection),
+            advance: purpose === 'DEPOSIT' ? order.advanceDepositVnd : 0,
+          });
         })
       : undefined;
   const snapshotConditionMismatch =
@@ -1591,6 +1658,23 @@ export function OrderDetailShell({
       ['PASSED', 'NEW', 'GOOD'].includes(returnConditions[item.id] ?? ''),
     ) &&
     (settlement.damageFee > 0 || settlement.missingFee > 0);
+  const onlineCheckouts = backendSettlement?.onlineCheckouts ?? [];
+  const onlineCheckoutNotice = activeOrderId && (
+    <OnlineCheckoutNotice
+      key={activeOrderId}
+      orderId={activeOrderId}
+      checkouts={onlineCheckouts}
+      canCollect={canCollectPayments}
+      onUpdated={(snapshot) => {
+        setSettlementResource((current) =>
+          current?.orderId === activeOrderId
+            ? { orderId: activeOrderId, status: 'success', snapshot }
+            : current,
+        );
+        if (mode === 'return' && !snapshot.onlineCheckouts?.length) retry();
+      }}
+    />
+  );
   const refreshSettlement = async () => {
     if (!settlementRequestEnabled || !activeOrderId) return;
     const targetOrderId = activeOrderId;
@@ -1674,6 +1758,7 @@ export function OrderDetailShell({
     setOperationIssueCode('');
     setSettlementResource(undefined);
     setScanIssue('');
+    setPartialReturnNotice('');
     setResult(null);
     if (id)
       window.history.replaceState(
@@ -1682,8 +1767,29 @@ export function OrderDetailShell({
         `/van-hanh/don-thue/${encodeURIComponent(id)}/${mode === 'handover' ? 'giao' : 'tra'}`,
       );
   };
+  const setUnitMissing = (item: Order['items'][number], missing: boolean) => {
+    setMissingItems((current) => ({ ...current, [item.id]: missing }));
+    setMissingConfirmed((current) => ({ ...current, [item.id]: false }));
+    setEvidenceFiles((current) => ({ ...current, [item.id]: [] }));
+    if (!missing) setMissingNotes((current) => ({ ...current, [item.id]: '' }));
+    setMatchedCode('');
+    setScanIssue('');
+    setPartialReturnNotice('');
+  };
+  const unscanUnit = (item: Order['items'][number]) => {
+    setMatchedCodes((current) => current.filter((code) => code !== item.unitCode));
+    setChecks((current) => ({ ...current, [`${item.id}-accessories`]: false }));
+    setReturnConditions((current) => {
+      const next = { ...current };
+      delete next[item.id];
+      return next;
+    });
+    setEvidenceFiles((current) => ({ ...current, [item.id]: [] }));
+    setMatchedCode('');
+  };
   const lookup = async () => {
     setScanBusy(true);
+    setPartialReturnNotice('');
     setScanIssue('');
     setMatchedCode('');
     setResult(null);
@@ -1725,6 +1831,7 @@ export function OrderDetailShell({
         ) {
           setScanIssue(`Bộ ${code} đã được ghi nhận trả trước đó, không cần quét lại.`);
         } else {
+          if (missingItems[hitItem.id]) setUnitMissing(hitItem, false);
           setMatchedCode(code);
           setMatchedCodes((current) => (current.includes(code) ? current : [...current, code]));
         }
@@ -2041,7 +2148,7 @@ export function OrderDetailShell({
             evidence: await uploadEvidence(item.id, 'RETURN'),
             accessories: (item.accessories ?? []).map((accessory) => {
               const review = returnAccessories[`${item.id}:${accessory.id}`];
-              const quantityReturned = Number(review?.quantityReturned);
+              const quantityReturned = isMissing ? 0 : Number(review?.quantityReturned);
               return {
                 accessoryId: accessory.id,
                 quantityReturned,
@@ -2061,6 +2168,14 @@ export function OrderDetailShell({
         note.trim(),
         items,
       );
+      if (remainingReturnItems.length)
+        setPartialReturnNotice(
+          `Đã ghi nhận ${selectedReturnItems.map((item) => item.unitCode).join(', ')}. Còn ở khách: ${remainingReturnItems.map((item) => item.unitCode).join(', ')}. Cọc vẫn được giữ đến khi xử lý hết các bộ.`,
+        );
+      setTaskStep(0);
+      setMatchedCode('');
+      setBarcode('');
+      setNote('');
       setResult({
         text:
           selectedReturnItems.length < returnableItems.length
@@ -2203,7 +2318,10 @@ export function OrderDetailShell({
             {(backendReturnReady
               ? [{ label: 'Quyết toán', step: 2 }]
               : [
-                  { label: `Quét mã · ${matchedCodes.length}/${operationItems.length}`, step: 0 },
+                  {
+                    label: `${mode === 'return' ? 'Đối chiếu bộ' : 'Quét mã'} · ${selectedReturnItems.length}/${operationItems.length}`,
+                    step: 0,
+                  },
                   { label: 'Kiểm tra tình trạng', step: 1 },
                   { label: mode === 'handover' ? 'Thu tiền & giao' : 'Quyết toán', step: 2 },
                 ]
@@ -2376,6 +2494,11 @@ export function OrderDetailShell({
                 </span>
               </div>
             </section>
+            {order.note.trim() && (
+              <Feedback tone="info" title="Ghi chú của khách">
+                {order.note}
+              </Feedback>
+            )}
             {progressRestored && !result?.completed && (
               <Feedback tone="info" title="Đã khôi phục tiến độ lần trước">
                 Các bộ đã quét và ô đã tick vẫn còn. Ảnh bằng chứng cần chọn lại.
@@ -2390,8 +2513,10 @@ export function OrderDetailShell({
                   </div>
                 </div>
                 <p className="section-help">
-                  Quét từng bộ để chắc đúng đồ. Chưa có gì được ghi cho đến khi bạn bấm xác nhận ở
-                  bước cuối.
+                  {mode === 'return' && realApiMode
+                    ? 'Quét bộ khách mang trả. Bộ khách làm mất thì bấm Báo thất lạc, không cần quét. '
+                    : 'Quét từng bộ để chắc đúng đồ. '}
+                  Chưa có gì được ghi cho đến khi bạn bấm xác nhận ở bước cuối.
                 </p>
 
                 <div className="scan-form">
@@ -2436,8 +2561,53 @@ export function OrderDetailShell({
                     Đã đối chiếu {matchedCode} với đơn {order.id}.
                   </p>
                 )}
+                {partialReturnNotice && (
+                  <Feedback tone="success" title="Đã nhận trả một phần">
+                    {partialReturnNotice}
+                  </Feedback>
+                )}
+                {mode === 'return' && realApiMode && (
+                  <ul className="return-unit-list" aria-label="Các bộ của đơn cần đối chiếu">
+                    {operationItems.map((item) => {
+                      const code = item.unitCode ?? item.costume;
+                      const scanned = scannedItems.includes(item);
+                      const missing = !!missingItems[item.id];
+                      return (
+                        <li key={item.id}>
+                          <div>
+                            <strong>{code}</strong>
+                            <span>
+                              {item.costume} · {item.variant}
+                            </span>
+                          </div>
+                          <StatusLabel
+                            text={missing ? 'Báo thất lạc' : scanned ? 'Đã quét' : 'Chưa đối chiếu'}
+                            tone={missing ? 'warning' : scanned ? 'success' : 'neutral'}
+                          />
+                          <Button
+                            variant="quiet"
+                            disabled={operationBusy}
+                            aria-label={
+                              scanned
+                                ? `Bỏ quét ${code}`
+                                : missing
+                                  ? `Bỏ báo thất lạc ${code}`
+                                  : `Báo thất lạc ${code}`
+                            }
+                            onClick={() =>
+                              scanned ? unscanUnit(item) : setUnitMissing(item, !missing)
+                            }
+                          >
+                            {scanned ? 'Bỏ quét' : missing ? 'Bỏ báo thất lạc' : 'Báo thất lạc'}
+                          </Button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
                 <div
                   className="expected-units"
+                  hidden={mode === 'return' && realApiMode}
                   role="status"
                   aria-live="polite"
                   aria-label={
@@ -2469,7 +2639,15 @@ export function OrderDetailShell({
                   </p>
                 )}
                 <div className="task-step-actions">
-                  {!scannedEnough && <p className="field-hint">Đối chiếu đủ mã bộ để tiếp tục.</p>}
+                  {!scannedEnough && (
+                    <p className="field-hint">
+                      {mode === 'handover'
+                        ? 'Quét đủ mã các bộ của đơn để tiếp tục.'
+                        : realApiMode
+                          ? 'Quét hoặc báo thất lạc ít nhất một bộ để tiếp tục.'
+                          : 'Quét ít nhất một bộ để tiếp tục.'}
+                    </p>
+                  )}
                   <Button disabled={reachableTaskStep < 1} onClick={() => openTaskStep(1)}>
                     Tiếp tục kiểm tra
                   </Button>
@@ -2509,35 +2687,40 @@ export function OrderDetailShell({
                         <span>Đã kiểm tra tình trạng xuất của bộ</span>
                       </label>
                     )}
-                    {mode === 'return' && realApiMode && (
+                    {mode === 'return' && realApiMode && !selectedReturnItems.includes(item) && (
+                      <p className="section-help">
+                        Chưa đối chiếu, tính là khách còn giữ và nhận sau.{' '}
+                        <button
+                          type="button"
+                          className="text-button"
+                          onClick={() => openTaskStep(0)}
+                        >
+                          Quay lại quét hoặc báo thất lạc
+                        </button>
+                      </p>
+                    )}
+                    {mode === 'return' && realApiMode && !!missingItems[item.id] && (
                       <div className="return-missing-report">
-                        <label className="check-row">
-                          <input
-                            type="checkbox"
-                            checked={!!missingItems[item.id]}
-                            disabled={operationBusy || matchedCodes.includes(item.unitCode ?? '')}
-                            onChange={(event) => {
-                              const checked = event.target.checked;
-                              setMissingItems((current) => ({ ...current, [item.id]: checked }));
-                              setMissingConfirmed((current) => ({ ...current, [item.id]: false }));
-                              if (!checked) {
-                                setMissingNotes((current) => ({ ...current, [item.id]: '' }));
-                                setEvidenceFiles((current) => ({ ...current, [item.id]: [] }));
-                              }
-                            }}
-                          />
-                          <span>
-                            Ghi nhận bộ này thất lạc, không có mặt để nhận trả
-                            {matchedCodes.includes(item.unitCode ?? '') && (
-                              <small>Đã quét nên không thể báo thất lạc.</small>
-                            )}
-                          </span>
-                        </label>
                         {missingItems[item.id] && (
                           <>
-                            <Feedback tone="warning" title="Xác nhận thao tác có ảnh hưởng tồn kho">
-                              Máy chủ sẽ chuyển bộ này sang ngừng khai thác. Đính kèm bằng chứng
-                              liên quan và ghi rõ thông tin xác minh trước khi lưu.
+                            <Feedback
+                              tone="warning"
+                              title="Bộ được báo thất lạc"
+                              action={
+                                <Button
+                                  variant="secondary"
+                                  disabled={operationBusy}
+                                  onClick={() => {
+                                    setUnitMissing(item, false);
+                                    openTaskStep(0);
+                                  }}
+                                >
+                                  Bỏ báo thất lạc
+                                </Button>
+                              }
+                            >
+                              Sau khi xác nhận ở bước cuối, bộ này ngừng cho thuê và phụ kiện đi kèm
+                              ghi là chưa trả. Phí đền nhập ở phần quyết toán.
                             </Feedback>
                             <TextAreaField
                               label="Ghi chú về bộ thất lạc"
@@ -2598,7 +2781,7 @@ export function OrderDetailShell({
                             {(evidenceFiles[item.id]?.length ?? 0) > 0
                               ? `Đã chọn ${evidenceFiles[item.id]?.length ?? 0} ảnh`
                               : mode === 'return' && missingItems[item.id]
-                                ? 'Chọn ảnh/chứng từ liên quan đến việc xác minh thất lạc'
+                                ? 'Ví dụ: ảnh giấy xác nhận của khách hoặc biên bản mất đồ'
                                 : 'Ảnh tình trạng thực tế của bộ, lưu cùng đơn khi xác nhận'}
                           </small>
                         </span>
@@ -2737,7 +2920,10 @@ export function OrderDetailShell({
                           )}
                         </>
                       )}
-                    <label className="check-row">
+                    <label
+                      className="check-row"
+                      hidden={mode === 'return' && realApiMode && !scannedItems.includes(item)}
+                    >
                       <input
                         type="checkbox"
                         aria-label={`Đối chiếu phụ kiện ${item.unitCode ?? item.costume}`}
@@ -2762,17 +2948,17 @@ export function OrderDetailShell({
                 ))}
                 <TextAreaField
                   label={
-                    needsAssessment
+                    assessmentNoteRequired
                       ? 'Mô tả vấn đề cần đánh giá (bắt buộc)'
                       : 'Ghi chú tình trạng / lý do phí'
                   }
                   rows={3}
-                  required={needsAssessment}
+                  required={assessmentNoteRequired}
                   placeholder="Ví dụ: vết xước nhỏ ở tà áo, thiếu 1 thắt lưng"
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                 />
-                {needsAssessment && (
+                {assessmentNoteRequired && (
                   <Feedback tone="warning" title="Cần kiểm kỹ, tiếp tục giữ cọc">
                     Ghi rõ vết hỏng và bộ liên quan. Phí và tiền hoàn cọc sẽ chốt ở bước Quyết toán
                     sau khi nhận trả.
@@ -2781,13 +2967,7 @@ export function OrderDetailShell({
                 <div className="task-step-actions">
                   {reachableTaskStep < 2 && (
                     <p className="field-hint" role="status">
-                      {!allChecked
-                        ? 'Kiểm đủ các mục của từng bộ để tiếp tục.'
-                        : !allEvidenceSelected
-                          ? 'Chọn ít nhất một ảnh bằng chứng cho mỗi bộ.'
-                          : needsAssessmentNote
-                            ? 'Mô tả vấn đề cần đánh giá để tiếp tục.'
-                            : 'Nhập thời điểm dự kiến sửa xong để tiếp tục.'}
+                      {nextCheckHint()}
                     </p>
                   )}
                   <Button disabled={reachableTaskStep < 2} onClick={() => openTaskStep(2)}>
@@ -2828,11 +3008,15 @@ export function OrderDetailShell({
                       Cần quyền đọc thanh toán tại chi nhánh trước khi xác nhận giao đồ.
                     </Feedback>
                   )}
-                  {realApiMode && pendingCollection && !pickupPending && (
-                    <Feedback tone="warning" title="Có khoản thu đang chờ đối soát">
-                      Chưa thu lại hoặc giao đồ cho đến khi giao dịch được xác minh.
-                    </Feedback>
-                  )}
+                  {onlineCheckoutNotice}
+                  {realApiMode &&
+                    pendingCollection &&
+                    !pickupPending &&
+                    !onlineCheckouts.length && (
+                      <Feedback tone="warning" title="Có khoản thu đang chờ đối soát">
+                        Chưa thu lại hoặc giao đồ cho đến khi giao dịch được xác minh.
+                      </Feedback>
+                    )}
                   {realApiMode &&
                     !settlementLoading &&
                     !settlementError &&
@@ -2900,7 +3084,14 @@ export function OrderDetailShell({
                       </span>
                     </div>
                     <div>
-                      <strong>Tiền cọc</strong>
+                      <strong>
+                        Tiền cọc
+                        {paidAdvanceDeposit > 0 && (
+                          <small className="collection-part-note">
+                            Đã gồm cọc giữ chỗ {money(paidAdvanceDeposit)}
+                          </small>
+                        )}
+                      </strong>
                       <span>
                         <span className="collection-mobile-label">Cần thu</span>
                         {realApiMode
@@ -3063,6 +3254,7 @@ export function OrderDetailShell({
                       )}
                     </>
                   )}
+                  {onlineCheckoutNotice}
                   {realApiMode && backendReturnReady && order && (
                     <ReturnSettlementWorkflow
                       key={order.id}
@@ -3141,6 +3333,7 @@ export function OrderDetailShell({
               )}
               {mode === 'return' &&
                 !needsAssessment &&
+                !realApiMode &&
                 (!settlementReady || !allReturnItemsScanned || !allChecked) && (
                   <Feedback
                     title={
@@ -3224,7 +3417,7 @@ export function OrderDetailShell({
                   }
                 >
                   <strong>
-                    Đã kiểm {scannedItems.length}/{returnableItems.length} bộ
+                    Đã kiểm {selectedReturnItems.length}/{returnableItems.length} bộ
                   </strong>
                   <ul>
                     {scannedItems.map((item) => (
@@ -3243,16 +3436,28 @@ export function OrderDetailShell({
                       </li>
                     ))}
                   </ul>
-                  {scannedItems.length < returnableItems.length && (
+                  {remainingReturnItems.length > 0 && (
                     <p>
-                      Còn ở khách:{' '}
-                      {operationItems
-                        .filter((item) => !matchedCodes.includes(item.unitCode ?? ''))
-                        .map((item) => item.unitCode)
-                        .join(', ')}
+                      Còn ở khách: {remainingReturnItems.map((item) => item.unitCode).join(', ')}
                     </p>
                   )}
                 </div>
+              )}
+              {realApiMode && mode === 'return' && !backendReturnReady && (
+                <>
+                  {missingReturnItems.length > 0 && (
+                    <Feedback tone="warning" title={`Báo thất lạc ${missingReturnItems.length} bộ`}>
+                      {missingReturnItems.map((item) => item.unitCode).join(', ')}. Sau khi xác
+                      nhận, bộ ngừng cho thuê. Nhập phí đền ở phần quyết toán.
+                    </Feedback>
+                  )}
+                  {remainingReturnItems.length > 0 && (
+                    <Feedback tone="info" title="Nhận trả một phần">
+                      Còn ở khách: {remainingReturnItems.map((item) => item.unitCode).join(', ')}.
+                      Đơn vẫn đang thuê và cọc được giữ đến khi xử lý hết các bộ.
+                    </Feedback>
+                  )}
+                </>
               )}
               {!backendReturnReady && (
                 <div className="task-final">
@@ -3286,7 +3491,9 @@ export function OrderDetailShell({
                         : 'Kiểm tra điều kiện giao'
                       : order.status === 'ACTIVE'
                         ? realApiMode
-                          ? `Xác nhận nhận ${scannedItems.length}/${returnableItems.length} bộ`
+                          ? !scannedItems.length && missingReturnItems.length
+                            ? `Xác nhận thất lạc ${missingReturnItems.length} bộ`
+                            : `Xác nhận nhận ${scannedItems.length}/${returnableItems.length} bộ${missingReturnItems.length ? `, thất lạc ${missingReturnItems.length} bộ` : ''}`
                           : `Xem trước nhận ${scannedItems.length}/${returnableItems.length} bộ`
                         : realApiMode
                           ? 'Đang chờ xử lý quyết toán'

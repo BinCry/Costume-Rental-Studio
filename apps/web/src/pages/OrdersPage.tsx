@@ -21,7 +21,7 @@ import {
   TextAreaField,
 } from '../components/ui';
 import { toDateTimeLocal } from '../utils/rental-period';
-import { overdueDays, staffOrderStatus as orderStatus } from '../components/support';
+import { money, overdueDays, staffOrderStatus as orderStatus } from '../components/support';
 import { useFixtureResource } from '../components/useFixtureResource';
 import { branches, fixtureAdapter, fixtureCatalog } from '../fixtures/adapter';
 import { studioAdapter } from '../fixtures/studio';
@@ -599,6 +599,44 @@ export function OrdersPage({
       setBusy(false);
     }
   };
+  // Hộp chi tiết che cả trang, nên thông báo phải nằm trong hộp khi hộp đang mở.
+  const orderDetailShown = detailOpen && !!order;
+  const noticeView = notice && (
+    <div ref={noticeRef} tabIndex={-1} className="notice-focus-target">
+      <Feedback
+        tone={notice.startsWith('Đã ') ? 'success' : 'warning'}
+        title={
+          notice.startsWith('Đã ')
+            ? apiEnabled && hasAccessToken()
+              ? 'Đã lưu'
+              : 'Thao tác fixture hoàn tất'
+            : 'Cần kiểm tra lại'
+        }
+        action={
+          notice.includes('Đơn đã thay đổi') ? (
+            <Button variant="secondary" onClick={retry}>
+              Làm mới đơn
+            </Button>
+          ) : notice.includes('vừa hết khả dụng') ? (
+            <Button
+              variant="secondary"
+              onClick={() => {
+                unitSelectionRef.current?.focus();
+                unitSelectionRef.current?.scrollIntoView({
+                  block: 'start',
+                  behavior: 'instant',
+                });
+              }}
+            >
+              Xem bộ còn trống
+            </Button>
+          ) : undefined
+        }
+      >
+        {notice}
+      </Feedback>
+    </div>
+  );
   return (
     <div className="page staff-page orders-page">
       <div className="staff-page-heading">
@@ -669,42 +707,7 @@ export function OrdersPage({
           <option value="code-asc">Mã đơn A–Z</option>
         </SelectField>
       </div>
-      {notice && (
-        <div ref={noticeRef} tabIndex={-1} className="notice-focus-target">
-          <Feedback
-            tone={notice.startsWith('Đã ') ? 'success' : 'warning'}
-            title={
-              notice.startsWith('Đã ')
-                ? apiEnabled && hasAccessToken()
-                  ? 'Đã lưu'
-                  : 'Thao tác fixture hoàn tất'
-                : 'Cần kiểm tra lại'
-            }
-            action={
-              notice.includes('Đơn đã thay đổi') ? (
-                <Button variant="secondary" onClick={retry}>
-                  Làm mới đơn
-                </Button>
-              ) : notice.includes('vừa hết khả dụng') ? (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    unitSelectionRef.current?.focus();
-                    unitSelectionRef.current?.scrollIntoView({
-                      block: 'start',
-                      behavior: 'instant',
-                    });
-                  }}
-                >
-                  Xem bộ còn trống
-                </Button>
-              ) : undefined
-            }
-          >
-            {notice}
-          </Feedback>
-        </div>
-      )}
+      {!orderDetailShown && noticeView}
       {!loading &&
         !error &&
         initialOrderId &&
@@ -920,6 +923,7 @@ export function OrdersPage({
                 />
               }
             >
+              {noticeView}
               <section className="order-detail" aria-label={`Chi tiết đơn ${order.id}`}>
                 {canConfirmAction &&
                   order.status === 'PENDING_CONFIRMATION' &&
@@ -928,6 +932,11 @@ export function OrdersPage({
                       Chọn bộ và xác nhận ↓
                     </a>
                   )}
+                {order.note.trim() && (
+                  <Feedback tone="info" title="Ghi chú của khách">
+                    {order.note}
+                  </Feedback>
+                )}
                 <div className="detail-section">
                   <h3>Khách và lịch thuê</h3>
                   <dl className="detail-grid">
@@ -978,70 +987,77 @@ export function OrdersPage({
                     ))}
                   </div>
                 </div>
-                {realApiMode && order.status === 'READY_FOR_PICKUP' && (
-                  <div className="detail-section unit-selection">
-                    <h3>Đổi bộ dự phòng trước khi giao</h3>
-                    <p>
-                      Dùng khi bộ đã phân công chưa về hoặc chưa Sẵn sàng. Bộ thay thế phải cùng
-                      biến thể, chi nhánh và còn trống trong cả kỳ thuê.
-                    </p>
-                    {order.items.map((item) => {
-                      const options = replacementOptions[item.id] ?? [];
-                      return (
-                        <div className="check-unit" key={item.id}>
-                          <div className="check-unit-head">
-                            <strong>
-                              {item.costume} · {item.variant}
-                            </strong>
-                            <span>Hiện gán: {item.unitCode ?? 'Chưa có bộ'}</span>
-                          </div>
-                          {!options.length ? (
-                            <Button
-                              variant="secondary"
-                              loading={replacementBusy === item.id}
-                              disabled={!item.apiVariantId || replacementBusy !== ''}
-                              onClick={() => void loadReplacementOptions(item)}
-                            >
-                              Tìm bộ Sẵn sàng phù hợp
-                            </Button>
-                          ) : (
-                            <div className="feature-filters">
-                              <SelectField
-                                label={`Bộ thay thế cho ${item.costume}`}
-                                value={replacementSelection[item.id] ?? ''}
-                                onChange={(event) =>
-                                  setReplacementSelection((current) => ({
-                                    ...current,
-                                    [item.id]: event.target.value,
-                                  }))
-                                }
-                              >
-                                <option value="">Chọn barcode</option>
-                                {options.map((unit) => (
-                                  <option value={unit.barcode} key={unit.apiId}>
-                                    {unit.barcode} · {unit.variant}
-                                  </option>
-                                ))}
-                              </SelectField>
+                {realApiMode &&
+                  canManage &&
+                  ['CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP'].includes(order.status) && (
+                    <div className="detail-section unit-selection">
+                      <h3>Đổi bộ dự phòng trước khi giao</h3>
+                      <p>
+                        Dùng khi bộ đã phân công chưa về, bị hỏng hoặc chưa Sẵn sàng. Bộ thay thế
+                        phải cùng biến thể, chi nhánh và còn trống trong cả kỳ thuê.
+                      </p>
+                      {order.items.map((item) => {
+                        const options = replacementOptions[item.id] ?? [];
+                        return (
+                          <div className="check-unit" key={item.id}>
+                            <div className="check-unit-head">
+                              <strong>
+                                {item.costume} · {item.variant}
+                              </strong>
+                              <span>Hiện gán: {item.unitCode ?? 'Chưa có bộ'}</span>
+                            </div>
+                            {!options.length ? (
                               <Button
                                 variant="secondary"
                                 loading={replacementBusy === item.id}
-                                disabled={!replacementSelection[item.id] || replacementBusy !== ''}
-                                onClick={() => void reallocateReadyItem(item)}
+                                disabled={!item.apiVariantId || replacementBusy !== ''}
+                                onClick={() => void loadReplacementOptions(item)}
                               >
-                                Phân công bộ thay thế
+                                Tìm bộ Sẵn sàng phù hợp
                               </Button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                            ) : (
+                              <div className="feature-filters">
+                                <SelectField
+                                  label={`Bộ thay thế cho ${item.costume}`}
+                                  value={replacementSelection[item.id] ?? ''}
+                                  onChange={(event) =>
+                                    setReplacementSelection((current) => ({
+                                      ...current,
+                                      [item.id]: event.target.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">Chọn barcode</option>
+                                  {options.map((unit) => (
+                                    <option value={unit.barcode} key={unit.apiId}>
+                                      {unit.barcode} · {unit.variant}
+                                    </option>
+                                  ))}
+                                </SelectField>
+                                <Button
+                                  variant="secondary"
+                                  loading={replacementBusy === item.id}
+                                  disabled={
+                                    !replacementSelection[item.id] || replacementBusy !== ''
+                                  }
+                                  onClick={() => void reallocateReadyItem(item)}
+                                >
+                                  Phân công bộ thay thế
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 <MoneyBreakdown
                   lines={order.money}
                   footer={
                     <p className="money-note">
+                      {order.discountVnd
+                        ? `Tiền thuê đã trừ ưu đãi${order.promotionCode ? ` ${order.promotionCode}` : ''} ${money(order.discountVnd)}. `
+                        : ''}
                       {order.feeNote ? `${order.feeNote} ` : ''}
                       {realApiMode
                         ? ['COMPLETED', 'CANCELLED', 'REJECTED', 'NO_SHOW'].includes(order.status)
@@ -1361,12 +1377,15 @@ export function OrdersPage({
                     >
                       Đánh dấu sẵn sàng giao
                     </Button>
-                    <p className="section-help">
+                    <p className="section-help prepare-note">
                       Sau khi đánh dấu, khách thấy đơn ở trạng thái sẵn sàng nhận trong mục Đơn của
                       tôi.
                     </p>
                     {!preparationComplete && (
-                      <p role="status">Hoàn tất hai mục kiểm cho mỗi barcode để tiếp tục.</p>
+                      <p role="status">
+                        Tick đủ hai mục cho mỗi bộ để tiếp tục. Bộ bẩn, hỏng hoặc thiếu đồ: đổi bộ
+                        khác ở mục Đổi bộ dự phòng.
+                      </p>
                     )}
                   </div>
                 )}
@@ -1482,8 +1501,7 @@ export function OrdersPage({
                     </div>
                   )}
                 <div className="detail-section history">
-                  <h3>Lịch sử và ghi chú</h3>
-                  <p>{order.note}</p>
+                  <h3>Lịch sử đơn</h3>
                   <OrderHistory orderCode={order.id} fallback={order.history}>
                     {(items) =>
                       items.length ? (
@@ -1540,6 +1558,8 @@ export function OrdersPage({
         <ConfirmDialog
           title={dialog === 'reject' ? 'Từ chối yêu cầu' : 'Hủy đơn'}
           confirmText={realApiMode ? 'Từ chối đơn trên hệ thống' : 'Lưu xem trước trong phiên demo'}
+          confirmDisabled={!reason.trim()}
+          loading={busy}
           onConfirm={() => {
             void decideOrder();
           }}
@@ -1554,6 +1574,7 @@ export function OrdersPage({
           </p>
           <TextAreaField
             label="Lý do bắt buộc"
+            hint="Nút xác nhận chỉ bấm được sau khi nhập lý do."
             value={reason}
             onChange={(event) => setReason(event.target.value)}
             rows={3}

@@ -1254,7 +1254,7 @@ function StudioAppContent({
                       >
                         <span>{group.label}</span>
                         <span className="staff-nav-chevron" aria-hidden="true">
-                          ⌄
+                          <Icon name="chevron" size={16} />
                         </span>
                       </button>
                       <div
@@ -1899,14 +1899,15 @@ function StudioAppContent({
           </>
         )}
       </main>
-      <SiteFooter
-        branchContacts={publicBranches.map(({ name, address, phone }) => ({
-          name,
-          address: address ?? '',
-          phone,
-        }))}
-        compact={staff}
-      />
+      {!staff && (
+        <SiteFooter
+          branchContacts={publicBranches.map(({ name, address, phone }) => ({
+            name,
+            address: address ?? '',
+            phone,
+          }))}
+        />
+      )}
       {(['detail', 'myRentals', 'myRentalDetail', 'account'] as Screen[]).includes(route.screen) &&
         renderCustomerChat(p.get('branch') ?? undefined)}
     </div>

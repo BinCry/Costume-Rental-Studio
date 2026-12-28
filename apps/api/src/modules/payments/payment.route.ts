@@ -16,6 +16,7 @@ import {
   orderIdSchema,
   paymentIdSchema,
   prepareSettlementSchema,
+  reconcileOnlineCheckoutsSchema,
   reconcilePickupCheckoutSchema,
   refundIdSchema,
 } from './payment.schema.js';
@@ -87,6 +88,20 @@ paymentRouter.post('/orders/:orderId/checkout', async (req, res) =>
     ),
     'Checkout created',
     201,
+  ),
+);
+paymentRouter.post('/orders/:orderId/checkouts/reconcile', async (req, res) =>
+  sendSuccess(
+    res,
+    await service.reconcileOnlineCheckouts(
+      res.locals.actor,
+      orderId(req.params),
+      parse(
+        reconcileOnlineCheckoutsSchema.safeParse(req.body ?? {}),
+        'Invalid checkout reconciliation',
+      ),
+    ),
+    'Checkout status refreshed',
   ),
 );
 paymentRouter.post('/orders/:orderId/pickup-checkout', async (req, res) =>

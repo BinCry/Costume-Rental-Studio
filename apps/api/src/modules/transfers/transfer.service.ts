@@ -151,21 +151,21 @@ async function lockUnits(transaction: Prisma.TransactionClient, unitIds: string[
 
 async function assertUnitsAvailable(
   transaction: Prisma.TransactionClient,
-  units: { id: string; currentBranchId: string; operationalStatus: string }[],
+  units: { id: string; unitCode: string; currentBranchId: string; operationalStatus: string }[],
   fromBranchId: string,
   excludedTransferId?: string,
 ) {
-  if (
-    units.some(
-      (unit) =>
-        unit.currentBranchId !== fromBranchId ||
-        (unit.operationalStatus !== 'READY' && unit.operationalStatus !== 'REPAIR'),
-    )
-  )
+  const misplaced = units.filter(
+    (unit) =>
+      unit.currentBranchId !== fromBranchId ||
+      (unit.operationalStatus !== 'READY' && unit.operationalStatus !== 'REPAIR'),
+  );
+  if (misplaced.length)
     throw new AppError(
       409,
       'UNIT_UNAVAILABLE',
       'Units must be at the source branch and ready or under repair',
+      { unitCodes: misplaced.map((unit) => unit.unitCode) },
     );
   const unitIds = units.map((unit) => unit.id);
   // An interactive Prisma transaction owns one pg client. Run these queries
@@ -186,8 +186,11 @@ async function assertUnitsAvailable(
     },
     select: { unitId: true },
   });
-  if (orders.length || blocks.length || transfers.length)
-    throw new AppError(409, 'UNIT_UNAVAILABLE', 'One or more units are already in use');
+  const busy = new Set([...orders, ...blocks, ...transfers].map((entry) => entry.unitId));
+  if (busy.size)
+    throw new AppError(409, 'UNIT_UNAVAILABLE', 'One or more units are already in use', {
+      unitCodes: units.filter((unit) => busy.has(unit.id)).map((unit) => unit.unitCode),
+    });
 }
 
 function assertVersion(version: number, expectedVersion: number) {

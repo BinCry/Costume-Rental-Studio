@@ -1,5 +1,11 @@
 import { formatCalendarDate, formatPolicyDate } from '../utils/date-format';
 import { policyEffectiveState } from '../utils/policy-status';
+import {
+  chartLabelIndexes,
+  compactMoney,
+  fillRevenuePeriods,
+  reportPeriodLabel,
+} from '../utils/report-chart';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Button,
@@ -15,6 +21,7 @@ import {
   Skeleton,
 } from '../components/ui';
 import { money } from '../components/support';
+import { colorLabel } from '../components/statusLabels';
 import {
   BranchSelector,
   InlineIssue,
@@ -41,6 +48,7 @@ import {
   type Variant,
 } from '../fixtures/studio';
 import type { DemoScenario } from '../fixtures/types';
+import { parseCoordinates } from '../utils/nearest-branch';
 import {
   ApiClientError,
   apiEnabled,
@@ -881,15 +889,14 @@ export function CatalogAdminPage({
             <div className="admin-table-workspace catalog-admin-workspace">
               <div role="region" aria-label="Danh sách mẫu trang phục" tabIndex={0}>
                 <Panel title="Danh mục mẫu">
-                  <label className="admin-model-search">
-                    Tìm mẫu
-                    <input
-                      type="search"
+                  <div className="admin-model-search">
+                    <SearchField
+                      label="Tìm mẫu"
                       value={modelSearch}
                       placeholder="Tên, mã mẫu hoặc danh mục"
-                      onChange={(event) => setModelSearch(event.target.value)}
+                      onChange={setModelSearch}
                     />
-                  </label>
+                  </div>
                   <div
                     className="responsive-table catalog-admin-table"
                     role="region"
@@ -958,7 +965,7 @@ export function CatalogAdminPage({
                               </td>
                               <td data-label="Trạng thái">
                                 <StatusLabel
-                                  text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang bán'}
+                                  text={item.status === 'INACTIVE' ? 'Đã ẩn' : 'Đang cho thuê'}
                                   tone={item.status === 'INACTIVE' ? 'neutral' : 'success'}
                                 />
                               </td>
@@ -1099,14 +1106,14 @@ export function CatalogAdminPage({
                                   text={
                                     editing.status === 'INACTIVE'
                                       ? 'Đã ẩn khỏi đặt thuê'
-                                      : 'Đang bán'
+                                      : 'Đang cho thuê'
                                   }
                                   tone={editing.status === 'INACTIVE' ? 'neutral' : 'success'}
                                 />
                                 {editing.status !== 'INACTIVE' &&
                                 editing.variants.some((entry) => entry.status !== 'INACTIVE') ? (
                                   <p className="muted small-note">
-                                    Ngừng bán các biến thể trước khi ẩn toàn bộ mẫu.
+                                    Ngừng cho thuê các biến thể trước khi ẩn toàn bộ mẫu.
                                   </p>
                                 ) : (
                                   <Button
@@ -1437,7 +1444,7 @@ export function CatalogAdminPage({
                                 else setVariant(v);
                               }}
                             >
-                              {v.size} · {v.color}
+                              {v.size} · {colorLabel(v.color)}
                               {v.status === 'INACTIVE' ? ' · Đã ẩn' : ''}
                             </button>
                           ))}
@@ -1448,7 +1455,7 @@ export function CatalogAdminPage({
                             disabled={!canManage}
                           >
                             <p className="muted">
-                              {variant.size} / {variant.color}
+                              {variant.size} / {colorLabel(variant.color)}
                               {variant.edition ? ` · ${variant.edition}` : ''}
                             </p>
                             {realApiMode && variant.apiId && (
@@ -1457,7 +1464,7 @@ export function CatalogAdminPage({
                                   text={
                                     variant.status === 'INACTIVE'
                                       ? 'Đã ẩn khỏi đặt thuê'
-                                      : 'Đang bán'
+                                      : 'Đang cho thuê'
                                   }
                                   tone={variant.status === 'INACTIVE' ? 'neutral' : 'success'}
                                 />
@@ -1470,13 +1477,13 @@ export function CatalogAdminPage({
                                       entity: 'variant',
                                       id: variant.apiId!,
                                       status: variant.status === 'INACTIVE' ? 'ACTIVE' : 'INACTIVE',
-                                      label: `Biến thể ${variant.size} / ${variant.color}`,
+                                      label: `Biến thể ${variant.size} / ${colorLabel(variant.color)}`,
                                     })
                                   }
                                 >
                                   {variant.status === 'INACTIVE'
                                     ? 'Mở lại biến thể'
-                                    : 'Ngừng bán biến thể'}
+                                    : 'Ngừng cho thuê biến thể'}
                                 </Button>
                               </div>
                             )}
@@ -1624,7 +1631,7 @@ export function CatalogAdminPage({
                         <p>
                           {pendingCatalogStatus.status === 'INACTIVE'
                             ? `${pendingCatalogStatus.label} sẽ không xuất hiện cho khách và không dùng để tạo đơn mới. Đơn thuê và lịch sử cũ được giữ nguyên.`
-                            : `${pendingCatalogStatus.label} sẽ được bật lại. Mẫu chỉ xuất hiện khi có ít nhất một biến thể đang bán.`}
+                            : `${pendingCatalogStatus.label} sẽ được bật lại. Mẫu chỉ xuất hiện khi có ít nhất một biến thể đang cho thuê.`}
                         </p>
                       </ConfirmDialog>
                     )}
@@ -2411,7 +2418,11 @@ export function BranchesPage({
                         inputMode="decimal"
                         value={coordinates.latitude}
                         onChange={(e) =>
-                          setCoordinateEdit({ ...coordinates, latitude: e.target.value })
+                          setCoordinateEdit({
+                            ...coordinates,
+                            latitude: e.target.value,
+                            ...parseCoordinates(e.target.value),
+                          })
                         }
                       />
                       <Field
@@ -2423,6 +2434,12 @@ export function BranchesPage({
                         }
                       />
                     </fieldset>
+                    <p className="field-hint">
+                      Trên Google Maps, bấm chuột phải vào chi nhánh, bấm dòng tọa độ để chép rồi
+                      dán vào ô Vĩ độ; Kinh độ tự điền.
+                      {(!coordinates.latitude.trim() || !coordinates.longitude.trim()) &&
+                        ' Chưa có tọa độ thì khách không thấy chi nhánh này khi tìm chi nhánh gần nhất.'}
+                    </p>
                     <SelectField
                       label="Trạng thái"
                       value={branch.status}
@@ -2671,7 +2688,7 @@ export function RolesPage({
                       </p>
                       <KeyFacts
                         rows={[
-                          { label: 'Nhóm', value: role.group },
+                          { label: 'Nhóm', value: roleGroupLabels[role.group] ?? role.group },
                           { label: 'Mã vai trò', value: role.code },
                           { label: 'Đã chọn', value: `${checked.length} mã quyền` },
                         ]}
@@ -3012,7 +3029,7 @@ export function PoliciesPage({
                             : policyEffectiveState(policy) === 'history'
                               ? 'Lịch sử'
                               : realApiMode
-                                ? 'Đang hiệu lực trên máy chủ'
+                                ? 'Đang hiệu lực'
                                 : 'Đang hiệu lực theo dữ liệu mẫu'
                         }
                         tone={
@@ -3413,24 +3430,11 @@ function reportRangeDays(from: string, to: string) {
   return (Date.parse(`${to}T00:00:00.000Z`) - Date.parse(`${from}T00:00:00.000Z`)) / 86400000;
 }
 
-function compactMoney(value: number) {
-  if (value >= 1_000_000)
-    return `${(value / 1_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tr`;
-  if (value >= 1_000) return `${Math.round(value / 1_000).toLocaleString('vi-VN')}k`;
-  return value.toLocaleString('vi-VN');
-}
-
-function formatReportBucket(value: string, groupBy: ReportRange['groupBy']) {
-  if (/^\d{4}-\d{2}$/.test(value)) return `${value.slice(5)}/${value.slice(0, 4)}`;
-  const date = formatCalendarDate(value);
-  return groupBy === 'week' ? `Tuần ${date}` : date;
-}
-
 function RevenueTrendChart({
   points,
   groupBy,
 }: {
-  points: NonNullable<ReportSnapshot['revenuePeriods']>;
+  points: { period: string; rentalVnd: number }[];
   groupBy: ReportRange['groupBy'];
 }) {
   const [activePointIndex, setActivePointIndex] = useState<number | null>(null);
@@ -3456,7 +3460,8 @@ function RevenueTrendChart({
   const ceiling = (Math.ceil((peak / scale) * 4) * scale) / 4 || scale;
   const step = plotWidth / points.length;
   const barWidth = Math.max(2, Math.min(22, step * 0.58));
-  const labelIndexes = new Set([0, Math.round((points.length - 1) / 2), points.length - 1]);
+  const labelWidth = groupBy === 'week' ? 88 : groupBy === 'month' ? 52 : 72;
+  const labelIndexes = chartLabelIndexes(points.length, step, labelWidth + 16);
   const tooltipWidth = 176;
   const tooltipHeight = 48;
 
@@ -3486,7 +3491,7 @@ function RevenueTrendChart({
           const center = left + index * step + step / 2;
           const hitHeight = Math.max(12, barHeight);
           const hitY = baseline - hitHeight;
-          const pointLabel = `${formatReportBucket(point.period, groupBy)} · ${money(point.rentalVnd)}`;
+          const pointLabel = `${reportPeriodLabel(point.period, groupBy, true)} · ${money(point.rentalVnd)}`;
           return (
             <g key={point.period}>
               <rect
@@ -3517,12 +3522,12 @@ function RevenueTrendChart({
               />
               {labelIndexes.has(index) && (
                 <text
-                  x={center}
+                  x={Math.min(center, width - labelWidth / 2)}
                   y={baseline + 25}
                   textAnchor="middle"
                   className="report-chart-axis-label"
                 >
-                  {formatReportBucket(point.period, groupBy)}
+                  {reportPeriodLabel(point.period, groupBy)}
                 </text>
               )}
             </g>
@@ -3550,7 +3555,7 @@ function RevenueTrendChart({
                   rx="7"
                 />
                 <text x={tooltipX + 10} y={tooltipY + 18} className="report-chart-tooltip-date">
-                  {formatReportBucket(point.period, groupBy)}
+                  {reportPeriodLabel(point.period, groupBy, true)}
                 </text>
                 <text x={tooltipX + 10} y={tooltipY + 37} className="report-chart-tooltip-value">
                   Tiền thuê: {money(point.rentalVnd)}
@@ -3943,7 +3948,12 @@ export function ReportsPage({
                   <div aria-busy={report.loadedGroupBy !== groupBy}>
                     <RevenueTrendChart
                       key={report.loadedGroupBy}
-                      points={report.revenuePeriods ?? []}
+                      points={fillRevenuePeriods(
+                        report.revenuePeriods ?? [],
+                        report.loadedGroupBy,
+                        range.from,
+                        range.to,
+                      )}
                       groupBy={report.loadedGroupBy}
                     />
                   </div>
